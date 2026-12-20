@@ -23,7 +23,8 @@
 namespace
 {
 constexpr int64_t SEGMENT_FLUSH_MS = 50;
-constexpr int64_t RESEND_MS = 20;
+// The relay keeps 60 draw packets per second, and a pen still sends on its own timer.
+constexpr int64_t RESEND_MS = 30;
 constexpr size_t HISTORY_LIMIT = 100;
 constexpr int64_t SUBSCRIBE_RETRY_MS = 1000;
 // Catches up on live segments lost over UDP and recreates the relay canvas after it idled out.
@@ -896,10 +897,13 @@ void CUClientDrawMode::CommitMove()
 	}
 
 	std::vector<SStroke> vHistory = vNew;
+	m_vResend.erase(std::remove_if(m_vResend.begin(), m_vResend.end(), [&](const SStroke &Stroke) {
+		return Stroke.m_Owner == Own && std::find(vOldIds.begin(), vOldIds.end(), Stroke.m_Id) != vOldIds.end();
+	}),
+		m_vResend.end());
 	RemoveStrokes(Own, &vOldIds);
 	SendEraseIds(vOldIds);
-	for(const SStroke &Stroke : vHistory)
-		SendSegment(Stroke);
+	m_vResend.insert(m_vResend.end(), vHistory.begin(), vHistory.end());
 	for(SStroke &Stroke : vNew)
 		AddStroke(std::move(Stroke));
 
@@ -1160,9 +1164,10 @@ void CUClientDrawMode::PlaceStamp(vec2 World)
 		vPlaced.push_back(std::move(Stroke));
 	}
 	for(const SStroke &Stroke : vPlaced)
-		SendSegment(Stroke);
-	for(const SStroke &Stroke : vPlaced)
+	{
+		m_vResend.push_back(Stroke);
 		AddStroke(SStroke(Stroke));
+	}
 	PushHistory(EHistoryKind::ADD, std::move(vPlaced));
 	m_Placing = false;
 	m_vPlace.clear();
