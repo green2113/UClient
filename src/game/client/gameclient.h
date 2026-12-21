@@ -34,6 +34,9 @@
 #include "components/uclient/discord_bridge.h"
 #include "components/uclient/chat_rooms.h"
 #include "components/uclient/draw_mode.h"
+#if defined(CONF_UCLIENT_DEV_BUILD)
+#include "components/uclient/gores_ai.h"
+#endif
 #include "components/uclient/timeout_reconnect.h"
 #include "components/uclient/uclient.h"
 #include "components/uclient/vote_labels.h"
@@ -1179,6 +1182,9 @@ public:
 	void SetConnectInfo(const NETADDR *pAddress) override;
 
 	CUClient m_UClient;
+#if defined(CONF_UCLIENT_DEV_BUILD)
+	CGoresAI m_GoresAI;
+#endif
 	CUClientAccount m_UClientAccount;
 	CDiscordBridge m_DiscordBridge;
 	CUClientChatRooms m_UClientChatRooms;

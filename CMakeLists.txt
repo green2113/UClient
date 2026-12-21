@@ -1885,6 +1885,41 @@ set(EXPECTED_DATA
   maps/dm7.map
   maps/dm8.map
   maps/dm9.map
+  maps/gores_01.map
+  maps/gores_02.map
+  maps/gores_03.map
+  maps/gores_04.map
+  maps/gores_05.map
+  maps/gores_06.map
+  maps/gores_07.map
+  maps/gores_08.map
+  maps/gores_09.map
+  maps/gores_10.map
+  maps/gores_11.map
+  maps/gores_12.map
+  maps/gores_13.map
+  maps/gores_14.map
+  maps/gores_15.map
+  maps/gores_16.map
+  maps/gores_17.map
+  maps/gores_18.map
+  maps/gores_19.map
+  maps/gores_20.map
+  maps/gores_21.map
+  maps/gores_22.map
+  maps/gores_23.map
+  maps/gores_24.map
+  maps/gores_25.map
+  maps/gores_26.map
+  maps/gores_27.map
+  maps/gores_28.map
+  maps/gores_29.map
+  maps/gores_30.map
+  maps/gores_blocked.map
+  maps/gores_climb.map
+  maps/gores_double.map
+  maps/gores_left.map
+  maps/gores_right.map
   maps/license.txt
   maps7/Gold\ Mine.map
   maps7/LearnToPlay.map
@@ -2793,6 +2828,8 @@ if(CLIENT)
     components/uclient/chat_reply.h
     components/uclient/draw_mode.cpp
     components/uclient/draw_mode.h
+    components/uclient/gores_ai.cpp
+    components/uclient/gores_ai.h
     components/uclient/settings_link.cpp
     components/uclient/settings_link.h
     components/uclient/menus_uclient.cpp

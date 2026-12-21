@@ -212,7 +212,12 @@ void CControls::GoresMode()
 
 int CControls::SnapInput(int *pData)
 {
+#if defined(CONF_UCLIENT_DEV_BUILD)
+	if(!GameClient()->m_GoresAI.Active())
+		GoresMode();
+#else
 	GoresMode();
+#endif
 
 	// update player state
 	if(GameClient()->m_Chat.IsActive())
@@ -256,6 +261,20 @@ int CControls::SnapInput(int *pData)
 	if(g_Config.m_TcNameplatePingCircle)
 		for(auto &InputData : m_aInputData)
 			InputData.m_PlayerFlags |= PLAYERFLAG_SCOREBOARD;
+
+#if defined(CONF_UCLIENT_DEV_BUILD)
+	// Keep generated buttons out of the key bindings and dummy-copy state.
+	if(GameClient()->m_GoresAI.Active())
+	{
+		CNetObj_PlayerInput Input = m_aInputData[0];
+		if(GameClient()->m_GoresAI.SnapInput(Input))
+		{
+			m_aFastInput[0] = Input;
+			mem_copy(pData, &Input, sizeof(Input));
+			return sizeof(Input);
+		}
+	}
+#endif
 
 	bool Send = m_aLastData[g_Config.m_ClDummy].m_PlayerFlags != m_aInputData[g_Config.m_ClDummy].m_PlayerFlags;
 
@@ -633,6 +652,11 @@ float CControls::GetMaxMouseDistance() const
 
 bool CControls::CheckNewInput()
 {
+#if defined(CONF_UCLIENT_DEV_BUILD)
+	if(GameClient()->m_GoresAI.Active())
+		return false;
+#endif
+
 	if(g_Config.m_BcInputs == BC_INPUTS_SAIKO && g_Config.m_BcSaikoInputAmount > 0)
 	{
 		CNetObj_PlayerInput TestInput = m_aInputData[g_Config.m_ClDummy];

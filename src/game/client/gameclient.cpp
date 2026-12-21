@@ -466,6 +466,9 @@ void CGameClient::OnConsoleInit()
 					      &m_UClientChatRooms,
 					      &m_WeaponTrajPolicy,
 					      &m_TimeoutReconnect,
+#if defined(CONF_UCLIENT_DEV_BUILD)
+					      &m_GoresAI,
+#endif
 					      &m_TClient, // TClient (Must be before chat and players)
 					      &m_DrawMode, // UClient: shared drawings, above the map and behind tees
 					      &m_Players,

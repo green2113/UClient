@@ -1,0 +1,1723 @@
+#if defined(CONF_UCLIENT_DEV_BUILD)
+#include "gores_ai.h"
+
+#include <base/log.h>
+#include <base/str.h>
+#include <base/time.h>
+
+#include <engine/shared/config.h>
+#include <engine/storage.h>
+
+#include <game/client/gameclient.h>
+#include <game/client/prediction/entities/character.h>
+#include <game/client/uclient_base.h>
+#include <game/collision.h>
+#include <game/layers.h>
+#include <game/mapbugs.h>
+#include <game/mapitems.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <queue>
+#include <vector>
+
+class CGoresAI::CRun
+{
+public:
+	enum
+	{
+		REALTIME = 1,
+		PLAN,
+		HYBRID,
+	};
+	CRun(CGameWorld &World, int ClientId, int Mode) :
+		m_Server(World), m_pCollision(World.Collision()), m_ClientId(ClientId), m_Mode(Mode) {}
+	bool BuildRoute();
+	const char *Decide(int Tick, CNetObj_PlayerInput &Input, const CNetObj_PlayerInput *pPending, const CNetObj_DDNetCharacter *pSnapshot = nullptr);
+	void StoreInput(CNetObj_PlayerInput &Input);
+#if defined(CONF_HEADLESS_CLIENT)
+	static void TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter = 0);
+#endif
+
+	CGameWorld &m_Server;
+	const CCollision *m_pCollision;
+	int m_ClientId;
+	const int m_Mode;
+	int m_LastTick = -1;
+	CNetObj_PlayerInput m_Input{};
+	int m_Decisions = 0;
+	int64_t m_TotalTime = 0;
+	int64_t m_MaxTime = 0;
+	vec2 m_LastServerPos{};
+
+private:
+	struct CTileInfo
+	{
+		bool m_Blocked;
+		bool m_Freeze;
+		bool m_Death;
+		bool m_Start;
+		bool m_Finish;
+		unsigned char m_TeleIn = 0;
+		unsigned char m_TeleOut = 0;
+		int m_ToStart = -1;
+		int m_ToFinish = -1;
+	};
+	std::vector<CTileInfo> m_vTiles;
+	bool m_HasTeleports = false;
+	int m_LastServerTick = -1;
+	bool m_Started = false;
+	bool m_TargetingFinish = false;
+	float m_BestDistance = std::numeric_limits<float>::infinity();
+	int m_ProgressTick = -1;
+	vec2 m_BestPos{};
+	CGameWorld m_Root;
+	CGameWorld m_Branch;
+	CGameWorld m_Trial;
+	struct CFrame
+	{
+		CNetObj_PlayerInput m_Action;
+		vec2 m_Pos;
+	};
+	struct CPath
+	{
+		CGameWorld m_World;
+		std::vector<CFrame> m_vFrames;
+		bool m_Started = false;
+		float m_Score = 0;
+		float m_AirJumpCost = 0;
+	};
+	std::vector<std::unique_ptr<CPath>> m_vPaths;
+	std::vector<std::unique_ptr<CPath>> m_vNext;
+	std::unique_ptr<CPath> m_pBestPrefix;
+	std::vector<CFrame> m_vPlan;
+	// -1: partial path, 0: finish, positive: numbered teleport entrance.
+	int m_PlanGoal = -1;
+	vec2 m_PlanOrigin{};
+	int m_WaitTick = -1;
+	int m_PlayTick = -1;
+	int m_RetryTick = -1;
+	int m_RecoveryTick = -1;
+	int m_RejoinIndex = 0;
+	const char *m_pReplanReason = "no active plan";
+	static constexpr int PATH_STEP = 6;
+	static constexpr int FLIGHT_TICKS = 60;
+	static constexpr int EXIT_TICKS = 2 * PATH_STEP;
+	static constexpr int MAX_BACKTRACKS = 30;
+	int m_Backtracks = 0;
+	size_t m_ReplayUntil = 0;
+	vec2 m_Obstacle{};
+	int m_FlightDir = 0;
+	float Remaining(vec2 Pos, bool Started) const;
+	float ClearanceCost(vec2 Pos, vec2 Vel) const;
+	float ControlCost(const CNetObj_PlayerInput &Previous, const CNetObj_PlayerInput &Action) const;
+	int FindTeleport(vec2 From, vec2 To, int Ticks, vec2 &Entrance, vec2 &Exit) const;
+	const char *Trace(vec2 From, vec2 To, bool &Started, bool &Finished, bool Observed) const;
+	bool Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment = false) const;
+	void Copy(CGameWorld &World, CGameWorld &Source) const;
+	std::vector<CNetObj_PlayerInput> Actions(CGameWorld &World, const CNetObj_PlayerInput &Input, float AngleOffset) const;
+	float AirJumpCost(CGameWorld &Source, const CCharacterCore &End, float PreviousCost) const;
+	void BeginPlan(CGameWorld &World, bool Started);
+	bool Backtrack();
+	bool TryFlight(CGameWorld &Source, const CNetObj_PlayerInput &Input, std::vector<CFrame> &vFlight, int64_t Deadline, const vec2 *pPlannedEnd = nullptr);
+	float LaunchBonus(const CNetObj_PlayerInput &Action, bool Started);
+	bool ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input);
+	void KeepPrefix(std::unique_ptr<CPath> &pPath);
+	const char *AdvancePlan(const CNetObj_PlayerInput &Input, int64_t Deadline);
+	bool CommitNextStep();
+	bool TrackPlan(int Index, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline);
+	bool HybridInput(int Tick, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline);
+	const char *PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int64_t Deadline);
+};
+
+bool CGoresAI::CRun::BuildRoute()
+{
+	const int Width = m_pCollision->GetWidth();
+	const int Height = m_pCollision->GetHeight();
+	if(Width <= 0 || Height <= 0 || Width > 4 * 1024 * 1024 / Height)
+		return false;
+	std::array<std::vector<int>, 256> avEntrances;
+	m_vTiles.reserve(Width * Height);
+	for(int i = 0; i < Width * Height; ++i)
+	{
+		const int Game = m_pCollision->GetTileIndex(i);
+		const int Front = m_pCollision->GetFrontTileIndex(i);
+		auto Has = [Game, Front](int Tile) { return Game == Tile || Front == Tile; };
+		const bool Freeze = Has(TILE_FREEZE) || Has(TILE_DFREEZE) || Has(TILE_LFREEZE);
+		const bool Blocked = Has(TILE_SOLID) || Has(TILE_NOHOOK) || Has(TILE_DEATH) ||
+			m_pCollision->IsCheckTeleport(i) || m_pCollision->IsCheckEvilTeleport(i) || m_pCollision->GetSwitchType(i);
+		m_vTiles.push_back({Blocked || Freeze, Freeze && !Blocked, Has(TILE_DEATH), Has(TILE_START), Has(TILE_FINISH)});
+		const int Number = std::max(m_pCollision->IsTeleport(i), m_pCollision->IsEvilTeleport(i));
+		if(Number && !m_vTiles.back().m_Blocked)
+			avEntrances[Number].push_back(i);
+	}
+	for(int Number = 1; Number < (int)avEntrances.size(); ++Number)
+	{
+		if(avEntrances[Number].empty())
+			continue;
+		const auto &vExits = m_Server.Collision()->TeleOuts(Number - 1);
+		if(vExits.empty())
+			continue; // The server ignores an entrance without an exit.
+		m_HasTeleports = true;
+		for(int i : avEntrances[Number])
+			m_vTiles[i].m_TeleIn = Number;
+		for(vec2 Exit : vExits)
+			m_vTiles[m_pCollision->GetPureMapIndex(Exit)].m_TeleOut = Number;
+	}
+
+	// Four neighbours prevent diagonal shortcuts through touching corners.
+	// Flood the finish first so an isolated start cannot attract the player.
+	for(bool Finish : {true, false})
+	{
+		std::queue<int> Queue;
+		std::array<bool, 256> aLinked{};
+		auto Cost = Finish ? &CTileInfo::m_ToFinish : &CTileInfo::m_ToStart;
+		for(int i = 0; i < Width * Height; ++i)
+		{
+			auto &Tile = m_vTiles[i];
+			if(!Tile.m_Blocked && (Finish ? Tile.m_Finish : Tile.m_Start && Tile.m_ToFinish >= 0))
+			{
+				Tile.*Cost = 0;
+				Queue.push(i);
+			}
+		}
+		while(!Queue.empty())
+		{
+			const int i = Queue.front();
+			Queue.pop();
+			auto Visit = [&](int j, bool ViaTeleport = false) {
+				// Reverse BFS: a tee can walk INTO an entrance, never out
+				// of it into a neighbouring tile instead of teleporting.
+				if(m_vTiles[j].m_TeleIn && !ViaTeleport)
+					return;
+				if(!m_vTiles[j].m_Blocked && m_vTiles[j].*Cost < 0)
+				{
+					m_vTiles[j].*Cost = m_vTiles[i].*Cost + 1;
+					Queue.push(j);
+				}
+			};
+			const int Number = m_vTiles[i].m_TeleOut;
+			if(Number && !aLinked[Number])
+			{
+				// The first reachable exit has minimum cost. The server
+				// chooses the actual exit, so only plan up to the entrance.
+				aLinked[Number] = true;
+				for(int Entrance : avEntrances[Number])
+					Visit(Entrance, true);
+			}
+			if(i % Width > 0)
+				Visit(i - 1);
+			if(i % Width + 1 < Width)
+				Visit(i + 1);
+			if(i >= Width)
+				Visit(i - Width);
+			if(i + Width < Width * Height)
+				Visit(i + Width);
+		}
+	}
+	const auto *pChar = m_Server.GetCharacterById(m_ClientId);
+	if(!pChar)
+		return false;
+	m_LastServerPos = pChar->Core()->m_Pos;
+	m_LastServerTick = m_Server.GameTick();
+	return m_vTiles[m_pCollision->GetPureMapIndex(m_LastServerPos)].m_ToStart >= 0;
+}
+
+float CGoresAI::CRun::Remaining(vec2 Pos, bool Started) const
+{
+	const int i = m_pCollision->GetPureMapIndex(Pos);
+	const int Width = m_pCollision->GetWidth();
+	auto Cost = Started ? &CTileInfo::m_ToFinish : &CTileInfo::m_ToStart;
+	const int Steps = m_vTiles[i].*Cost;
+	if(Steps < 0)
+		return std::numeric_limits<float>::infinity();
+	if(Steps == 0)
+		return 0;
+	if(m_vTiles[i].m_TeleIn)
+		return Steps * 32.0f;
+	// Include sub-tile progress so braking and short hook pulls are visible.
+	float Best = 64.0f;
+	for(int j : {i - 1, i + 1, i - Width, i + Width})
+	{
+		if(j >= 0 && j < (int)m_vTiles.size() && m_vTiles[j].*Cost == Steps - 1 &&
+			std::abs(i % Width - j % Width) <= 1)
+			Best = std::min(Best, distance(Pos, m_pCollision->GetPos(j)));
+	}
+	return (Steps - 1) * 32.0f + Best;
+}
+
+float CGoresAI::CRun::ClearanceCost(vec2 Pos, vec2 Vel) const
+{
+	if(m_Mode != HYBRID)
+		return 0.0f;
+	const int Width = m_pCollision->GetWidth();
+	const int Index = m_pCollision->GetPureMapIndex(Pos);
+	const vec2 Offset = Pos - m_pCollision->GetPos(Index);
+	auto Axis = [&](int Col, int Size, int Stride, float Delta, float Speed) {
+		auto Gap = [&](int Dir) {
+			for(int n = 1; n <= 3 && Col + Dir * n >= 0 && Col + Dir * n < Size; ++n)
+			{
+				const auto &Tile = m_vTiles[Index + Dir * n * Stride];
+				if(Tile.m_Freeze || Tile.m_Death)
+					return n * 32.0f - 16.0f - Dir * Delta;
+				if(Tile.m_Blocked)
+					break;
+			}
+			return 128.0f;
+		};
+		const float Low = Gap(-1);
+		const float High = Gap(1);
+		// Start braking before the edge, but don't penalize parallel motion.
+		const float Approach = std::min(64.0f, std::abs(Speed) * 4.0f);
+		float Cost = std::max(0.0f, 12.0f + Approach - (Speed < 0 ? Low : High));
+		if(Low + High <= 96.0f)
+			Cost += 0.25f * std::max(0.0f, std::abs(High - Low) - 12.0f);
+		return Cost;
+	};
+	return Axis(Index % Width, Width, 1, Offset.x, Vel.x) +
+		Axis(Index / Width, m_pCollision->GetHeight(), Width, Offset.y, Vel.y);
+}
+
+float CGoresAI::CRun::ControlCost(const CNetObj_PlayerInput &Previous, const CNetObj_PlayerInput &Action) const
+{
+	if(m_Mode != HYBRID)
+		return 0.0f;
+	float Cost = Previous.m_Direction * Action.m_Direction < 0 ? 4.0f : 0.0f;
+	if(Previous.m_Hook != Action.m_Hook)
+		Cost += 3.0f;
+	return Cost;
+}
+
+int CGoresAI::CRun::FindTeleport(vec2 From, vec2 To, int Ticks, vec2 &Entrance, vec2 &Exit) const
+{
+	if(!m_HasTeleports || Ticks <= 0 || From == To)
+		return 0;
+
+	// Snapshots can skip both the entrance and the exact exit centre. Match
+	// a nearby pair by number, not just a large displacement on the map.
+	const int Width = m_pCollision->GetWidth();
+	const int Height = m_pCollision->GetHeight();
+	const int Radius = std::clamp(Ticks, 1, 8);
+	const int Start = m_pCollision->GetPureMapIndex(From);
+	const int End = m_pCollision->GetPureMapIndex(To);
+	auto Nearby = [&](int Center, auto Visit) {
+		for(int y = std::max(0, Center / Width - Radius); y <= std::min(Height - 1, Center / Width + Radius); ++y)
+			for(int x = std::max(0, Center % Width - Radius); x <= std::min(Width - 1, Center % Width + Radius); ++x)
+				Visit(y * Width + x);
+	};
+	std::array<int, 256> aIn{};
+	Nearby(Start, [&](int i) {
+		const int Number = m_vTiles[i].m_TeleIn;
+		if(Number && (!aIn[Number] || distance(From, m_pCollision->GetPos(i)) < distance(From, m_pCollision->GetPos(aIn[Number] - 1))))
+			aIn[Number] = i + 1;
+	});
+	int Found = 0;
+	float Best = distance(From, To);
+	Nearby(End, [&](int i) {
+		const int Number = m_vTiles[i].m_TeleOut;
+		if(!Number || !aIn[Number])
+			return;
+		const vec2 In = m_pCollision->GetPos(aIn[Number] - 1);
+		const vec2 Out = m_pCollision->GetPos(i);
+		const float Travel = distance(From, In) + distance(Out, To);
+		if(Travel < Best)
+		{
+			Best = Travel;
+			Found = Number;
+			Entrance = In;
+			Exit = Out;
+		}
+	});
+	return Found;
+}
+
+const char *CGoresAI::CRun::Trace(vec2 From, vec2 To, bool &Started, bool &Finished, bool Observed) const
+{
+	if(To.x < 0 || To.y < 0 || To.x >= m_pCollision->GetWidth() * 32 || To.y >= m_pCollision->GetHeight() * 32)
+		return "Outside map bounds";
+	auto Visit = [&](int Index, bool Endpoint) -> const char * {
+		const auto &Tile = m_vTiles[Index];
+		Started |= Tile.m_Start;
+		Finished |= Started && Tile.m_Finish;
+		// A line between snapshots is not the path taken by the hook swing.
+		// Only the server can confirm a freeze. Still reject future crossings.
+		if(Tile.m_Freeze)
+		{
+			if(Observed || (!Endpoint && Index == m_pCollision->GetPureMapIndex(From)))
+				return nullptr;
+			return "Predicted freeze tile";
+		}
+		if(Tile.m_Death)
+			return "Death tile";
+		return Tile.m_Blocked ? "Blocked or unsupported tile" : nullptr;
+	};
+	for(int Index : m_pCollision->GetMapIndices(From, To))
+		if(const char *pError = Visit(Index, false))
+			return pError;
+	if(const char *pError = Visit(m_pCollision->GetPureMapIndex(To), true))
+		return pError;
+	const float Offset = CCharacterCore::PhysicalSize() / 3.0f;
+	for(float x : {-Offset, Offset})
+		for(float y : {-Offset, Offset})
+		{
+			const auto &Tile = m_vTiles[m_pCollision->GetPureMapIndex(To + vec2(x, y))];
+			if(Tile.m_Death)
+				return "Character edge on death tile";
+			Started |= Tile.m_Start;
+			Finished |= Started && Tile.m_Finish;
+		}
+	return nullptr;
+}
+
+void CGoresAI::CRun::Copy(CGameWorld &World, CGameWorld &Source) const
+{
+	World.CopyWorldClean(&Source);
+	World.m_LocalClientId = m_ClientId;
+	World.m_WorldConfig.m_PredictEvents = false;
+	World.m_WorldConfig.m_PredictTeleports = m_HasTeleports;
+	World.m_WorldConfig.m_PredictFreeze = 1;
+	World.m_WorldConfig.m_PredictTiles = true;
+	World.m_WorldConfig.m_PredictDDRace = true;
+}
+
+bool CGoresAI::CRun::Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment) const
+{
+	auto *pChar = World.GetCharacterById(m_ClientId);
+	const vec2 From = pChar->Core()->m_Pos;
+	pChar->OnDirectInput(&Action);
+	++World.m_GameTick;
+	pChar->OnPredictedInput(&Action);
+	World.Tick();
+	pChar = World.GetCharacterById(m_ClientId);
+	if(!pChar || pChar->m_FreezeTime > 0 || pChar->Core()->m_DeepFrozen || pChar->Core()->m_LiveFrozen)
+		return false;
+	// Tick sets m_PrevPos after teleportation, before deferred movement.
+	// Never trace the artificial straight line between separate rooms.
+	const vec2 To = pChar->Core()->m_Pos;
+	if(Trace(pChar->m_PrevPos, To, Started, Finished, false))
+		return false;
+	if(Segment && m_HasTeleports)
+	{
+		const auto &Tile = m_vTiles[m_pCollision->GetPureMapIndex(To)];
+		if(Tile.m_TeleIn)
+		{
+			const auto Cost = Started ? &CTileInfo::m_ToFinish : &CTileInfo::m_ToStart;
+			const auto &Before = m_vTiles[m_pCollision->GetPureMapIndex(From)];
+			// Do not reward reset portals leading back towards spawn.
+			if(Tile.*Cost < 0 || Tile.*Cost >= Before.*Cost)
+				return false;
+			Finished = true;
+		}
+	}
+	return true;
+}
+
+std::vector<CNetObj_PlayerInput> CGoresAI::CRun::Actions(CGameWorld &World, const CNetObj_PlayerInput &Input, float AngleOffset) const
+{
+	auto *pChar = World.GetCharacterById(m_ClientId);
+	const auto &Core = *pChar->Core();
+	const bool CanJump = !(Core.m_Jumped & 1) && (pChar->IsGrounded() || !(Core.m_Jumped & 2));
+	std::vector<CNetObj_PlayerInput> vActions;
+	auto Add = [&](vec2 Aim) {
+		CNetObj_PlayerInput Action = Input;
+		if(Aim != vec2(0, 0))
+		{
+			Action.m_Hook = 1;
+			Action.m_TargetX = round_to_int(Aim.x * 1000);
+			Action.m_TargetY = round_to_int(Aim.y * 1000);
+		}
+		for(int Move : {-1, 1, 0})
+			for(int Jump = 0; Jump <= (CanJump ? 1 : 0); ++Jump)
+			{
+				Action.m_Direction = Move;
+				Action.m_Jump = Jump;
+				vActions.push_back(Action);
+			}
+	};
+	Add(vec2(0, 0)); // release
+	if(Core.m_HookState == HOOK_GRABBED || Core.m_HookState == HOOK_FLYING)
+		Add(Core.m_HookDir);
+	else if(Core.m_HookState == HOOK_IDLE)
+	{
+		const float Reach = Core.m_Tuning.m_HookLength;
+		for(int i = 0; i < 16; ++i)
+		{
+			const vec2 Aim = direction((i + AngleOffset) * pi / 8.0f);
+			int Tele = 0;
+			if(m_pCollision->IntersectLineTeleHook(Core.m_Pos, Core.m_Pos + Aim * Reach, nullptr, nullptr, &Tele) == TILE_SOLID)
+				Add(Aim);
+		}
+	}
+	return vActions;
+}
+
+float CGoresAI::CRun::AirJumpCost(CGameWorld &Source, const CCharacterCore &End, float PreviousCost) const
+{
+	// Landing or refilling jumps clears the exhausted bit. Otherwise keep the
+	// cost across search stages so an early jump doesn't look free later.
+	if(!(End.m_Jumped & 2))
+		return 0.0f;
+	auto *pChar = Source.GetCharacterById(m_ClientId);
+	const auto &Start = *pChar->Core();
+	if((Start.m_Jumped & 2) || pChar->IsGrounded())
+		return PreviousCost;
+
+	// In hybrid mode a descent alone isn't a reason to spend the last jump.
+	// A verified crossing bypasses this heuristic entirely.
+	const float FallSpeed = std::clamp(Start.m_Vel.y, 0.0f, 8.0f);
+	return (m_Mode == HYBRID ? 48.0f : 0.0f) + 96.0f * (1.0f - FallSpeed / 8.0f);
+}
+
+void CGoresAI::CRun::BeginPlan(CGameWorld &World, bool Started)
+{
+	m_PlanGoal = -1;
+	m_PlanOrigin = World.GetCharacterById(m_ClientId)->Core()->m_Pos;
+	if(m_Mode == HYBRID && m_PlayTick < 0)
+		Copy(m_Root, World); // Stable replay origin while the server keeps ticking.
+	auto pPath = std::make_unique<CPath>();
+	Copy(pPath->m_World, World);
+	pPath->m_Started = Started;
+	m_vPaths.push_back(std::move(pPath));
+}
+
+bool CGoresAI::CRun::Backtrack()
+{
+	// Only rewind speculative inputs. Never try to undo a move sent to the server.
+	if(m_Mode != HYBRID || m_PlayTick >= 0 || !m_pBestPrefix || m_Backtracks >= MAX_BACKTRACKS)
+		return false;
+	const auto &vFrames = m_pBestPrefix->m_vFrames;
+	const int Seconds = 1 + m_Backtracks++ % 3;
+	const size_t Rewind = (Seconds * SERVER_TICK_SPEED + PATH_STEP - 1) / PATH_STEP * PATH_STEP;
+	m_ReplayUntil = vFrames.size() > Rewind ? vFrames.size() - Rewind : 0;
+	m_Obstacle = vFrames.back().m_Pos;
+	const vec2 Approach = vFrames[vFrames.size() > 2 * PATH_STEP ? vFrames.size() - 2 * PATH_STEP : 0].m_Pos;
+	const float Dx = m_Obstacle.x - Approach.x;
+	m_FlightDir = Dx > 8.0f ? 1 : Dx < -8.0f ? -1 : 0;
+
+	auto pPath = std::make_unique<CPath>();
+	Copy(pPath->m_World, m_Root);
+	pPath->m_Started = m_Started;
+	pPath->m_vFrames.reserve(m_ReplayUntil);
+	m_vPaths.push_back(std::move(pPath));
+	log_info("gores_ai", "Hybrid: backtrack %d/%d, retrying %d ticks before (%.0f, %.0f)",
+		m_Backtracks, MAX_BACKTRACKS, (int)(vFrames.size() - m_ReplayUntil), m_Obstacle.x, m_Obstacle.y);
+	return true;
+}
+
+bool CGoresAI::CRun::TryFlight(CGameWorld &Source, const CNetObj_PlayerInput &Input, std::vector<CFrame> &vFlight, int64_t Deadline, const vec2 *pPlannedEnd)
+{
+	auto *pChar = Source.GetCharacterById(m_ClientId);
+	const auto &Core = *pChar->Core();
+	if(pChar->IsGrounded() || Core.m_Vel.y < 0 || std::abs(Core.m_Vel.x) < 4.0f)
+		return false;
+
+	// Find the top of the freeze shelf, in either direction.
+	const int Dir = Core.m_Vel.x > 0 ? 1 : -1;
+	const int Width = m_pCollision->GetWidth();
+	const int Height = m_pCollision->GetHeight();
+	const int Index = m_pCollision->GetPureMapIndex(Core.m_Pos);
+	const int X = Index % Width;
+	int Row = Index / Width + 1;
+	for(; Row < Height && Row <= Index / Width + 16; ++Row)
+	{
+		if(m_vTiles[Row * Width + X].m_Blocked)
+			break;
+	}
+	if(Row >= Height || Row > Index / Width + 16)
+		return false;
+	auto Freeze = [&](int Col, int Y) { return Col >= 0 && Col < Width && m_vTiles[Y * Width + Col].m_Freeze; };
+	if(!Freeze(X, Row))
+		return false;
+	int Edge = X;
+	const float Speed = std::max(std::abs(Core.m_Vel.x), (float)Core.m_Tuning.m_HookDragSpeed);
+	const int MaxSpan = (int)(Speed * FLIGHT_TICKS / 32.0f) + 1;
+	while(Freeze(Edge, Row) && std::abs(Edge - X) <= MaxSpan)
+		Edge += Dir;
+	if(Edge < 0 || Edge >= Width || m_vTiles[Row * Width + Edge].m_Blocked)
+		return false;
+	int Back = X;
+	while(std::abs(Edge - Back) < 6 && Freeze(Back - Dir, Row))
+		Back -= Dir;
+	if(std::abs(Edge - Back) < 6)
+		return false;
+	const vec2 FarSide = m_pCollision->GetPos(Row * Width + Edge);
+	// Compare at the edge, not the airborne endpoint: the extra height
+	// gained by a late jump can temporarily increase the route distance.
+	if(Remaining(FarSide, true) >= Remaining(Core.m_Pos, true))
+		return false;
+
+	// Follow the outer contour down the face of the shelf. Lower steps can
+	// extend past the top edge, but a distant floor need not be crossed.
+	std::array<float, FLIGHT_TICKS> aTargetX;
+	aTargetX[0] = FarSide.x + Dir * 48.0f;
+	int Depth = 1;
+	int Lip = Edge - Dir;
+	for(; Depth < FLIGHT_TICKS && Row + Depth < Height; ++Depth)
+	{
+		const int Y = Row + Depth;
+		if(!Freeze(Lip, Y) && !Freeze(Lip + Dir, Y))
+		{
+			if(!Freeze(Lip - Dir, Y))
+				break;
+			Lip -= Dir;
+		}
+		while(Freeze(Lip + Dir, Y) && std::abs(Lip - X) <= MaxSpan)
+			Lip += Dir;
+		const float Target = Lip * 32.0f + 16.0f + Dir * 80.0f;
+		aTargetX[Depth] = Dir * std::max(Dir * aTargetX[Depth - 1], Dir * Target);
+	}
+	auto Cleared = [&](vec2 Pos) {
+		const int Below = std::clamp((int)(Pos.y / 32.0f) - Row + 3, 0, Depth - 1);
+		return (Pos.x - aTargetX[Below]) * Dir >= 0;
+	};
+	if(pPlannedEnd && Cleared(*pPlannedEnd))
+		return false;
+
+	// Crossing the lip is not enough. Keep the actual safe exit inputs and
+	// their final world, trying braking as well as carrying the speed through.
+	auto CheckExit = [&]() {
+		const size_t Count = vFlight.size();
+		for(int Move : {Dir, 0, -Dir})
+		{
+			if(time_get_impl() >= Deadline)
+				break;
+			Copy(m_Branch, m_Trial);
+			vFlight.resize(Count);
+			auto Action = Input;
+			Action.m_Direction = Move;
+			Action.m_Hook = Action.m_Jump = 0;
+			bool Started = true;
+			bool Goal = false;
+			for(int i = 0; i < EXIT_TICKS; ++i)
+			{
+				if(!Step(m_Branch, Action, Started, Goal, true) || Goal)
+					break;
+				vFlight.push_back({Action, m_Branch.GetCharacterById(m_ClientId)->Core()->m_Pos});
+			}
+			if(vFlight.size() == Count + EXIT_TICKS && Cleared(vFlight.back().m_Pos) && std::isfinite(Remaining(vFlight.back().m_Pos, true)))
+			{
+				Copy(m_Trial, m_Branch);
+				return true;
+			}
+		}
+		vFlight.resize(Count);
+		return false;
+	};
+
+	auto Try = [&](int JumpTick, int HookTick, float Slope) {
+		Copy(m_Trial, Source);
+		vFlight.clear();
+		bool Started = true;
+		bool Goal = false;
+		auto Action = Input;
+		Action.m_Direction = Dir;
+		Action.m_TargetX = Dir * 1000;
+		Action.m_TargetY = round_to_int(Slope * 1000.0f);
+		for(int i = 0; i < FLIGHT_TICKS; ++i)
+		{
+			if(i % PATH_STEP == 0 && time_get_impl() >= Deadline)
+				return false;
+			Action.m_Jump = i == JumpTick;
+			Action.m_Hook = HookTick >= 0 && i >= HookTick && i < HookTick + EXIT_TICKS;
+			if(!Step(m_Trial, Action, Started, Goal, true) || Goal)
+				return false; // Leave finish and teleport handling to the normal planner.
+			const vec2 Pos = m_Trial.GetCharacterById(m_ClientId)->Core()->m_Pos;
+			vFlight.push_back({Action, Pos});
+			if(Cleared(Pos))
+				return CheckExit();
+		}
+		return false;
+	};
+	if(Try(-1, -1, 0.0f))
+		return true;
+	const int LastSafe = (int)vFlight.size();
+	const bool CanJump = !(Core.m_Jumped & 2);
+	if(CanJump)
+	{
+		for(int Delay : {3, 1, 0, 6, 12})
+			if(LastSafe >= Delay && Try(LastSafe - Delay, -1, 0.0f))
+				return true;
+	}
+	// Give the hook time to fly and pull before the predicted collision.
+	// This remains available even after the air jump was spent.
+	const int HookTick = std::max(0, LastSafe - EXIT_TICKS);
+	for(float Slope : {-0.5f, 0.0f, -1.0f, 0.5f})
+	{
+		if(time_get_impl() >= Deadline)
+			break;
+		if(Try(-1, HookTick, Slope) || (CanJump && Try(std::max(0, LastSafe - 3), HookTick, Slope)))
+			return true;
+	}
+	return false;
+}
+
+float CGoresAI::CRun::LaunchBonus(const CNetObj_PlayerInput &Action, bool Started)
+{
+	if(!m_FlightDir)
+		return 0.0f;
+	const auto &Core = *m_Trial.GetCharacterById(m_ClientId)->Core();
+	const float Ahead = (Core.m_Pos.x - m_Obstacle.x) * m_FlightDir;
+	const float Reach = std::max(32.0f, (float)Core.m_Tuning.m_HookLength);
+	if(Ahead < -2 * Reach || Ahead > Reach || std::abs(Core.m_Pos.y - m_Obstacle.y) > 2 * Reach)
+		return 0.0f;
+
+	// A shorter route to the lip can be a dead end. Value horizontal speed
+	// and upward momentum before launch, then fade the bias past the obstacle.
+	const float Fade = std::clamp(1.0f - Ahead / Reach, 0.0f, 1.0f);
+	const float Forward = std::clamp(Core.m_Vel.x * m_FlightDir, -10.0f, 20.0f);
+	const float Lift = std::clamp(-Core.m_Vel.y, 0.0f, 16.0f);
+	const bool FavorLift = m_Backtracks % 3 == 2;
+	float Bonus = (FavorLift ? 8.0f : 14.0f) * Forward + (FavorLift ? 12.0f : 5.0f) * Lift;
+	// Only one coast candidate per node. Verify the release with actual map
+	// physics; never commit the probe's inputs or assume an unobstructed arc.
+	if(!Action.m_Hook && !Action.m_Jump && Action.m_Direction == m_FlightDir && Forward >= (float)Core.m_Tuning.m_AirControlSpeed)
+	{
+		Copy(m_Branch, m_Trial);
+		bool Goal = false;
+		bool Crossed = Started;
+		const float Before = Remaining(Core.m_Pos, Started);
+		for(int i = PATH_STEP; i < FLIGHT_TICKS; ++i)
+		{
+			if(!Step(m_Branch, Action, Crossed, Goal, true))
+				break;
+			const vec2 Pos = m_Branch.GetCharacterById(m_ClientId)->Core()->m_Pos;
+			if(Goal || Crossed != Started || Before - Remaining(Pos, Started) >= Reach)
+			{
+				Bonus += Reach * 0.5f;
+				break;
+			}
+		}
+	}
+	return Fade * Bonus;
+}
+
+bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input)
+{
+	// Keep different landing heights and hook states, not just variations
+	// of the fastest trajectory.
+	const size_t Width = m_Mode == HYBRID ? 32 : 12;
+	// Try angles between the original rays when extending a stalled prefix.
+	const float AngleOffset = m_Backtracks ? (m_Backtracks * 4 % (MAX_BACKTRACKS + 1)) / (float)(MAX_BACKTRACKS + 1) :
+		!m_vPlan.empty() && Path.m_vFrames.size() == m_vPlan.size() ? 0.5f : 0.0f;
+	for(const auto &Action : Actions(Path.m_World, Input, AngleOffset))
+	{
+		Copy(m_Trial, Path.m_World);
+		bool Started = Path.m_Started;
+		bool Finished = false;
+		std::array<CFrame, PATH_STEP> aFrames;
+		int Count = 0;
+		bool Safe = true;
+		float PeakRisk = 0;
+		while(Count < PATH_STEP && !Finished)
+		{
+			Safe = Step(m_Trial, Action, Started, Finished, true);
+			if(!Safe)
+				break;
+			const auto &State = *m_Trial.GetCharacterById(m_ClientId)->Core();
+			aFrames[Count++] = {Action, State.m_Pos};
+			if(m_Mode == HYBRID)
+				PeakRisk = std::max(PeakRisk, ClearanceCost(State.m_Pos, State.m_Vel));
+		}
+		if(!Safe)
+			continue;
+		if(Finished)
+		{
+			m_vPlan = Path.m_vFrames;
+			m_vPlan.insert(m_vPlan.end(), aFrames.begin(), aFrames.begin() + Count);
+			m_PlanGoal = m_vTiles[m_pCollision->GetPureMapIndex(m_vPlan.back().m_Pos)].m_TeleIn;
+			return true;
+		}
+		const auto &Core = *m_Trial.GetCharacterById(m_ClientId)->Core();
+		const float JumpCost = AirJumpCost(Path.m_World, Core, Path.m_AirJumpCost);
+		const auto &Previous = Path.m_vFrames.empty() ? m_Input : Path.m_vFrames.back().m_Action;
+		// A swing can clip a freeze edge between otherwise clear block endpoints.
+		const float Risk = ClearanceCost(Core.m_Pos, Core.m_Vel);
+		const float Score = (Started ? 0.0f : -32.0f * m_vTiles.size()) - Remaining(Core.m_Pos, Started) - JumpCost +
+			LaunchBonus(Action, Started) - std::max(Risk, 0.5f * PeakRisk) - ControlCost(Previous, Action);
+		if(!std::isfinite(Score))
+			continue;
+		auto Slot = std::find_if(m_vNext.begin(), m_vNext.end(), [&](const auto &pOther) {
+			const auto &Other = *pOther->m_World.GetCharacterById(m_ClientId)->Core();
+			if(m_Mode == HYBRID && ((Other.m_Jumped ^ Core.m_Jumped) & 2))
+				return false; // Keep a branch with an air jump in reserve.
+			return Started == pOther->m_Started && Other.m_HookState == Core.m_HookState &&
+				distance(Other.m_Pos, Core.m_Pos) < 16 && distance(Other.m_Vel, Core.m_Vel) < 4;
+		});
+		bool ReserveJump = false;
+		if(Slot == m_vNext.end())
+		{
+			if(m_vNext.size() < Width)
+			{
+				m_vNext.push_back(std::make_unique<CPath>());
+				Slot = m_vNext.end() - 1;
+			}
+			else
+			{
+				// Reserve up to four of the 32 slots for tees that can still
+				// jump. Distinct states alone don't protect them from eviction.
+				auto HasJump = [&](const auto &pPath) { return !(pPath->m_World.GetCharacterById(m_ClientId)->Core()->m_Jumped & 2); };
+				const int Available = m_Mode == HYBRID ? (int)std::count_if(m_vNext.begin(), m_vNext.end(), HasJump) : 0;
+				ReserveJump = m_Mode == HYBRID && !(Core.m_Jumped & 2) && Available < 4;
+				const bool Protect = ReserveJump || (m_Mode == HYBRID && (Core.m_Jumped & 2) && Available <= 4);
+				Slot = std::min_element(m_vNext.begin(), m_vNext.end(), [&](const auto &a, const auto &b) {
+					if(Protect && HasJump(a) != HasJump(b))
+						return !HasJump(a);
+					return a->m_Score < b->m_Score;
+				});
+			}
+		}
+		CPath &Next = **Slot;
+		if(!ReserveJump && !Next.m_vFrames.empty() && Next.m_Score >= Score)
+			continue;
+		Copy(Next.m_World, m_Trial);
+		Next.m_Score = Score;
+		Next.m_AirJumpCost = JumpCost;
+		Next.m_Started = Started;
+		Next.m_vFrames = Path.m_vFrames;
+		Next.m_vFrames.insert(Next.m_vFrames.end(), aFrames.begin(), aFrames.end());
+	}
+	return false;
+}
+
+void CGoresAI::CRun::KeepPrefix(std::unique_ptr<CPath> &pPath)
+{
+	// Rank by actual route progress, independent of the current retry's bonuses.
+	// Take ownership only when the search would otherwise discard this world.
+	if(pPath->m_vFrames.empty())
+		return;
+	if(!m_pBestPrefix || (pPath->m_Started && !m_pBestPrefix->m_Started) ||
+		(pPath->m_Started == m_pBestPrefix->m_Started &&
+			Remaining(pPath->m_vFrames.back().m_Pos, pPath->m_Started) < Remaining(m_pBestPrefix->m_vFrames.back().m_Pos, m_pBestPrefix->m_Started)))
+		m_pBestPrefix = std::move(pPath);
+}
+
+const char *CGoresAI::CRun::AdvancePlan(const CNetObj_PlayerInput &Input, int64_t Deadline)
+{
+	const size_t MaxTicks = (m_Mode == HYBRID ? 300 : 60) * SERVER_TICK_SPEED;
+	if(m_vPlan.size() >= MaxTicks)
+		return "Route duration limit reached";
+	while(time_get_impl() < Deadline)
+	{
+		if(m_ReplayUntil)
+		{
+			// Reconstruct the hook, velocity and jump state within the normal
+			// per-tick budget instead of teleporting a stationary tee backwards.
+			auto &Path = *m_vPaths.back();
+			const auto &Frame = m_pBestPrefix->m_vFrames[Path.m_vFrames.size()];
+			bool Goal = false;
+			if(!Step(Path.m_World, Frame.m_Action, Path.m_Started, Goal, true) || Goal)
+			{
+				m_ReplayUntil = 0;
+				return "Could not reconstruct launch state";
+			}
+			Path.m_vFrames.push_back(Frame);
+			if(Path.m_vFrames.size() == m_ReplayUntil)
+				m_ReplayUntil = 0;
+			continue;
+		}
+		auto &Path = *m_vPaths.back();
+		if(m_Mode == HYBRID && m_PlayTick < 0 && Path.m_Started && Path.m_vFrames.size() + FLIGHT_TICKS + EXIT_TICKS < MaxTicks)
+		{
+			std::vector<CFrame> vFlight;
+			// As with ExpandPath, finish one bounded node before yielding.
+			// Cutting off its candidates mid-flight makes the route depend on CPU load.
+			if(TryFlight(Path.m_World, Input, vFlight, std::numeric_limits<int64_t>::max()))
+			{
+				// Retain the exact jump tick, not just a score for a hypothetical flight.
+				Copy(Path.m_World, m_Trial);
+				Path.m_vFrames.insert(Path.m_vFrames.end(), vFlight.begin(), vFlight.end());
+				Path.m_AirJumpCost = 0;
+			}
+		}
+		if(ExpandPath(Path, Input))
+		{
+			m_pBestPrefix.reset();
+			m_vPaths.clear();
+			m_vNext.clear();
+			break;
+		}
+		if(m_Mode == HYBRID && m_PlayTick < 0)
+			KeepPrefix(m_vPaths.back());
+		m_vPaths.pop_back();
+		if(m_vPaths.empty())
+		{
+			if(m_vNext.empty())
+			{
+				if(Backtrack())
+					continue;
+				return "No surviving paths";
+			}
+			if(m_vNext.front()->m_vFrames.size() >= MaxTicks)
+				return "Route duration limit reached";
+			m_vPaths.swap(m_vNext);
+		}
+	}
+	return nullptr;
+}
+
+bool CGoresAI::CRun::CommitNextStep()
+{
+	// While moving we cannot wait for the whole search. Commit one constant
+	// input block and keep only branches that share it, including a partial layer.
+	const size_t Offset = m_vPlan.size();
+	const CPath *pBest = nullptr;
+	for(const auto *pLayer : {&m_vPaths, &m_vNext})
+		for(const auto &pPath : *pLayer)
+			if(pPath->m_vFrames.size() > Offset && (!pBest || pPath->m_Score > pBest->m_Score))
+				pBest = pPath.get();
+	if(!pBest)
+		return false;
+	const auto First = pBest->m_vFrames.begin() + Offset;
+	m_vPlan.insert(m_vPlan.end(), First, First + PATH_STEP);
+	for(auto *pLayer : {&m_vPaths, &m_vNext})
+	{
+		std::erase_if(*pLayer, [&](const auto &pPath) {
+			return pPath->m_vFrames.size() <= Offset ||
+				mem_comp(&pPath->m_vFrames[Offset].m_Action, &m_vPlan[Offset].m_Action, sizeof(CNetObj_PlayerInput)) != 0;
+		});
+	}
+	if(m_vPaths.empty())
+		m_vPaths.swap(m_vNext);
+	return true;
+}
+
+bool CGoresAI::CRun::TrackPlan(int Index, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline)
+{
+	// m_Root includes the inputs sent since the last snapshot. Frame i stores
+	// the position AFTER input i, so compare against i-1 before choosing i.
+	auto *pChar = m_Root.GetCharacterById(m_ClientId);
+	const auto &Core = *pChar->Core();
+	const bool CanRepair = m_Mode == HYBRID && m_PlanGoal >= 0;
+	const int Original = Index;
+	auto Expected = [&](int i) { return i == 0 ? m_PlanOrigin : m_vPlan[i - 1].m_Pos; };
+	// A fast swing can be several tiles off by clock time but still on the
+	// correct arc. Match both position and direction before retiming it.
+	if(CanRepair && (m_RecoveryTick >= 0 || distance(Core.m_Pos, Expected(Index)) > 12.0f))
+	{
+		const int First = std::max(0, Original - 8 - (m_RecoveryTick < 0 ? 0 : m_LastTick - m_RecoveryTick));
+		const int Last = std::min((int)m_vPlan.size() - 1, Original + 12);
+		float BestMatch = std::numeric_limits<float>::infinity();
+		for(int i = First; i <= Last; ++i)
+		{
+			const vec2 Velocity = m_vPlan[i].m_Pos - Expected(i);
+			const float Match = distance(Core.m_Pos, Expected(i)) + 1.5f * distance(Core.m_Vel, Velocity) + std::abs(i - Original);
+			if(Match < BestMatch)
+			{
+				BestMatch = Match;
+				Index = i;
+			}
+		}
+	}
+	m_RejoinIndex = Index;
+	if(distance(Core.m_Pos, Expected(Index)) > (CanRepair ? 96.0f : 32.0f))
+	{
+		m_pReplanReason = "position outside tracking range";
+		return false;
+	}
+
+	const bool Gliding = m_Mode == HYBRID && !pChar->IsGrounded() &&
+		std::abs(Core.m_Vel.x) >= (float)Core.m_Tuning.m_AirControlSpeed;
+	const int Horizon = CanRepair || Gliding ? FLIGHT_TICKS : PATH_STEP;
+	const int End = std::min(Index + Horizon, (int)m_vPlan.size());
+	const auto &Planned = m_vPlan[Index].m_Action;
+	float BestError = std::numeric_limits<float>::infinity();
+	auto Best = Planned;
+	std::array<CFrame, PATH_STEP> aPatch;
+	int PatchSize = 0;
+	int UnsafeAfter = -1;
+	bool CheckingPlan = true;
+	auto Try = [&](const CNetObj_PlayerInput &Action, int Hold) {
+		Copy(m_Trial, m_Root);
+		bool Crossed = Started;
+		bool Goal = false;
+		float Error = 0;
+		float Risk = 0;
+		float LastError = 0;
+		float Warning = 0;
+		float TailError = 0;
+		int Samples = 0;
+		vec2 Previous = Core.m_Pos;
+		std::array<CFrame, PATH_STEP> aFrames;
+		const int Count = std::min(Hold, End - Index);
+		for(int i = Index; i < End; ++i)
+		{
+			// A directional patch must not delay a planned hook release or jump.
+			auto Next = i == Index ? Action : m_vPlan[i].m_Action;
+			if(i - Index < Count)
+				Next.m_Direction = Action.m_Direction;
+			if(!Step(m_Trial, Next, Crossed, Goal))
+			{
+				if(CheckingPlan)
+					UnsafeAfter = i - Index + 1;
+				// A distant miss on a long glide is a warning, not a reason
+				// to drop controls that are still safe in the near term.
+				if(CanRepair && i - Index >= PATH_STEP)
+				{
+					Warning = 12.0f + 24.0f * PATH_STEP / (i - Index);
+					break;
+				}
+				return;
+			}
+			const auto &Trial = *m_Trial.GetCharacterById(m_ClientId)->Core();
+			if(i - Index < Count)
+				aFrames[i - Index] = {Next, Trial.m_Pos};
+			if(Goal)
+			{
+				Best = Action;
+				BestError = 0;
+				PatchSize = 0;
+				return;
+			}
+			// Steer by near-term position and motion. Use the end of the
+			// rollout to distinguish a real recovery from a brief overlap.
+			const float Offset = distance(Trial.m_Pos, m_vPlan[i].m_Pos);
+			if(i >= End - PATH_STEP)
+				TailError = std::max(TailError, Offset);
+			if(!CanRepair || i - Index < 2 * PATH_STEP)
+			{
+				LastError = Offset;
+				Error += LastError;
+				if(CanRepair)
+					Error += 2.0f * distance(Trial.m_Pos - Previous, m_vPlan[i].m_Pos - Expected(i));
+				Previous = Trial.m_Pos;
+				++Samples;
+			}
+			if(i - Index < (CanRepair ? PATH_STEP : 2 * PATH_STEP))
+				Risk = std::max(Risk, ClearanceCost(Trial.m_Pos, Trial.m_Vel));
+		}
+		Error = Error / Samples + Warning;
+		if(CanRepair && LastError > 64.0f)
+			return;
+		// Clearance is a preference when planning or recovering. Do not
+		// steer away from a verified, accurately reproduced trajectory just
+		// because it passes close to a freeze tile.
+		if(CanRepair && CheckingPlan && UnsafeAfter < 0 && TailError <= 4.0f && LastError <= 12.0f)
+		{
+			BestError = 0;
+			return;
+		}
+		if(m_Mode == HYBRID)
+		{
+			if(CanRepair && Warning == 0)
+				Error += 0.5f * std::min(TailError, 32.0f);
+			Error += (CanRepair ? 0.12f : 0.5f) * Risk;
+			if(Action.m_Direction != Planned.m_Direction || Action.m_Hook != Planned.m_Hook || Action.m_Jump != Planned.m_Jump)
+				Error += CanRepair ? 0.5f * ControlCost(m_Input, Action) + 0.5f : ControlCost(m_Input, Action) + 1.5f;
+			if(Gliding && Action.m_Direction * Core.m_Vel.x < 0 && Action.m_Direction != Planned.m_Direction)
+				Error += CanRepair ? 2.0f : 6.0f;
+			if(Action.m_Hook != Planned.m_Hook || Action.m_Jump != Planned.m_Jump)
+				Error += 4.0f;
+		}
+		if(Error < BestError)
+		{
+			BestError = Error;
+			Best = Action;
+			PatchSize = CanRepair && Hold > 1 ? Count : 0;
+			std::copy_n(aFrames.begin(), PatchSize, aPatch.begin());
+		}
+	};
+	Try(Planned, 1);
+	CheckingPlan = false;
+	const float Tolerance = CanRepair ? 3.0f : (m_Mode == HYBRID ? (Gliding ? 7.0f : 4.0f) : 2.0f);
+	if(CanRepair && BestError > Tolerance)
+	{
+		// Try gentle braking and steering first. Test each short bridge against
+		// the untouched route after it, not just the next free tile.
+		for(int Hold : {1, 3, PATH_STEP})
+		{
+			for(int Direction : {0, -1, 1})
+			{
+				if(Direction == Planned.m_Direction || time_get_impl() >= Deadline)
+					continue;
+				auto Steering = Planned;
+				Steering.m_Direction = Direction;
+				Try(Steering, Hold);
+			}
+			if(BestError <= Tolerance)
+				break;
+		}
+	}
+	if(BestError > Tolerance)
+	{
+		for(const auto &Action : Actions(m_Root, Input, 0))
+		{
+			if(time_get_impl() >= Deadline || BestError == 0)
+				break;
+			Try(Action, 1);
+		}
+	}
+	if(!std::isfinite(BestError) || (!CanRepair && BestError > 32.0f))
+	{
+		m_pReplanReason = UnsafeAfter > 0 ? "unsafe predicted movement" : "cannot converge on planned trajectory";
+		if(CanRepair && m_RecoveryTick < 0 && UnsafeAfter > 0)
+			log_info("gores_ai", "Hybrid: unsafe planned input in %d ticks", UnsafeAfter);
+		return false;
+	}
+	if(CanRepair)
+	{
+		m_PlayTick += Original - Index;
+		std::copy_n(aPatch.begin(), PatchSize, m_vPlan.begin() + Index);
+		if(m_RecoveryTick >= 0)
+			log_info("gores_ai", "Hybrid: rejoined original plan at input %d after %d ticks", Index, m_LastTick - m_RecoveryTick);
+		m_RecoveryTick = -1;
+	}
+	Best.m_PlayerFlags = Input.m_PlayerFlags;
+	Input = Best;
+	return true;
+}
+
+bool CGoresAI::CRun::HybridInput(int Tick, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline)
+{
+	if(m_Root.GameTick() != Tick - 1)
+		return false;
+	if(m_Mode == HYBRID && Started && m_PlanGoal < 0)
+	{
+		const int Index = Tick - m_PlayTick;
+		const vec2 *pEnd = Index >= 0 && Index < (int)m_vPlan.size() ? &m_vPlan.back().m_Pos : nullptr;
+		std::vector<CFrame> vFlight;
+		if(TryFlight(m_Root, Input, vFlight, Deadline - time_freq() / 1000, pEnd))
+		{
+			m_vPaths.clear();
+			m_vNext.clear();
+			m_vPlan = std::move(vFlight);
+			m_PlayTick = Tick;
+			m_RetryTick = -1;
+			BeginPlan(m_Trial, true);
+			m_PlanOrigin = m_Root.GetCharacterById(m_ClientId)->Core()->m_Pos;
+			m_vPaths.back()->m_vFrames = m_vPlan;
+			Input = m_vPlan.front().m_Action;
+			return true;
+		}
+	}
+	if(Tick < m_RetryTick)
+		return false;
+	auto Recover = [&]() {
+		if(m_Mode != HYBRID || m_PlanGoal < 0)
+			return false;
+		if(m_RecoveryTick < 0)
+		{
+			m_RecoveryTick = Tick;
+			log_info("gores_ai", "Hybrid: repairing at (%.1f, %.1f), input %d: %s",
+				m_LastServerPos.x, m_LastServerPos.y, m_RejoinIndex, m_pReplanReason);
+		}
+		if(Tick - m_RecoveryTick < SERVER_TICK_SPEED)
+			return true; // Use live steering without deleting the remaining plan.
+		m_pReplanReason = "could not rejoin within one second";
+		return false;
+	};
+	if(!m_vPlan.empty() && m_vPaths.empty())
+	{
+		const int Index = Tick - m_PlayTick;
+		// A failed extension doesn't invalidate the already verified inputs.
+		const int FollowUntil = (int)m_vPlan.size() - (m_Mode == PLAN && m_PlanGoal < 0 ? 2 * PATH_STEP : 0);
+		if(Index >= 0 && Index < FollowUntil)
+		{
+			if(TrackPlan(Index, Started, Input, Deadline))
+				return true;
+			if(Recover())
+				return false;
+		}
+		else if(m_PlanGoal >= 0 && Index >= (int)m_vPlan.size() && m_Server.GameTick() < m_PlayTick + (int)m_vPlan.size())
+			return true; // The finish or teleport input is still in flight.
+		else
+			m_pReplanReason = m_PlanGoal < 0 ? "safe prefix exhausted" : "goal not confirmed";
+		m_RecoveryTick = -1;
+		m_vPlan.clear();
+	}
+	if(m_vPaths.empty())
+	{
+		log_info("gores_ai", "Replanning from (%.1f, %.1f) while moving: %s", m_LastServerPos.x, m_LastServerPos.y, m_pReplanReason);
+		m_PlayTick = Tick;
+		BeginPlan(m_Root, Started);
+	}
+	const int Index = Tick - m_PlayTick;
+	// Leave part of the moving search budget for evaluating corrections.
+	const char *pError = AdvancePlan(Input, Deadline - time_freq() / 2000);
+	if(pError)
+	{
+		m_vPaths.clear();
+		m_vNext.clear();
+	}
+	while(Index >= (int)m_vPlan.size() && !m_vPaths.empty())
+		if(!CommitNextStep())
+			break;
+	if(Index >= 0 && Index < (int)m_vPlan.size())
+	{
+		if(TrackPlan(Index, Started, Input, Deadline))
+		{
+			if(m_PlanGoal > 0)
+				log_info("gores_ai", "Plan to teleport %d ready (%d inputs)", m_PlanGoal, (int)m_vPlan.size());
+			else if(m_PlanGoal == 0)
+				log_info("gores_ai", "New finish plan ready (%d inputs)", (int)m_vPlan.size());
+			return true;
+		}
+		if(Recover())
+			return false;
+	}
+	else
+		m_pReplanReason = pError ? pError : "search fell behind playback";
+
+	// The search died out or fell behind. Keep steering in real time and
+	// restart from a fresh prediction instead of replaying a stale prefix.
+	m_vPaths.clear();
+	m_vNext.clear();
+	m_vPlan.clear();
+	m_PlanGoal = -1;
+	m_RecoveryTick = -1;
+	m_RetryTick = Tick + PATH_STEP;
+	return false;
+}
+
+const char *CGoresAI::CRun::PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int64_t Deadline)
+{
+	const auto &Core = *m_Server.GetCharacterById(m_ClientId)->Core();
+	if(m_PlayTick < 0)
+	{
+		// The server keeps ticking during planning. Start only from a settled
+		// character and send neutral input until the initial search ends.
+		if(m_WaitTick < 0)
+			m_WaitTick = Tick;
+		const int WaitSeconds = m_Mode == HYBRID ? 60 : 15;
+		const bool TimedOut = Tick - m_WaitTick >= WaitSeconds * SERVER_TICK_SPEED;
+		if(TimedOut && (m_Mode != HYBRID || m_vPaths.empty()))
+			return "Precomputation timed out";
+		if(m_vPaths.empty())
+		{
+			if(m_Server.GameTick() < m_WaitTick || length(Core.m_Vel) > 0.1f || Core.m_HookState != HOOK_IDLE)
+				return nullptr;
+			BeginPlan(m_Server, m_Started);
+		}
+		if(distance(Core.m_Pos, m_PlanOrigin) > 1.0f)
+			return "Moved during precomputation";
+		const char *pError = TimedOut ? "Precomputation timed out" : AdvancePlan(Input, Deadline);
+		if(pError)
+		{
+			if(m_Mode != HYBRID)
+				return pError;
+			m_ReplayUntil = 0;
+			// Include both layers if the deadline interrupted an expansion.
+			for(auto *pLayer : {&m_vPaths, &m_vNext})
+			{
+				for(auto &pPath : *pLayer)
+					KeepPrefix(pPath);
+				pLayer->clear();
+			}
+			if(!m_pBestPrefix)
+				return pError;
+			m_vPlan = m_pBestPrefix->m_vFrames;
+			m_vPaths.push_back(std::move(m_pBestPrefix));
+			log_info("gores_ai", "Hybrid: %s; following %d safe inputs and extending the route", pError, (int)m_vPlan.size());
+		}
+		if(m_vPlan.empty())
+			return nullptr;
+		m_PlayTick = Tick;
+		if(m_PlanGoal > 0)
+			log_info("gores_ai", "Plan to teleport %d ready: %d inputs", m_PlanGoal, (int)m_vPlan.size());
+		else if(m_PlanGoal == 0)
+			log_info("gores_ai", "Plan ready: %d inputs, %d ticks waiting", (int)m_vPlan.size(), Tick - m_WaitTick);
+	}
+
+	// Compare like-for-like ticks, not the latest sent input with a delayed
+	// snapshot. Playback never searches for a replacement action.
+	const int Observed = m_Server.GameTick() - m_PlayTick;
+	const int Count = (int)m_vPlan.size();
+	if(Observed >= 0 && Observed < Count && distance(Core.m_Pos, m_vPlan[Observed].m_Pos) > 32.0f)
+		return "Left the planned trajectory";
+	const int Index = Tick - m_PlayTick;
+	if(Index < 0 || Index >= Count + 2 * SERVER_TICK_SPEED)
+		return m_PlanGoal > 0 ? "Server did not confirm teleport" : "Plan ended without server finish confirmation";
+	if(Index < Count)
+	{
+		const int Flags = Input.m_PlayerFlags;
+		Input = m_vPlan[Index].m_Action;
+		Input.m_PlayerFlags = Flags;
+	}
+	return nullptr;
+}
+
+const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const CNetObj_PlayerInput *pPending, const CNetObj_DDNetCharacter *pSnapshot)
+{
+	const int64_t Deadline = time_get_impl() + time_freq() / 250; // 4 ms of a 20 ms tick
+	const auto *pServerChar = m_Server.GetCharacterById(m_ClientId);
+	if(!pServerChar)
+		return "Missing server character";
+
+	const auto &Core = *pServerChar->Core();
+	vec2 Previous = m_LastServerPos;
+	const int ElapsedTicks = m_Server.GameTick() - m_LastServerTick;
+	m_LastServerTick = m_Server.GameTick();
+	m_LastServerPos = Core.m_Pos;
+	if(Tick <= m_Server.GameTick() || Tick - m_Server.GameTick() > SERVER_TICK_SPEED)
+		return "Input tick out of sync";
+	m_LastTick = Tick;
+	if(pSnapshot ? pSnapshot->m_FreezeEnd == -1 : Core.m_DeepFrozen)
+		return "Deep freeze";
+	if(pSnapshot ? (pSnapshot->m_Flags & CHARACTERFLAG_MOVEMENTS_DISABLED) != 0 : Core.m_LiveFrozen)
+		return "Live freeze";
+	if(pSnapshot ? pSnapshot->m_FreezeEnd > m_Server.GameTick() : pServerChar->m_FreezeTime > 0)
+		return "Character frozen";
+	bool Finished = false;
+	vec2 Entrance, Exit;
+	if(const int Number = FindTeleport(Previous, m_LastServerPos, ElapsedTicks, Entrance, Exit))
+	{
+		if(const char *pError = Trace(Previous, Entrance, m_Started, Finished, true))
+			return pError;
+		Previous = Exit;
+		m_ProgressTick = -1;
+		m_ReplayUntil = 0;
+		m_Backtracks = 0;
+		m_FlightDir = 0;
+		m_vPaths.clear();
+		m_vNext.clear();
+		m_pBestPrefix.reset();
+		m_vPlan.clear();
+		m_PlanGoal = -1;
+		m_PlayTick = Tick;
+		m_RetryTick = -1;
+		m_RecoveryTick = -1;
+		m_pReplanReason = "teleport arrival";
+		log_info("gores_ai", "Teleport %d: arrived at (%.0f, %.0f), planning next segment", Number, Exit.x, Exit.y);
+	}
+	if(const char *pError = Trace(Previous, m_LastServerPos, m_Started, Finished, true))
+		return pError;
+	Input.m_Direction = Input.m_Jump = Input.m_Hook = 0;
+	Input.m_WantedWeapon = Input.m_NextWeapon = Input.m_PrevWeapon = 0;
+	Input.m_TargetX = 0;
+	Input.m_TargetY = -1000;
+	Input.m_PlayerFlags &= ~PLAYERFLAG_INPUT_MANUAL;
+	Input.m_PlayerFlags |= PLAYERFLAG_INPUT_ABSOLUTE;
+	if((m_Mode != REALTIME && m_PlayTick < 0) || (m_Mode == PLAN && m_PlanGoal >= 0))
+		return PlanOrPlay(Tick, Input, Deadline);
+
+	// SnapInput runs before OnPredict. Reconstruct the state just before this
+	// input, without the extra fast-input ticks used for rendering.
+	Copy(m_Root, m_Server);
+	bool Started = m_Started;
+	while(m_Root.GameTick() < Tick - 1)
+	{
+		if(!Step(m_Root, *pPending++, Started, Finished))
+		{
+			// Discard the entire speculative state, including crossed race lines.
+			Copy(m_Root, m_Server);
+			Started = m_Started;
+			Finished = false;
+			break;
+		}
+	}
+
+	// Reserve time for real-time steering if the moving search fails.
+	// A normal teleport preserves velocity. Even in plan mode, steer while
+	// computing the next segment, then resume exact playback once ready.
+	if(m_Mode != REALTIME && (Finished || HybridInput(Tick, Started, Input, Deadline - time_freq() / 500)))
+	{
+		m_ProgressTick = -1;
+		return nullptr;
+	}
+
+	const vec2 Origin = m_Root.GetCharacterById(m_ClientId)->Core()->m_Pos;
+	const float Current = Remaining(Origin, Started);
+	if(!std::isfinite(Current) && !m_vTiles[m_pCollision->GetPureMapIndex(Origin)].m_Freeze)
+		return "Route disconnected";
+	if(m_ProgressTick < 0 || Current + 8.0f < m_BestDistance || Started != m_TargetingFinish)
+	{
+		m_TargetingFinish = Started;
+		m_BestDistance = Current;
+		m_BestPos = Origin;
+		m_ProgressTick = Tick;
+	}
+	const int Stalled = Tick - m_ProgressTick;
+	if(Stalled > 4 * SERVER_TICK_SPEED)
+		return "No progress after trying alternative hooks";
+	if(Finished)
+		return nullptr; // Wait for the server's RaceFinish, not a simulated win.
+
+	// Keep the most promising first actions, then try changing direction,
+	// releasing or reattaching the hook and jumping again from those states.
+	struct CChoice
+	{
+		CNetObj_PlayerInput m_First{};
+		float m_Score = -std::numeric_limits<float>::infinity();
+		float m_AirJumpCost = 0;
+	};
+	std::array<CChoice, 3> aBeam{};
+	CChoice Best;
+	CNetObj_PlayerInput Fallback = Input;
+	int SafeTicks = 0;
+	const bool Escape = Stalled > SERVER_TICK_SPEED / 2;
+	constexpr int Duration = 8;
+	auto Expand = [&](CGameWorld &Source, bool FromStart, const CChoice *pParent) {
+		for(const auto &Action : Actions(Source, Input, Escape ? (Stalled % 7) / 7.0f : 0.0f))
+		{
+			if(time_get_impl() >= Deadline)
+				return;
+			Copy(m_Trial, Source);
+			bool Crossed = FromStart;
+			bool Goal = false;
+			bool Safe = true;
+			for(int n = 0; n < Duration && Safe && !Goal; ++n)
+			{
+				Safe = Step(m_Trial, Action, Crossed, Goal, true);
+				// A short dodge can buy time to change direction on the next tick.
+				if(!pParent && Safe && n + 1 > SafeTicks)
+				{
+					SafeTicks = n + 1;
+					Fallback = Action;
+				}
+			}
+			if(!Safe)
+				continue;
+			auto *pEnd = m_Trial.GetCharacterById(m_ClientId);
+			const vec2 End = pEnd->Core()->m_Pos;
+			const float JumpCost = AirJumpCost(Source, *pEnd->Core(), pParent ? pParent->m_AirJumpCost : 0.0f);
+			float Score = -Remaining(End, Crossed) - JumpCost - ClearanceCost(End, pEnd->Core()->m_Vel) -
+				ControlCost(pParent ? pParent->m_First : m_Input, Action);
+			if(m_RecoveryTick >= 0)
+			{
+				const int Target = std::min(m_RejoinIndex + (pParent ? 2 : 1) * Duration - 1, (int)m_vPlan.size() - 1);
+				Score -= 1.5f * distance(End, m_vPlan[Target].m_Pos);
+			}
+			if(Crossed && !Started)
+				Score += 32.0f * m_vTiles.size();
+			if(Goal)
+				Score = 1e10f - (m_Trial.GameTick() - Tick) * 2048.0f;
+			else
+			{
+				if(pEnd->IsGrounded() || pEnd->Core()->m_HookState == HOOK_GRABBED)
+					Score += 3.0f;
+				if(Escape)
+					Score += 1.5f * distance(m_BestPos, End);
+			}
+			CChoice Choice{pParent ? pParent->m_First : Action, Score, JumpCost};
+			if(!pParent)
+			{
+				for(auto &Slot : aBeam)
+					if(Choice.m_Score > Slot.m_Score)
+						std::swap(Choice, Slot);
+			}
+			else if(Score > Best.m_Score)
+				Best = Choice;
+		}
+	};
+
+	Expand(m_Root, Started, nullptr);
+	if(!std::isfinite(aBeam[0].m_Score))
+	{
+		Input = Fallback; // Longest safe prefix, or neutral if none survived.
+		return nullptr;
+	}
+	for(const auto &Choice : aBeam)
+	{
+		if(!std::isfinite(Choice.m_Score) || time_get_impl() >= Deadline)
+			break;
+		Copy(m_Branch, m_Root);
+		bool Crossed = Started;
+		bool Goal = false;
+		bool Safe = true;
+		for(int n = 0; n < Duration && Safe && !Goal; ++n)
+			Safe = Step(m_Branch, Choice.m_First, Crossed, Goal, true);
+		if(!Safe)
+			continue;
+		if(Goal)
+		{
+			Best = Choice;
+			break;
+		}
+		Expand(m_Branch, Crossed, &Choice);
+	}
+	Input = std::isfinite(Best.m_Score) ? Best.m_First : aBeam[0].m_First;
+	return nullptr;
+}
+
+void CGoresAI::CRun::StoreInput(CNetObj_PlayerInput &Input)
+{
+	// Releasing a hook doesn't require looking straight up. Keep the last
+	// aim until the next hook, without changing the actual launch direction.
+	if(m_Mode == HYBRID && !Input.m_Hook && (m_Input.m_TargetX || m_Input.m_TargetY))
+	{
+		Input.m_TargetX = m_Input.m_TargetX;
+		Input.m_TargetY = m_Input.m_TargetY;
+	}
+	m_Input = Input;
+}
+
+#if defined(CONF_HEADLESS_CLIENT)
+void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter)
+{
+	auto pMap = CreateMap();
+	if(!pMap->Load(pStorage, pPath, IStorage::TYPE_ALL))
+	{
+		log_error("gores_test", "Map load failed");
+		return;
+	}
+	CLayers Layers;
+	Layers.Init(pMap.get(), false);
+	if(!Layers.GameLayer())
+	{
+		log_error("gores_test", "No game layer");
+		return;
+	}
+	CCollision Collision;
+	Collision.Init(&Layers);
+	const int Size = Collision.GetWidth() * Collision.GetHeight();
+	int Spawn = 0;
+	while(Spawn < Size && Collision.GetTileIndex(Spawn) != ENTITY_OFFSET + ENTITY_SPAWN)
+		++Spawn;
+	if(Spawn == Size)
+	{
+		log_error("gores_test", "No spawn");
+		return;
+	}
+	CMapBugs Bugs;
+	CTuningParams Tuning;
+	CGameWorld World;
+	World.Init(&Collision, &Tuning, &Bugs);
+	World.m_WorldConfig = {};
+	World.m_WorldConfig.m_IsDDRace = true;
+	World.m_WorldConfig.m_PredictDDRace = true;
+	World.m_WorldConfig.m_PredictTiles = true;
+	World.m_WorldConfig.m_PredictTeleports = true;
+	World.m_WorldConfig.m_PredictFreeze = 1;
+	World.m_GameTick = SERVER_TICK_SPEED * 2;
+	CNetObj_Character Tee{};
+	Tee.m_X = (int)Collision.GetPos(Spawn).x;
+	Tee.m_Y = (int)Collision.GetPos(Spawn).y;
+	Tee.m_HookedPlayer = -1;
+	Tee.m_Weapon = WEAPON_GUN;
+	World.NetObjBegin(CTeamsCore(), 0);
+	World.NetCharAdd(0, &Tee, nullptr, 0, true);
+	World.NetObjEnd();
+	CRun Run(World, 0, Mode);
+	if(!Run.BuildRoute())
+	{
+		log_info("gores_test", "No safe route");
+		return;
+	}
+
+	bool Started = false;
+	bool Finished = false;
+	bool Hooked = false;
+	// Simulate a snapshot two ticks behind the next input. Only commit the
+	// oldest action, so planning must replay both unconfirmed inputs.
+	std::array<CNetObj_PlayerInput, 2> aPending{};
+	for(auto &Pending : aPending)
+		Pending.m_TargetY = -1;
+	int64_t Total = 0, Peak = 0;
+	int Waiting = 0;
+	int Changes = 0;
+	int Reversals = 0;
+	int HookChanges = 0;
+	int Corrections = 0;
+	CNetObj_PlayerInput Applied = aPending[0];
+	for(int i = 1; i <= (Mode == HYBRID ? 360 : 20) * SERVER_TICK_SPEED; ++i)
+	{
+		CNetObj_PlayerInput Input{};
+		const int Tick = World.GameTick() + 1 + (int)aPending.size();
+		const int Index = Tick - Run.m_PlayTick;
+		const bool Tracking = Run.m_PlayTick >= 0 && Index >= 0 && Index < (int)Run.m_vPlan.size();
+		const auto Planned = Tracking ? Run.m_vPlan[Index].m_Action : CNetObj_PlayerInput{};
+		const int64_t Begin = time_get_impl();
+		const char *pError = Run.Decide(Tick, Input, aPending.data());
+		if(Mode != REALTIME && Run.m_PlayTick < 0)
+		{
+			if(Input.m_Direction || Input.m_Hook || Input.m_Jump)
+			{
+				log_error("gores_test", "Moved before the plan was ready");
+				return;
+			}
+			++Waiting;
+		}
+		const int64_t Elapsed = time_get_impl() - Begin;
+		Peak = std::max(Peak, Elapsed);
+		Total += Elapsed;
+		Changes += Run.m_Input.m_Direction != Input.m_Direction;
+		Reversals += Run.m_Input.m_Direction * Input.m_Direction < 0;
+		HookChanges += Run.m_Input.m_Hook != Input.m_Hook;
+		if(Tracking)
+			Corrections += Planned.m_Direction != Input.m_Direction || Planned.m_Hook != Input.m_Hook || Planned.m_Jump != Input.m_Jump;
+		Run.StoreInput(Input);
+		// Repeat the last server input for one tick at an actual button change.
+		if(DelayAfter > 0 && i - Waiting >= DelayAfter &&
+			(Applied.m_Direction != aPending[0].m_Direction || Applied.m_Hook != aPending[0].m_Hook || Applied.m_Jump != aPending[0].m_Jump))
+		{
+			log_info("gores_ai", "Simulated late input at tick %d: direction %d -> %d, hook %d -> %d, jump %d -> %d",
+				i - Waiting, Applied.m_Direction, aPending[0].m_Direction, Applied.m_Hook, aPending[0].m_Hook, Applied.m_Jump, aPending[0].m_Jump);
+			DelayAfter = 0;
+		}
+		else
+			Applied = aPending[0];
+		if(pError || !Run.Step(World, Applied, Started, Finished))
+		{
+			log_error("gores_test", "Tick %d at (%.0f, %.0f): %s; changes %d, reversals %d, hook changes %d, corrections %d",
+				i - Waiting, Run.m_LastServerPos.x, Run.m_LastServerPos.y, pError ? pError : "unsafe movement", Changes, Reversals, HookChanges, Corrections);
+			return;
+		}
+		aPending[0] = aPending[1];
+		aPending[1] = Input;
+		Hooked |= World.GetCharacterById(0)->Core()->m_HookState == HOOK_GRABBED;
+		if(Finished && Hooked)
+		{
+			if(DelayAfter > 0)
+			{
+				log_error("gores_test", "Finished before the requested late input");
+				return;
+			}
+			const double Ms = 1000.0 / time_freq();
+			log_info("gores_test", "Simulated finish: %d ticks, wait %d ticks, changes %d, reversals %d, hook changes %d, corrections %d, avg %.2f ms, max %.2f ms",
+				i - Waiting, Waiting, Changes, Reversals, HookChanges, Corrections, Total * Ms / i, Peak * Ms);
+			return;
+		}
+	}
+	log_error("gores_test", "No finish with a successful hook");
+}
+#endif
+
+CGoresAI::CGoresAI() = default;
+CGoresAI::~CGoresAI() = default;
+
+bool CGoresAI::CanPlay() const
+{
+	const auto &Snap = GameClient()->m_Snap;
+	return Client()->State() == IClient::STATE_ONLINE && Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active &&
+		Snap.m_pGameInfoObj && !(Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED) &&
+#if UCLIENT_HAS_BESTCLIENT
+		!GameClient()->m_FastPractice.Enabled() &&
+#endif
+		!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive() && !GameClient()->m_DrawMode.IsActive();
+}
+
+void CGoresAI::OnConsoleInit()
+{
+	Console()->Register("uc_gores_ai", "i[mode]", CFGFLAG_CLIENT, ConGoresAI, this, "Gores AI: 0 stop, 1 real-time, 2 plan before moving, 3 hybrid");
+#if defined(CONF_HEADLESS_CLIENT)
+	Console()->Register("uc_gores_test", "r[map path]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUserData) {
+		auto *pSelf = static_cast<CGoresAI *>(pUserData);
+		if(pSelf->Client()->State() == IClient::STATE_OFFLINE)
+			CRun::TestMap(pSelf->Storage(), pResult->GetString(0), CRun::REALTIME);
+	}, this, "Test Gores movement in an isolated prediction world");
+	Console()->Register("uc_gores_test_plan", "r[map path]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUserData) {
+		auto *pSelf = static_cast<CGoresAI *>(pUserData);
+		if(pSelf->Client()->State() == IClient::STATE_OFFLINE)
+			CRun::TestMap(pSelf->Storage(), pResult->GetString(0), CRun::PLAN);
+	}, this, "Test precomputed Gores movement in an isolated prediction world");
+	Console()->Register("uc_gores_test_hybrid", "s[map path] ?i[delay after tick]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUserData) {
+		auto *pSelf = static_cast<CGoresAI *>(pUserData);
+		if(pSelf->Client()->State() == IClient::STATE_OFFLINE)
+			CRun::TestMap(pSelf->Storage(), pResult->GetString(0), CRun::HYBRID, pResult->NumArguments() > 1 ? pResult->GetInteger(1) : 0);
+	}, this, "Test hybrid Gores movement in an isolated prediction world");
+#endif
+}
+
+void CGoresAI::ConGoresAI(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CGoresAI *>(pUserData);
+	const int Mode = pResult->GetInteger(0);
+	if(Mode == 0)
+	{
+		pSelf->Stop("Stopped");
+		return;
+	}
+	if(Mode < CRun::REALTIME || Mode > CRun::HYBRID)
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Use 0 to stop, 1 for real-time, 2 to plan first or 3 for hybrid");
+		return;
+	}
+	if(pSelf->Active())
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Stop with uc_gores_ai 0 before switching modes");
+		return;
+	}
+	if(!pSelf->CanPlay())
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Join the game with menus, chat and practice closed");
+		return;
+	}
+	auto *pGame = pSelf->GameClient();
+	auto pRun = std::make_unique<CRun>(pGame->m_GameWorld, pGame->m_Snap.m_LocalClientId, Mode);
+	if(!pRun->BuildRoute())
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "No safe route through start and finish");
+		return;
+	}
+	auto &Controls = pGame->m_Controls;
+	Controls.m_aLastData[0].m_Hook = 0;
+	Controls.ResetInput(0);
+	pSelf->m_pRun = std::move(pRun);
+	pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", Mode == CRun::HYBRID ? "Hybrid: planning with live corrections" :
+		Mode == CRun::PLAN ? "Planning before moving" : "Started");
+}
+
+void CGoresAI::Stop(const char *pReason)
+{
+	if(!Active())
+		return;
+	char aBuf[256];
+	const double Ms = 1000.0 / time_freq();
+	const vec2 Pos = m_pRun->m_LastServerPos;
+	str_format(aBuf, sizeof(aBuf), "%s at pos=(%.1f, %.1f), tile=(%d, %d) (%d decisions, avg %.2f ms, max %.2f ms)",
+		pReason, Pos.x, Pos.y, round_to_int(Pos.x) / 32, round_to_int(Pos.y) / 32, m_pRun->m_Decisions,
+		Ms * m_pRun->m_TotalTime / std::max(1, m_pRun->m_Decisions), Ms * m_pRun->m_MaxTime);
+	m_pRun.reset();
+	auto &Controls = GameClient()->m_Controls;
+	const int Flags = Controls.m_aInputData[0].m_PlayerFlags;
+	Controls.m_aLastData[0].m_Hook = 0;
+	Controls.ResetInput(0);
+	Controls.m_aInputData[0].m_PlayerFlags = Flags;
+	Controls.m_aFastInput[0] = Controls.m_aInputData[0];
+	Controls.m_LastSendTime = 0;
+	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", aBuf);
+}
+
+void CGoresAI::OnReset()
+{
+	Stop("Session reset");
+}
+
+void CGoresAI::OnMessage(int MsgType, void *pRawMsg)
+{
+	if(!Active() || MsgType != NETMSGTYPE_SV_RACEFINISH)
+		return;
+	const auto *pMsg = static_cast<const CNetMsg_Sv_RaceFinish *>(pRawMsg);
+	if(pMsg->m_ClientId == m_pRun->m_ClientId)
+		Stop("Server confirmed finish");
+}
+
+bool CGoresAI::SnapInput(CNetObj_PlayerInput &Input)
+{
+	if(!CanPlay() || GameClient()->m_Snap.m_LocalClientId != m_pRun->m_ClientId)
+	{
+		Stop("Play interrupted");
+		return false;
+	}
+	const int Tick = Client()->PredGameTick(0);
+	if(Tick != m_pRun->m_LastTick)
+	{
+		const int64_t Begin = time_get_impl();
+		Input.m_Fire = GameClient()->m_Controls.m_aLastData[0].m_Fire;
+		std::array<CNetObj_PlayerInput, SERVER_TICK_SPEED> aPending{};
+		const int First = m_pRun->m_Server.GameTick() + 1;
+		for(int i = First; i < Tick && i - First < SERVER_TICK_SPEED; ++i)
+		{
+			if(const int *pSent = Client()->GetInput(i))
+				mem_copy(&aPending[i - First], pSent, sizeof(CNetObj_PlayerInput));
+			else
+				aPending[i - First].m_TargetY = -1;
+		}
+		const auto &Character = GameClient()->m_Snap.m_aCharacters[m_pRun->m_ClientId];
+		const char *pError = m_pRun->Decide(Tick, Input, aPending.data(), Character.m_HasExtendedData ? &Character.m_ExtendedData : nullptr);
+		const int64_t Elapsed = time_get_impl() - Begin;
+		m_pRun->m_TotalTime += Elapsed;
+		m_pRun->m_MaxTime = std::max(m_pRun->m_MaxTime, Elapsed);
+		m_pRun->m_Decisions++;
+		if(pError)
+		{
+			Stop(pError);
+			return false;
+		}
+		m_pRun->StoreInput(Input);
+	}
+	Input = m_pRun->m_Input;
+	return true;
+}
+#endif // CONF_UCLIENT_DEV_BUILD
