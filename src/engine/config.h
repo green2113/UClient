@@ -60,6 +60,10 @@ public:
 
 	virtual const struct SConfigVariable *FindVariable(const char *pScriptName) const = 0;
 	virtual const struct SConfigVariable *FindVariableByPointer(const void *pVariable) const = 0;
+
+	// bestclient
+	virtual void VisitVariables(void (*pfnCallback)(struct SConfigVariable *pVariable, void *pUserData), void *pUserData) = 0;
+	// bestclient
 };
 
 extern IConfigManager *CreateConfigManager();

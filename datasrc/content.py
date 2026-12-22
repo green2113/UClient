@@ -258,16 +258,12 @@ image_audio_source = Image("audio_source", "editor/audio_source.png")
 image_strongweak = Image("strongweak", "strong_weak.png")
 image_hud = Image("hud", "hud.png")
 image_extras = Image("extras", "extras.png")
-image_bcicon = Image("bcicon", "BestClient/bc_icon.png")
-image_bcdevicon = Image("bcdevicon", "BestClient/bc_dev_icon.png")
 
 container.images.Add(image_null)
 container.images.Add(image_game)
 container.images.Add(image_particles)
 container.images.Add(Image("cursor", "gui_cursor.png"))
-container.images.Add(Image("banner", "tclient/gui_logo.png")) # TClient
-container.images.Add(image_bcicon)
-container.images.Add(image_bcdevicon)
+container.images.Add(Image("banner", "tclient/gui_logo.png"))  # TClient
 container.images.Add(image_emoticons)
 container.images.Add(Image("background_noise", "background_noise.png"))
 container.images.Add(image_speedup_arrow)
@@ -279,6 +275,12 @@ container.images.Add(image_strongweak)
 container.images.Add(image_hud)
 container.images.Add(image_extras)
 container.images.Add(Image("raceflag", "race_flag.png"))
+container.images.Add(Image("bcicon", "BestClient/bc_icon.png"))
+container.images.Add(Image("bcdevicon", "BestClient/bc_dev_icon.png"))
+container.images.Add(Image("bcfakeicon", "BestClient/bc_fake_icon.png"))
+container.images.Add(Image("bclighticon", "BestClient/bc_light_icon.png"))
+container.images.Add(Image("bcrushieicon", "BestClient/client_icons/rushie.png"))  # bestclient
+container.images.Add(Image("bcegoicon", "BestClient/client_icons/ego.png"))  # bestclient
 
 container.pickups.Add(Pickup("health"))
 container.pickups.Add(Pickup("armor"))
@@ -393,6 +395,7 @@ container.sprites.Add(Sprite("pickup_armor_shotgun", set_game, 15, 2, 2, 2))
 container.sprites.Add(Sprite("pickup_armor_grenade", set_game, 17, 2, 2, 2))
 container.sprites.Add(Sprite("pickup_armor_ninja", set_game, 10, 10, 2, 2))
 container.sprites.Add(Sprite("pickup_armor_laser", set_game, 19, 2, 2, 2))
+container.sprites.Add(Sprite("pickup_freeze", set_game, 6, 2, 2, 2))
 
 container.sprites.Add(Sprite("flag_blue", set_game, 12, 8, 4, 8))
 container.sprites.Add(Sprite("flag_red", set_game, 16, 8, 4, 8))

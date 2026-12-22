@@ -19,7 +19,7 @@ public:
 	const vec2 &GetFrom() const { return m_From; }
 	const int &GetOwner() const { return m_Owner; }
 	const int &GetEvalTick() const { return m_EvalTick; }
-	CLaser(CGameWorld *pGameWorld, int Id, CLaserData *pLaser);
+	CLaser(CGameWorld *pGameWorld, int Id, const CLaserData *pLaser);
 	bool Match(CLaser *pLaser);
 	CLaserData GetData() const;
 
@@ -35,6 +35,12 @@ private:
 	int m_EvalTick;
 	int m_Owner;
 	bool m_ZeroEnergyBounceInLastTick;
+	// bestclient
+	bool m_WasTele = false;
+	vec2 m_TelePos{};
+	bool m_TeleportCancelled = false;
+	bool m_IsBlueTeleport = false;
+	// bestclient
 
 	// DDRace
 

@@ -9,6 +9,7 @@
 
 #include <engine/console.h>
 #include <engine/engine.h>
+#include <engine/http.h>
 #include <engine/map.h>
 #include <engine/server.h>
 #include <engine/server/antibot.h>
@@ -20,6 +21,13 @@
 #include <engine/storage.h>
 
 #include <game/version.h>
+// bestclient
+#include <game/server/bestclient/training_server.h>
+
+#if defined(CONF_FAMILY_UNIX)
+#include <sys/stat.h>
+#endif
+// bestclient
 
 #include <mutex>
 #include <vector>
@@ -128,13 +136,22 @@ int main(int argc, const char **argv)
 	pFutureAssertionLogger->Set(CreateAssertionLogger(pStorage, GAME_NAME));
 
 	{
-		char aBuf[IO_MAX_PATH_LENGTH];
+		char aTimestamp[20];
+		str_timestamp(aTimestamp, sizeof(aTimestamp));
+
 		char aBufName[IO_MAX_PATH_LENGTH];
-		char aDate[64];
-		str_timestamp(aDate, sizeof(aDate));
-		str_format(aBufName, sizeof(aBufName), "dumps/" GAME_NAME "-Server_%s_crash_log_%s_%d_%s.RTP", CONF_PLATFORM_STRING, aDate, process_id(), GIT_SHORTREV_HASH != nullptr ? GIT_SHORTREV_HASH : "");
-		pStorage->GetCompletePath(IStorage::TYPE_SAVE, aBufName, aBuf, sizeof(aBuf));
-		crashdump_init_if_available(aBuf);
+		str_format(aBufName, sizeof(aBufName), "dumps/%s-Server_%s_%s_%s_crash_log_%s_%d_%s.RTP",
+			GAME_NAME,
+			GAME_RELEASE_VERSION,
+			CONF_PLATFORM_STRING,
+			CONF_ARCH_STRING,
+			aTimestamp,
+			process_id(),
+			GIT_SHORTREV_HASH != nullptr ? GIT_SHORTREV_HASH : "");
+
+		char aBufPath[IO_MAX_PATH_LENGTH];
+		pStorage->GetCompletePath(IStorage::TYPE_SAVE, aBufName, aBufPath, sizeof(aBufPath));
+		crashdump_init_if_available(aBufPath);
 	}
 
 	IConsole *pConsole = CreateConsole(CFGFLAG_SERVER | CFGFLAG_ECON).release();
@@ -142,6 +159,10 @@ int main(int argc, const char **argv)
 
 	IConfigManager *pConfigManager = CreateConfigManager();
 	pKernel->RegisterInterface(pConfigManager);
+
+	IEngineHttp *pEngineHttp = CreateEngineHttp();
+	pKernel->RegisterInterface(pEngineHttp); // IEngineHttp
+	pKernel->RegisterInterface(static_cast<IHttp *>(pEngineHttp), false);
 
 	IEngineAntibot *pEngineAntibot = CreateEngineAntibot();
 	pKernel->RegisterInterface(pEngineAntibot); // IEngineAntibot
@@ -157,18 +178,32 @@ int main(int argc, const char **argv)
 	// register all console commands
 	pServer->RegisterCommands();
 
-	// execute autoexec file
-	if(pStorage->FileExists(AUTOEXEC_SERVER_FILE, IStorage::TYPE_ALL))
+	// bestclient
+	const bool Training = argc > 1 && str_comp(argv[1], "--bc-training-v1") == 0;
+	if(Training)
 	{
-		pConsole->ExecuteFile(AUTOEXEC_SERVER_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
+#if defined(CONF_FAMILY_UNIX)
+		umask(S_IRWXG | S_IRWXO);
+#endif
+		if(argc != 4 || !TrainingServer().Configure(pStorage, argv[2], argv[3]))
+			return -1;
 	}
-	else // fallback
-	{
-		pConsole->ExecuteFile(AUTOEXEC_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
-	}
+	else
+		// bestclient
+		// execute autoexec file
+		if(pStorage->FileExists(AUTOEXEC_SERVER_FILE, IStorage::TYPE_ALL))
+		{
+			pConsole->ExecuteFile(AUTOEXEC_SERVER_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
+		}
+		else // fallback
+		{
+			pConsole->ExecuteFile(AUTOEXEC_FILE, IConsole::CLIENT_ID_UNSPECIFIED);
+		}
 
 	// parse the command line arguments
-	if(argc > 1)
+	// bestclient
+	if(!Training && argc > 1)
+		// bestclient
 		pConsole->ParseArguments(argc - 1, &argv[1]);
 
 	pConfigManager->SetReadOnly("sv_max_clients", true);
@@ -184,7 +219,9 @@ int main(int argc, const char **argv)
 		IOHANDLE Logfile = pStorage->OpenFile(g_Config.m_Logfile, Mode, IStorage::TYPE_SAVE_OR_ABSOLUTE);
 		if(Logfile)
 		{
-			pFutureFileLogger->Set(log_logger_file(Logfile));
+			auto pFileLogger = log_logger_file(Logfile);
+			pFileLogger->SetFilter(CLogFilter{IConsole::ToLogLevelFilter(g_Config.m_Loglevel)});
+			pFutureFileLogger->Set(std::move(pFileLogger));
 		}
 		else
 		{
@@ -241,10 +278,9 @@ JNI_EXPORTED_FUNCTION(ANDROID_PACKAGE_NAME_JNI, NativeServer, runServer, jint, J
 	// Set working directory to external storage location. This is not possible
 	// in Java so we pass the intended working directory to the native code.
 	const char *pWorkingDirectory = pEnv->GetStringUTFChars(WorkingDirectory, nullptr);
-	const std::string WorkingDirectoryString(pWorkingDirectory);
-	const bool WorkingDirectoryError = fs_chdir(WorkingDirectoryString.c_str()) != 0;
+	const std::string WorkingDirectoryCopy = pWorkingDirectory;
 	pEnv->ReleaseStringUTFChars(WorkingDirectory, pWorkingDirectory);
-	if(WorkingDirectoryError)
+	if(fs_chdir(WorkingDirectoryCopy.c_str()) != 0)
 	{
 		return -1001;
 	}
@@ -253,7 +289,7 @@ JNI_EXPORTED_FUNCTION(ANDROID_PACKAGE_NAME_JNI, NativeServer, runServer, jint, J
 
 	std::vector<std::string> vArguments;
 	vArguments.reserve(NumArguments + 1);
-	vArguments.push_back(WorkingDirectoryString + "/" + GAME_NAME "-Server");
+	vArguments.push_back(WorkingDirectoryCopy + "/" + GAME_NAME "-Server");
 	for(jsize ArgumentIndex = 0; ArgumentIndex < NumArguments; ArgumentIndex++)
 	{
 		jstring ArgumentString = (jstring)pEnv->GetObjectArrayElement(ArgumentsArray, ArgumentIndex);

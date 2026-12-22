@@ -37,8 +37,8 @@ void CLayerTele::Resize(int NewW, int NewH)
 	mem_zero(pNewTeleData, (size_t)NewW * NewH * sizeof(CTeleTile));
 
 	// copy old data
-	for(int y = 0; y < minimum(NewH, m_Height); y++)
-		mem_copy(&pNewTeleData[y * NewW], &m_pTeleTile[y * m_Width], minimum(m_Width, NewW) * sizeof(CTeleTile));
+	for(int y = 0; y < std::min(NewH, m_Height); y++)
+		mem_copy(&pNewTeleData[y * NewW], &m_pTeleTile[y * m_Width], std::min(m_Width, NewW) * sizeof(CTeleTile));
 
 	// replace old
 	delete[] m_pTeleTile;
@@ -165,23 +165,14 @@ void CLayerTele::BrushDraw(CLayer *pBrush, vec2 WorldPos)
 				m_pTiles[TgtIndex].m_Index};
 
 			RecordStateChange(fx, fy, Previous, Current);
-
-			if(Editor()->m_MultiMappingSession.IsLive())
-			{
-				int GroupIdx = -1, LayerIdx = -1;
-				Editor()->m_MultiMappingSession.FindGroupAndLayer(this, GroupIdx, LayerIdx);
-				if(GroupIdx >= 0)
-					Editor()->m_MultiMappingSession.NotifyTileEditTele(GroupIdx, LayerIdx, fx, fy,
-						m_pTiles[TgtIndex].m_Index,
-						m_pTeleTile[TgtIndex].m_Number,
-						m_pTeleTile[TgtIndex].m_Type);
-			}
 		}
 	FlagModified(sx, sy, pTeleLayer->m_Width, pTeleLayer->m_Height);
 }
 
 void CLayerTele::RecordStateChange(int x, int y, STeleTileStateChange::SData Previous, STeleTileStateChange::SData Current)
 {
+	if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+		Editor()->m_MultiMappingSession.NotifyTileChange(this, x, y); // bestclient
 	if(!m_History[y][x].m_Changed)
 		m_History[y][x] = STeleTileStateChange{true, Previous, Current};
 	else
@@ -204,13 +195,13 @@ void CLayerTele::BrushFlipY()
 
 void CLayerTele::BrushRotate(float Amount)
 {
-	int Rotation = (round_to_int(360.0f * Amount / (pi * 2)) / 90) % 4; // 0=0В°, 1=90В°, 2=180В°, 3=270В°
+	int Rotation = (round_to_int(360.0f * Amount / (pi * 2)) / 90) % 4; // 0=0°, 1=90°, 2=180°, 3=270°
 	if(Rotation < 0)
 		Rotation += 4;
 
 	if(Rotation == 1 || Rotation == 3)
 	{
-		// 90В° rotation
+		// 90° rotation
 		CTeleTile *pTempData1 = new CTeleTile[m_Width * m_Height];
 		CTile *pTempData2 = new CTile[m_Width * m_Height];
 		mem_copy(pTempData1, m_pTeleTile, (size_t)m_Width * m_Height * sizeof(CTeleTile));
@@ -317,17 +308,6 @@ void CLayerTele::FillSelection(bool Empty, CLayer *pBrush, CUIRect Rect)
 				m_pTiles[TgtIndex].m_Index};
 
 			RecordStateChange(fx, fy, Previous, Current);
-
-			if(Editor()->m_MultiMappingSession.IsLive())
-			{
-				int GroupIdx = -1, LayerIdx = -1;
-				Editor()->m_MultiMappingSession.FindGroupAndLayer(this, GroupIdx, LayerIdx);
-				if(GroupIdx >= 0)
-					Editor()->m_MultiMappingSession.NotifyTileEditTele(GroupIdx, LayerIdx, fx, fy,
-						m_pTiles[TgtIndex].m_Index,
-						m_pTeleTile[TgtIndex].m_Number,
-						m_pTeleTile[TgtIndex].m_Type);
-			}
 		}
 	}
 	FlagModified(sx, sy, w, h);

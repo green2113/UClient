@@ -3,8 +3,8 @@
 
 #include <engine/client/enums.h>
 #include <engine/external/regex.h>
+#include <engine/http.h>
 #include <engine/shared/console.h>
-#include <engine/shared/http.h>
 
 #include <game/client/component.h>
 
@@ -53,13 +53,13 @@ public:
 	void OnNewSnapshot() override;
 	void SetForcedAspect();
 
-	std::shared_ptr<CHttpRequest> m_pTClientInfoTask = nullptr;
+	std::shared_ptr<IHttpRequest> m_pTClientInfoTask = nullptr;
 	void FetchTClientInfo();
 	void FinishTClientInfo();
 	void ResetTClientInfoTask();
 	bool NeedUpdate();
 
-	void RenderMiniVoteHud();
+	void RenderMiniVoteHud(bool Preview = false); // bestclient
 	void RenderCenterLines();
 	void RenderCtfFlag(vec2 Pos, float Alpha);
 

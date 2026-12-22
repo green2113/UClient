@@ -3,10 +3,10 @@
 #ifndef GAME_CLIENT_GAMECLIENT_H
 #define GAME_CLIENT_GAMECLIENT_H
 
-#include "uclient_base.h"
 #include "render.h"
 
 #include <base/color.h>
+#include <base/types.h>
 #include <base/vmath.h>
 
 #include <engine/client.h>
@@ -29,19 +29,52 @@
 
 // components
 #include "components/background.h"
-#include "components/bestclient/bestclient.h"
-#include "components/uclient/account.h"
-#include "components/uclient/discord_bridge.h"
-#include "components/uclient/chat_rooms.h"
-#include "components/uclient/draw_mode.h"
-#if defined(CONF_UCLIENT_DEV_BUILD)
-#include "components/uclient/gores_ai.h"
-#endif
-#include "components/uclient/timeout_reconnect.h"
-#include "components/uclient/uclient.h"
-#include "components/uclient/vote_labels.h"
-#include "components/uclient/weapon_traj_policy.h"
-#include "components/uclient/spec_tele_preview.h"
+#include "components/bestclient/3d_particles.h" // bestclient
+#include "components/bestclient/admin_panel.h" // bestclient
+#include "components/bestclient/aspect_ratio.h" // bestclient
+#include "components/bestclient/bestclient.h" // bestclient
+#include "components/bestclient/browser_utils.h" // bestclient
+#include "components/bestclient/config_presets.h" // bestclient
+#include "components/bestclient/demo_tee_editor.h" // bestclient
+#include "components/bestclient/edgehelper.h" // bestclient
+#include "components/bestclient/ego_finished_maps.h" // bestclient
+#include "components/bestclient/ego_tiles_prediction.h" // bestclient
+#include "components/bestclient/fast_actions.h" // bestclient
+#include "components/bestclient/fast_practice.h" // bestclient
+#include "components/bestclient/finish_prediction.h" // bestclient
+#include "components/bestclient/flying_name_plates.h" // bestclient
+#include "components/bestclient/gradient.h" // bestclient
+#include "components/bestclient/jelly_tee.h" // bestclient
+#include "components/bestclient/keystrokes.h" // bestclient
+#include "components/bestclient/legit_finished_maps.h" // bestclient
+#include "components/bestclient/music_player.h" // bestclient
+#include "components/bestclient/optimizer.h" // bestclient
+#include "components/bestclient/process_priority.h" // bestclient
+#include "components/bestclient/quick_binds.h" // bestclient
+#include "components/bestclient/rollback_demo.h" // bestclient
+#include "components/bestclient/snap_tap.h" // bestclient
+// bestclient
+#include "components/bestclient/fx/components.h"
+#include "components/bestclient/weapon_vfx.h"
+// bestclient
+#include "components/bestclient/automargin.h" // bestclient
+#include "components/bestclient/chat_bubbles.h" // bestclient
+#include "components/bestclient/clientindicator/client_indicator.h" // bestclient
+#include "components/bestclient/cloud_input.h" // bestclient
+#include "components/bestclient/cursor_trail.h" // bestclient
+#include "components/bestclient/hud_editor.h" // bestclient
+#include "components/bestclient/meow_input.h" // bestclient
+#include "components/bestclient/next_input.h" // bestclient
+#include "components/bestclient/physicball.h" // bestclient
+#include "components/bestclient/show_points.h" // bestclient
+#include "components/bestclient/snow_input.h" // bestclient
+#include "components/bestclient/spec_pause_radio.h" // bestclient
+#include "components/bestclient/twitch_chat.h" // bestclient
+#include "components/bestclient/ui_animations.h" // bestclient
+#include "components/bestclient/voice/voice.h" // bestclient
+// bestclient
+#include "components/bestclient/translate.h" // bestclient
+// bestclient
 #include "components/binds.h"
 #include "components/broadcast.h"
 #include "components/camera.h"
@@ -62,6 +95,9 @@
 #include "components/infomessages.h"
 #include "components/items.h"
 #include "components/key_binder.h"
+// bestclient
+#include <game/client/components/bestclient/training/training_client.h>
+// bestclient
 #include "components/local_server.h"
 #include "components/mapimages.h"
 #include "components/maplayers.h"
@@ -79,7 +115,6 @@
 #include "components/sounds.h"
 #include "components/spectator.h"
 #include "components/statboard.h"
-#include "components/bestclient/clientindicator/client_indicator.h"
 #include "components/tclient/bg_draw.h"
 #include "components/tclient/bindchat.h"
 #include "components/tclient/bindwheel.h"
@@ -96,28 +131,7 @@
 #include "components/tclient/statusbar.h"
 #include "components/tclient/tclient.h"
 #include "components/tclient/trails.h"
-#include "components/bestclient/3d_particles.h"
-#include "components/bestclient/admin_panel.h"
-#include "components/bestclient/cherry_gifs.h"
-#include "components/bestclient/chat_bubbles.h"
-#include "components/bestclient/fast_actions.h"
-#include "components/bestclient/cloud_input.h"
-#include "components/bestclient/fast_practice.h"
-#include "components/bestclient/automation/automation.h"
-#include "components/bestclient/gif_bubbles.h"
-#include "components/bestclient/gif_wheel.h"
-#include "components/bestclient/gradient.h"
-#include "components/bestclient/hookcombo.h"
-#include "components/bestclient/hud_editor.h"
-#include "components/bestclient/music_player.h"
-#include "components/bestclient/quick_binds.h"
-#include "components/bestclient/rollback_demo.h"
-#include "components/bestclient/self_time_cp.h"
-#include "components/bestclient/translate.h"
-#include "components/bestclient/voice/voice.h"
-#include "components/bestclient/clans/clans.h"
 #include "components/tclient/warlist.h"
-#include "components/tooltips.h"
 #include "components/touch_controls.h"
 #include "components/voting.h"
 
@@ -176,6 +190,14 @@ public:
 	bool m_DDRaceTeam;
 
 	bool m_PredictEvents;
+
+	bool m_OldLaser;
+
+	// zero if the server does not send them
+	int m_MinTeamSize;
+	int m_MaxTeamSize;
+
+	int m_NumDDRaceTeams;
 };
 
 class CSnapEntities
@@ -196,7 +218,11 @@ class CGameClient : public IGameClient
 {
 public:
 	friend class CTClient;
-	friend class CFastPractice; // BestClient
+	// bestclient
+	friend class CFastPractice;
+	void EvolveCharacter(CNetObj_Character *pCharacter, int Tick);
+	// bestclient
+	friend class CDemoTeeEditor; // bestclient
 
 	// all components
 	CInfoMessages m_InfoMessages;
@@ -215,6 +241,62 @@ public:
 	CCountryFlags m_CountryFlags;
 	CFlow m_Flow;
 	CHud m_Hud;
+	CBestClient m_BestClient; // bestclient
+	CBcConfigPresets m_BcConfigPresets; // bestclient
+	CEgoTilesPrediction m_EgoTilesPrediction; // bestclient
+	CSpecPauseRadio m_SpecPauseRadio; // bestclient
+	CShowPoints m_ShowPoints; // bestclient
+	CClientIndicator m_ClientIndicator; // bestclient
+	CVoiceChat m_VoiceChat; // bestclient
+	CAdminPanel m_AdminPanel; // bestclient
+	CAspectRatio m_AspectRatio; // bestclient
+	C3DParticles m_3DParticles; // bestclient
+	CJellyTee m_JellyTee; // bestclient
+	CBcGradient m_BcGradient; // bestclient
+	CFlyingNamePlates m_FlyingNamePlates; // bestclient
+	CQuickBinds m_QuickBinds; // bestclient
+	CRollbackDemo m_RollbackDemo; // bestclient
+	CFastActions m_FastActions; // bestclient
+	CSnapTap m_SnapTap; // bestclient
+	CCloudInput m_CloudInput; // bestclient
+	BcInputs::CMeowInput m_MeowInput; // bestclient
+	BcInputs::CNextInput m_NextInput;
+	BcInputs::CSnowInput m_SnowInput; // bestclient
+	CFastPractice m_FastPractice; // bestclient
+	CDemoTeeEditor m_DemoTeeEditor; // bestclient
+	CBcAutoMargin m_BcAutoMargin; // bestclient
+	COptimizer m_Optimizer; // bestclient
+	CProcessPriority m_ProcessPriority; // bestclient
+	CMusicPlayer m_MusicPlayer; // bestclient
+	CBrowserUtils m_BrowserUtils; // bestclient
+	CTwitchChat m_TwitchChat; // bestclient
+	CEgoFinishedMaps m_EgoFinishedMaps; // bestclient
+	CLegitFinishedMaps m_LegitFinishedMaps; // bestclient
+	CEdgeHelper m_EdgeHelper; // bestclient
+	CFinishPrediction m_FinishPrediction; // bestclient
+	CKeystrokes m_Keystrokes; // bestclient
+	// bestclient
+	CWeaponVfx m_WeaponVfx;
+	CFgfWeather m_FgfWeather;
+	CLightning m_Lightning;
+	CHookWind m_HookWind;
+	CHookBlackHole m_HookBlackHole;
+	CHookMagic m_HookMagic;
+	CHookRainbow m_HookRainbow;
+	CHookLightning m_HookLightning;
+	CHookTentacle m_HookTentacle;
+	CHookFire m_HookFire;
+	CHookTroll m_HookTroll;
+	CHookRope m_HookRope;
+	CFgfActions m_FgfActions;
+	CFgfKi m_FgfKi;
+	CFgfIceWard m_FgfIceWard;
+	// bestclient
+	CHudEditor m_HudEditor; // bestclient
+	CChatBubbles m_ChatBubbles; // bestclient
+	CPhysicBalls m_PhysicBalls; // bestclient
+	CCursorTrail m_CursorTrail; // bestclient
+	CBcUiAnimations m_BcUiAnimations; // bestclient
 	CImportantAlert m_ImportantAlert;
 	CDebugHud m_DebugHud;
 	CControls m_Controls;
@@ -244,41 +326,22 @@ public:
 
 	CRaceDemo m_RaceDemo;
 	CGhost m_Ghost;
-
-	CTooltips m_Tooltips;
-
 	CLocalServer m_LocalServer;
+	// bestclient
+	CTrainingClient m_Training;
+	// bestclient
 
 	// TClient Components
 	CSkinProfiles m_SkinProfiles;
 	CStatusBar m_StatusBar;
 	CBindChat m_BindChat;
 	CBindWheel m_BindWheel;
-	CFastActions m_FastActions; // BestClient
-	CCherryGifs m_CherryGifs; // BestClient
-	CGifWheel m_GifWheel; // BestClient
-	CGifBubbles m_GifBubbles; // BestClient
-	CChatBubbles m_ChatBubbles; // BestClient
-	CFastPractice m_FastPractice; // BestClient
-	CCloudInput m_CloudInput; // BestClient
-	CAutomation m_Automation; // BestClient
+	// bestclient
+	CTranslate m_Translate; // bestclient
+	// bestclient
 	CBgDraw m_BgDraw;
 	CTClient m_TClient;
 	CTrails m_Trails;
-	CTranslate m_Translate;
-	CHookCombo m_HookCombo;
-	CBcGradient m_BcGradient;
-	C3DParticles m_3DParticles;
-	CRollbackDemo m_RollbackDemo; // BestClient
-	CQuickBinds m_QuickBinds; // BestClient
-	CSelfTimeCp m_SelfTimeCp; // BestClient
-	CClientIndicator m_ClientIndicator; // BestClient
-	CMusicPlayer m_MusicPlayer; // BestClient
-	CAdminPanel m_AdminPanel; // BestClient
-	CBestClient m_BestClient; // BestClient binds
-	CVoiceChat m_VoiceChat; // BestClient
-	CClans m_Clans; // BestClient
-	CHudEditor m_HudEditor; // BestClient
 	CPet m_Pet;
 	CPlayerIndicator m_PlayerIndicator;
 	COutlines m_Outlines;
@@ -288,8 +351,19 @@ public:
 	CScripting m_Scripting;
 	CMod m_Mod;
 	CCustomCommunities m_CustomCommunities;
-	CMovingTiles m_MovingTilesBackground = CMovingTiles{ false };
-	CMovingTiles m_MovingTilesForeground = CMovingTiles{ true };
+	CMovingTiles m_MovingTilesBackground = CMovingTiles{false};
+	CMovingTiles m_MovingTilesForeground = CMovingTiles{true};
+
+	class CCompTiming
+	{
+	public:
+		const char *m_pName = nullptr;
+		int64_t m_UpdateTicks = 0;
+		int64_t m_RenderTicks = 0;
+	};
+
+	std::unordered_map<const class CComponent *, CCompTiming> m_CompTimings;
+	int m_PerfFrames = 0;
 
 private:
 	std::vector<class CComponent *> m_vpAll;
@@ -326,14 +400,6 @@ private:
 
 	void ProcessEvents();
 	void UpdatePositions();
-	void UpdateAutoTeamLock();
-	void UpdateAutoLoginJapan();
-	void TryAutoLoginJapanConn(int Conn);
-	void SendAutoLoginMessage(int Conn, const char *pLogin);
-	void UpdateAutoLoginKog();
-	void OptimizerUpdateProcessPriorities();
-	void RenderOptimizerFpsFogRect();
-	void UpdateSpecMovedNotify();
 
 	int m_EditorMovementDelay = 5;
 	void UpdateEditorIngameMoved();
@@ -358,6 +424,7 @@ private:
 	static void ConchainSpecialInfoupdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainSpecialDummyInfoupdate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainRefreshSkins(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
+	static void ConchainRefreshSkinMaxWidth(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData); // bestclient
 	static void ConchainRefreshEventSkins(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainSpecialDummy(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
@@ -378,9 +445,6 @@ private:
 	bool m_GamePaused = false;
 
 public:
-	bool IsAutoLoginJapanServer() const;
-	bool IsAutoLoginKogServer() const;
-
 	IKernel *Kernel() { return IInterface::Kernel(); }
 	IEngine *Engine() const { return m_pEngine; }
 	class IGraphics *Graphics() const { return m_pGraphics; }
@@ -426,7 +490,6 @@ public:
 	bool m_SuppressEvents;
 	bool m_NewTick;
 	bool m_NewPredictedTick;
-	bool m_aPredictedHammerHitEvent[NUM_DUMMIES]; // BestClient: hook combo (hammer mode)
 	int m_aFlagDropTick[2];
 
 	enum
@@ -442,8 +505,15 @@ public:
 
 	vec2 m_LocalCharacterPos;
 
-	// predicted players
+	/**
+	 * Our prediction for the local character at tick
+	 * `IClient::PredGameTick() - 1`.
+	 */
 	CCharacterCore m_PredictedPrevChar;
+	/**
+	 * Our prediction for the local character at tick
+	 * `IClient::PredGameTick()`.
+	 */
 	CCharacterCore m_PredictedChar;
 
 	// snap pointers
@@ -456,8 +526,10 @@ public:
 		const CNetObj_SpectatorInfo *m_pSpectatorInfo;
 		const CNetObj_SpectatorInfo *m_pPrevSpectatorInfo;
 		const CNetObj_SpectatorCount *m_pSpectatorCount;
+		// bestclient
 		bool m_aSpectatorWatchers[MAX_CLIENTS];
 		int m_NumSpectatorWatchers;
+		// bestclient
 		int m_NumFlags;
 		const CNetObj_Flag *m_apFlags[CSnapshot::MAX_ITEMS];
 		const CNetObj_Flag *m_apPrevFlags[CSnapshot::MAX_ITEMS];
@@ -511,6 +583,14 @@ public:
 	};
 
 	CSnapState m_Snap;
+	// bestclient
+	CSnapState::CSpectateInfo m_PracticeSpecInfo{};
+	CSnapState::CCharacterInfo m_aPracticeViews[NUM_DUMMIES]{};
+	const CSnapState::CCharacterInfo &ViewCharacter(int Id) const;
+	const CNetObj_Character *ViewLocalCharacter() const;
+	bool ViewFrozen(int Id) const;
+	const CSnapState::CSpectateInfo &ViewSpecInfo() const;
+	// bestclient
 	int m_aLocalTuneZone[NUM_DUMMIES]; // current tunezone (0-255)
 	bool m_aReceivedTuning[NUM_DUMMIES]; // was tuning message received after zone change
 	int m_aExpectingTuningForZone[NUM_DUMMIES]; // tunezone changed, waiting for tuning for that zone
@@ -562,6 +642,9 @@ public:
 
 		char m_aName[MAX_NAME_LENGTH];
 		char m_aClan[MAX_CLAN_LENGTH];
+		/**
+		 * Country code in ISO 3166-1 numeric.
+		 */
 		int m_Country;
 		char m_aSkinName[MAX_SKIN_LENGTH];
 		int m_Team;
@@ -711,11 +794,14 @@ public:
 	CRenderTools m_RenderTools;
 	CRenderMap m_RenderMap;
 
+	bool m_BackButtonHandledKeyBind = false;
+
 	void OnReset();
 
 	size_t ComponentCount() const { return m_vpAll.size(); }
 
 	// hooks
+	void OnMapLoaded() override; // bestclient
 	void OnConnected() override;
 	void OnRender() override;
 	void OnUpdate() override;
@@ -727,21 +813,17 @@ public:
 	template<typename T>
 	void ApplySkin7InfoFromGameMsg(const T *pMsg, int ClientId, int Conn);
 	void ApplySkin7InfoFromSnapObj(const protocol7::CNetObj_De_ClientInfo *pObj, int ClientId) override;
-	int OnDemoRecSnap7(class CSnapshot *pFrom, class CSnapshot *pTo, int Conn) override;
+	int OnDemoRecSnap7(CSnapshot *pFrom, CSnapshotBuffer *pTo, int Conn) override;
 	void *TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn);
-	int TranslateSnap(CSnapshot *pSnapDstSix, CSnapshot *pSnapSrcSeven, int Conn, bool Dummy) override;
+	int TranslateSnap(CSnapshotBuffer *pSnapDstSix, CSnapshot *pSnapSrcSeven, int Conn, bool Dummy) override;
 	void OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
-	void OnParkedLiveMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
-	void OnParkedDemoPlaybackStarted() override;
-	void OnParkedDemoPlaybackRestarted() override;
-	void OnParkedDemoPlaybackEnded(bool ReplayPendingChat) override;
 	void InvalidateSnapshot() override;
-	void OnNewSnapshot() override;
+	void OnNewSnapshot(bool DummySwapped) override;
 	void OnPredict() override;
 	void OnActivateEditor() override;
 	void OnDummySwap() override;
 	int OnSnapInput(int *pData, bool Dummy, bool Force) override;
-	void PrepareInputForSend(int *pData, int Size, bool Dummy) override; // BestClient
+	void PrepareInputForSend(int *pData, int Size, bool Dummy) override; // bestclient
 	void OnShutdown() override;
 	void OnEnterGame() override;
 	void OnRconType(bool UsernameReq) override;
@@ -763,7 +845,7 @@ public:
 	void RefreshSkins(int SkinDescriptorFlags);
 	void OnSkinUpdate(const char *pSkinName);
 	std::shared_ptr<CManagedTeeRenderInfo> CreateManagedTeeRenderInfo(const CTeeRenderInfo &TeeRenderInfo, const CSkinDescriptor &SkinDescriptor);
-	std::shared_ptr<CManagedTeeRenderInfo> CreateManagedTeeRenderInfo(const CClientData &Client);
+	std::shared_ptr<CManagedTeeRenderInfo> CreateManagedTeeRenderInfo(const CClientData &Client, int ClientId = -1); // bestclient
 	void CollectManagedTeeRenderInfos(const std::function<void(const char *pSkinName)> &ActiveSkinAcceptor);
 
 	void RenderShutdownMessage() override;
@@ -777,13 +859,6 @@ public:
 	const char *DDNetVersionStr() const override;
 	int ClientVersion7() const override;
 
-	// BestClient: optimizer
-	bool OptimizerEnabled() const;
-	bool OptimizerDisableParticles() const;
-	bool OptimizerFpsFogEnabled() const;
-	void OptimizerFpsFogHalfExtents(float &HalfW, float &HalfH) const;
-	bool OptimizerAllowRenderPos(vec2 WorldPos) const;
-
 	void DoTeamChangeMessage7(const char *pName, int ClientId, int Team, const char *pPrefix = "");
 
 	// actions
@@ -795,59 +870,64 @@ public:
 	bool GotWantedSkin7(bool Dummy);
 	void SendInfo(bool Start);
 	void SendDummyInfo(bool Start) override;
-	void SendKill();
-	void SendReadyChange7();
+	void SendKill(); // bestclient
+	void SendReadyChange7(); // NOLINT(readability-make-member-function-const)
 
 	void ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld);
 	bool GetDummyFastInput(CNetObj_PlayerInput &DummyFastInput, const CNetObj_PlayerInput *pDummyInputData, const class CCharacter *pDummyChar, int LocalTee, int DummyTee) const;
+	bool IsCloudInputMode() const; // bestclient
+	bool IsFastInputLocalClient(int ClientId) const; // bestclient
+	bool IsMeowClientInputMode() const; // bestclient
+	const CNetObj_PlayerInput &FastInput(int Dummy) const;
+	int MeowClientSelfTicks(bool SnowHookLogic) const;
+	int MeowClientOthersTicks(bool SnowHookLogic) const;
+	vec2 GetMeowClientFastPos(int ClientId);
+	vec2 GetMeowClientSmoothPos(int ClientId);
+	vec2 GetMeowClientFreezePos(int ClientId);
+	void ApplySnowRenderOffset(bool Local, bool HookLogic, bool HookLinked, int &Tick, float &Intra) const; // bestclient
 
 	int m_aNextChangeInfo[NUM_DUMMIES];
 
 	// DDRace
 
 	int m_aLocalIds[NUM_DUMMIES];
+	int m_PredictedDummyId = -1; // bestclient
 	CNetObj_PlayerInput m_DummyInput;
 	CNetObj_PlayerInput m_HammerInput;
 	unsigned int m_DummyFire;
 	bool m_ReceivedDDNetPlayer;
 	bool m_ReceivedDDNetPlayerFinishTimes;
 	bool m_ReceivedDDNetPlayerFinishTimesMillis;
-	bool m_ReceivedPreInput = false;
+	bool m_ReceivedPreInput = false; // bestclient
 
-	class CTeamsCore m_Teams;
+	CTeamsCore m_Teams;
 
 	int IntersectCharacter(vec2 HookPos, vec2 NewPos, vec2 &NewPos2, int OwnId, vec2 *pPlayerPosition = nullptr);
 
 	int LastRaceTick() const;
 	int CurrentRaceTime() const;
-	struct SBestInputSettings
-	{
-		int m_Offset;
-		int m_Smoothing;
-		int m_LatencyComp;
-	};
-	int CurrentPing() const;
-	SBestInputSettings BestInputSettings() const;
 
-	bool IsTeamPlay() const { return m_Snap.m_pGameInfoObj && m_Snap.m_pGameInfoObj->m_GameFlags & GAMEFLAG_TEAMS; }
+	bool IsTeamPlay() const;
+	int MinTeamSize() const;
+	int MaxTeamSize() const;
+	bool IsWorldPaused() const;
+	bool IsDemoPlaybackPaused() const;
+	float GetAnimationPlaybackSpeed() const;
 
-	bool AntiPingPlayers() const { return m_FastPractice.ForcePredictPlayers() || (g_Config.m_ClAntiPing && g_Config.m_ClAntiPingPlayers && !m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK); }
-	bool AntiPingGrenade() const { return m_FastPractice.ForcePredictGrenade() || (g_Config.m_ClAntiPing && g_Config.m_ClAntiPingGrenade && !m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK); }
-	bool AntiPingWeapons() const { return m_FastPractice.ForcePredictWeapons() || (g_Config.m_ClAntiPing && g_Config.m_ClAntiPingWeapons && !m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK); }
-	bool AntiPingGunfire() const { return m_FastPractice.ForcePredictGunfire() || (AntiPingGrenade() && AntiPingWeapons() && g_Config.m_ClAntiPingGunfire); }
+	// bestclient
+	bool OptimizerDisableParticles() const { return m_Optimizer.DisableParticles(); }
+	bool OptimizerFpsFogEnabled() const { return m_Optimizer.FpsFogEnabled(); }
+	void OptimizerFpsFogHalfExtents(float &HalfW, float &HalfH) const { m_Optimizer.FpsFogHalfExtents(HalfW, HalfH); }
+	bool OptimizerAllowRenderPos(vec2 WorldPos) const { return m_Optimizer.AllowRenderPos(WorldPos); }
+	// bestclient
+
+	int AntiPingPlayers() const;
+	bool AntiPingGrenade() const;
+	bool AntiPingWeapons() const;
+	bool AntiPingGunfire() const;
 	bool Predict() const;
-	bool IsCloudInputMode() const;
-	bool IsFastInputLocalClient(int ClientId) const;
-	bool PredictDummy() const
-	{
-		// BestClient: in fast practice the predicted dummy is a fixed practice participant
-		if(m_FastPractice.Enabled())
-		{
-			const int FastPracticeDummyId = m_FastPractice.CurrentPracticeDummyId();
-			return FastPracticeDummyId >= 0 && m_Snap.m_LocalClientId >= 0 && !m_aClients[FastPracticeDummyId].m_Paused;
-		}
-		return g_Config.m_ClPredictDummy && Client()->DummyConnected() && m_Snap.m_LocalClientId >= 0 && m_PredictedDummyId >= 0 && !m_aClients[m_PredictedDummyId].m_Paused;
-	}
+	bool PredictDummy() const;
+
 	const CTuningParams *GetTuning(int i) const { return &m_aTuningList[i]; }
 	ColorRGBA GetDDTeamColor(int DDTeam, float Lightness = 0.5f) const;
 	void FormatClientId(int ClientId, char (&aClientId)[16], EClientIdFormat Format) const;
@@ -867,17 +947,18 @@ public:
 	std::vector<SSwitchers> &PredSwitchers() { return m_PredictedWorld.m_Core.m_vSwitchers; }
 
 	void DummyResetInput() override;
-	void RenderSpecMovedNotify();
 	void Echo(const char *pString) override;
-	void Broadcast(const char *pString) override;
 	bool IsOtherTeam(int ClientId) const;
 	int SwitchStateTeam() const;
 	bool IsLocalCharSuper() const;
 	bool CanDisplayWarning() const override;
+	// bestclient
+	const char *LocalPlayerSkinName() const override;
+	bool IsSnapshotMapReady() const override;
+	// bestclient
 
 	IMap *Map() override { return m_pMap.get(); }
 	const IMap *Map() const override { return m_pMap.get(); }
-	const char *LocalPlayerSkinName() const override;
 	CNetObjHandler *GetNetObjHandler() override;
 	protocol7::CNetObjHandler *GetNetObjHandler7() override;
 
@@ -891,8 +972,11 @@ public:
 	IGraphics::CTextureHandle CursorTexture() const;
 	IGraphics::CTextureHandle ArrowTexture() const;
 
-	struct SClientGameSkin
+	class CGameSkin
 	{
+	public:
+		bool m_Loaded = false;
+
 		// health armor hud
 		IGraphics::CTextureHandle m_SpriteHealthFull;
 		IGraphics::CTextureHandle m_SpriteHealthEmpty;
@@ -946,6 +1030,7 @@ public:
 
 		// pickups
 		IGraphics::CTextureHandle m_SpritePickupHealth;
+		IGraphics::CTextureHandle m_SpritePickupFreeze;
 		IGraphics::CTextureHandle m_SpritePickupArmor;
 		IGraphics::CTextureHandle m_SpritePickupArmorShotgun;
 		IGraphics::CTextureHandle m_SpritePickupArmorGrenade;
@@ -976,12 +1061,12 @@ public:
 			return m_SpriteNinjaBarFullLeft.IsValid();
 		}
 	};
+	CGameSkin m_GameSkin;
 
-	SClientGameSkin m_GameSkin;
-	bool m_GameSkinLoaded = false;
-
-	struct SClientParticlesSkin
+	class CParticlesSkin
 	{
+	public:
+		bool m_Loaded = false;
 		IGraphics::CTextureHandle m_SpriteParticleSlice;
 		IGraphics::CTextureHandle m_SpriteParticleBall;
 		IGraphics::CTextureHandle m_aSpriteParticleSplat[3];
@@ -992,20 +1077,20 @@ public:
 		IGraphics::CTextureHandle m_SpriteParticleHit;
 		IGraphics::CTextureHandle m_aSpriteParticles[10];
 	};
+	CParticlesSkin m_ParticlesSkin;
 
-	SClientParticlesSkin m_ParticlesSkin;
-	bool m_ParticlesSkinLoaded = false;
-
-	struct SClientEmoticonsSkin
+	class CEmoticonsSkin
 	{
+	public:
+		bool m_Loaded = false;
 		IGraphics::CTextureHandle m_aSpriteEmoticons[16];
 	};
+	CEmoticonsSkin m_EmoticonsSkin;
 
-	SClientEmoticonsSkin m_EmoticonsSkin;
-	bool m_EmoticonsSkinLoaded = false;
-
-	struct SClientHudSkin
+	class CHudSkin
 	{
+	public:
+		bool m_Loaded = false;
 		IGraphics::CTextureHandle m_SpriteHudAirjump;
 		IGraphics::CTextureHandle m_SpriteHudAirjumpEmpty;
 		IGraphics::CTextureHandle m_SpriteHudSolo;
@@ -1038,21 +1123,24 @@ public:
 		IGraphics::CTextureHandle m_SpriteHudDummyHammer;
 		IGraphics::CTextureHandle m_SpriteHudDummyCopy;
 	};
+	CHudSkin m_HudSkin;
 
-	SClientHudSkin m_HudSkin;
-	bool m_HudSkinLoaded = false;
-
-	struct SClientExtrasSkin
+	class CExtrasSkin
 	{
+	public:
+		bool m_Loaded = false;
 		IGraphics::CTextureHandle m_SpriteParticleSnowflake;
 		IGraphics::CTextureHandle m_SpriteParticleSparkle;
 		IGraphics::CTextureHandle m_SpritePulley;
 		IGraphics::CTextureHandle m_SpriteHectagon;
 		IGraphics::CTextureHandle m_aSpriteParticles[4];
 	};
+	CExtrasSkin m_ExtrasSkin;
 
-	SClientExtrasSkin m_ExtrasSkin;
-	bool m_ExtrasSkinLoaded = false;
+	IGraphics::CTextureHandle m_CursorTextureOverride;
+	bool m_CursorTextureOverrideLoaded = false;
+	IGraphics::CTextureHandle m_ArrowTextureOverride;
+	bool m_ArrowTextureOverrideLoaded = false;
 
 	const std::vector<CSnapEntities> &SnapEntities() { return m_vSnapEntities; }
 
@@ -1076,17 +1164,25 @@ public:
 private:
 	std::unique_ptr<IMap> m_pMap;
 
-	IGraphics::CTextureHandle m_CursorTextureOverride;
-	bool m_CursorTextureOverrideLoaded = false;
-	IGraphics::CTextureHandle m_ArrowTextureOverride;
-	bool m_ArrowTextureOverrideLoaded = false;
-
 	std::vector<CSnapEntities> m_vSnapEntities;
 	void SnapCollectEntities();
 
 	bool m_aDDRaceMsgSent[NUM_DUMMIES];
 	int m_aShowOthers[NUM_DUMMIES];
 	int m_aEnableSpectatorCount[NUM_DUMMIES]; // current setting as sent to the server, -1 if not yet sent
+
+	class CImageAsset
+	{
+	public:
+		bool IsLoaded() const { return m_ImageInfo.m_pData != nullptr; }
+
+		char m_aPath[IO_MAX_PATH_LENGTH];
+		bool m_IsDefault;
+		CImageInfo m_ImageInfo;
+		std::optional<CImageInfo> m_FallbackImageInfo;
+	};
+
+	CImageAsset LoadAssetFromPath(const char *pPath, bool AsDir, int AssetId, const char *pDirectory) const;
 
 	std::vector<std::shared_ptr<CManagedTeeRenderInfo>> m_vpManagedTeeRenderInfos;
 	void UpdateManagedTeeRenderInfos();
@@ -1095,38 +1191,14 @@ private:
 	void UpdatePrediction();
 	void UpdateSpectatorCursor();
 	void UpdateRenderedCharacters();
-	void HandlePredictedEvents(int Tick);
+	void HandlePredictedEvents(int Tick, CGameWorld &World); // bestclient
 
-	void RenderEyeComfortOverlay(); // BestClient
-
-	// BestClient: optimizer
-	void OptimizerSetDdnetPriorityHigh();
-	void OptimizerSetDiscordPriorityBelowNormal();
-	unsigned long m_OptimizerDdnetPrevPriorityClass = 0;
-	unsigned long m_OptimizerDdnetLastSetPriorityClass = 0;
-	bool m_OptimizerDdnetPriorityHighActive = false;
-	bool m_OptimizerDiscordPriorityBelowNormalActive = false;
-	std::vector<unsigned long> m_vOptimizerDiscordPids;
-	float m_OptimizerDiscordLastRescanTime = -1.0f;
-	float m_OptimizerDiscordLastReapplyTime = -1.0f;
+	void OnInput(const IInput::CEvent &Event);
 
 	int m_aLastUpdateTick[MAX_CLIENTS] = {0};
 	void DetectStrongHook();
 
 	int m_IsDummySwapping;
-	int m_PredictedDummyId = -1; // BestClient
-	int m_aAutoTeamLockLastTeam[NUM_DUMMIES];
-	int64_t m_aAutoTeamLockDeadlineTick[NUM_DUMMIES];
-	bool m_aAutoTeamLockPending[NUM_DUMMIES];
-	// Auto-login is tracked per connection (main + dummy) so that creating a dummy on the
-	// Japan server also runs the login command with the same code.
-	char m_aaAutoLoginJapanSentServer[NUM_DUMMIES][NETADDR_MAXSTRSIZE] = {{'\0'}, {'\0'}};
-	int64_t m_aAutoLoginJapanDeadlineTick[NUM_DUMMIES] = {0, 0};
-	char m_aAutoLoginKogSentServer[NETADDR_MAXSTRSIZE] = "";
-	int64_t m_AutoLoginKogDeadlineTick = 0;
-	int m_SpecMovedActiveTick = -1;
-	int m_SpecMovedLastTick = -1;
-	float m_SpecMovedNotifyTime = -999.0f;
 	CCharOrder m_CharOrder;
 	int m_aSwitchStateTeam[NUM_DUMMIES];
 
@@ -1138,18 +1210,17 @@ private:
 	CTuningParams *TuningList() { return m_aTuningList; }
 
 	float m_LastShowDistanceZoom;
-	int m_LastShowDistanceX = -1;
-	int m_LastShowDistanceY = -1;
+	ivec2 m_aLastPracticeViewOffset[NUM_DUMMIES]{}; // bestclient
 	float m_LastZoom;
 	float m_LastScreenAspect;
 	float m_LastDeadzone;
 	float m_LastFollowFactor;
 	bool m_LastDummyConnected;
 
+	bool InitMultiView(int Team);
 	void HandleMultiView();
 	bool IsMultiViewIdSet();
 	void CleanMultiViewIds();
-	bool InitMultiView(int Team);
 	float CalculateMultiViewMultiplier(vec2 TargetPos);
 	float CalculateMultiViewZoom(vec2 MinPos, vec2 MaxPos, float Vel);
 	float MapValue(float MaxValue, float MinValue, float MaxRange, float MinRange, float Value);
@@ -1177,24 +1248,9 @@ public:
 	int m_SmoothTick = 0;
 	float m_SmoothIntraTick = 0;
 	bool CheckNewInput() override;
-	bool IsSnapTapBlockedByCommunity() const;
 	std::optional<CServerInfo> m_ConnectServerInfo = std::nullopt;
 	void SetConnectInfo(const NETADDR *pAddress) override;
-
-	CUClient m_UClient;
-#if defined(CONF_UCLIENT_DEV_BUILD)
-	CGoresAI m_GoresAI;
-#endif
-	CUClientAccount m_UClientAccount;
-	CDiscordBridge m_DiscordBridge;
-	CUClientChatRooms m_UClientChatRooms;
-	CUClientWeaponTrajPolicy m_WeaponTrajPolicy;
-	CUClientSpecTelePreview m_SpecTelePreview;
-	CTimeoutReconnect m_TimeoutReconnect;
-	CUClientDrawMode m_DrawMode;
-	CVoteLabels m_VoteLabels;
-
-	bool IsWeaponTrajBlocked() const { return m_WeaponTrajPolicy.IsBlockedForCurrentServer(); }
+	const char *GetComponentName(const CComponent *pComp) const;
 };
 
 ColorRGBA CalculateNameColor(ColorHSLA TextColorHSL);

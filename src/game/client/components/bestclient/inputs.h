@@ -4,16 +4,19 @@
 
 #include <base/vmath.h>
 
-// bc_inputs prediction modes (fast / best / saiko / delta / f), see engine/shared/config.h for the BC_INPUTS_* values.
+class CGameClient;
+struct CNetObj_PlayerInput;
+
 namespace BcInputs
 {
-	// Fractional prediction ticks the currently active mode wants to look ahead of the regular prediction tick.
 	float EffectiveOffsetTicks();
 
 	int PredictionTicks(float OffsetTicks);
 	int PredictionTicksOthers(float OffsetTicks);
 
 	void ApplyOffset(float OffsetTicks, int &Tick, float &Intra);
+	bool HasInputChange(const CNetObj_PlayerInput &Previous, const CNetObj_PlayerInput &Current);
+	bool TryGetPredPos(const CGameClient &GameClient, int ClientId, int Tick, float Intra, int MaxTick, vec2 &OutPos);
 
 	float BestInterpolationAmount(float Fraction, float DeltaLength, bool Enable);
 	vec2 BestInterpolate(vec2 PrevPos, vec2 CurPos, float Fraction, bool Enable);

@@ -1,55 +1,44 @@
-// BestClient Updater — standalone Win32 GUI application.
-// Replaces the PowerShell update script. Receives four positional arguments:
-//   argv[1]  PID of the client process to wait for
-//   argv[2]  Absolute path to the downloaded .zip archive
-//   argv[3]  Install directory (directory containing DDNet.exe)
-//   argv[4]  Absolute path to the client executable to relaunch
-//
-// Only compiled on Windows (see CMakeLists.txt).
-
+/* Copyright © 2026 BestProject Team */
 #include <windows.h>
-#include <wingdi.h>
-#include <winuser.h>
+// Windows types must be declared before including shellapi.h.
 #include <shellapi.h>
 #include <shlobj.h>
-#include <stdlib.h>
+#include <wingdi.h>
+#include <winuser.h>
+#include <zlib.h>
 
 #include <atomic>
+#include <cstdint>
+#include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <string>
-
-#pragma comment(lib, "shell32.lib")
-
-// ─── Window ──────────────────────────────────────────────────────────────────
+#include <vector>
 
 static const int WND_W = 480;
 static const int WND_H = 215;
 
-// BestClient logo-inspired theme: dark bg, green-to-orange gradient
-static const COLORREF C_BG         = RGB(22,  22,  22);
-static const COLORREF C_GREEN      = RGB(105, 190, 70);
-static const COLORREF C_ORANGE     = RGB(230, 80,  45);
-static const COLORREF C_TITLE      = RGB(235, 245, 232);
-static const COLORREF C_DIM        = RGB(140, 155, 135);
-static const COLORREF C_BAR_BG     = RGB(40,  40,  40);
-static const COLORREF C_BAR_SHINE  = RGB(155, 220, 105);
-static const COLORREF C_ERROR      = RGB(230, 75,  45);
+static const COLORREF C_BG = RGB(22, 22, 22);
+static const COLORREF C_GREEN = RGB(105, 190, 70);
+static const COLORREF C_ORANGE = RGB(230, 80, 45);
+static const COLORREF C_TITLE = RGB(235, 245, 232);
+static const COLORREF C_DIM = RGB(140, 155, 135);
+static const COLORREF C_BAR_BG = RGB(40, 40, 40);
+static const COLORREF C_ERROR = RGB(230, 75, 45);
 
-// ─── Shared state ─────────────────────────────────────────────────────────────
+static HWND g_hWnd = NULL;
+static std::atomic<int> g_Percent = 0;
+static bool g_Failed = false;
+static CRITICAL_SECTION g_Lock;
+static wchar_t g_aStatus[256] = L"Starting...";
 
-static HWND              g_hWnd     = NULL;
-static std::atomic<int>  g_Percent  = 0;
-static bool              g_Failed   = false;
-static CRITICAL_SECTION  g_Lock;
-static wchar_t           g_aStatus[256] = L"Starting...";
-
-#define WM_WORKER_TICK (WM_APP + 0)   // repaint
-#define WM_WORKER_DONE (WM_APP + 1)   // close window
+#define WM_WORKER_TICK (WM_APP + 0)
+#define WM_WORKER_DONE (WM_APP + 1)
 
 static void SetStatus(const wchar_t *pText)
 {
 	EnterCriticalSection(&g_Lock);
-	wcsncpy_s(g_aStatus, pText, _TRUNCATE);
+	wcsncpy_s(g_aStatus, std::size(g_aStatus), pText, _TRUNCATE);
 	LeaveCriticalSection(&g_Lock);
 	if(g_hWnd)
 		PostMessage(g_hWnd, WM_WORKER_TICK, 0, 0);
@@ -57,117 +46,352 @@ static void SetStatus(const wchar_t *pText)
 
 static void SetPercent(int Pct)
 {
-	if(Pct < 0) Pct = 0;
-	if(Pct > 100) Pct = 100;
+	if(Pct < 0)
+		Pct = 0;
+	if(Pct > 100)
+		Pct = 100;
 	g_Percent.store(Pct);
 	if(g_hWnd)
 		PostMessage(g_hWnd, WM_WORKER_TICK, 0, 0);
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-// Run a process (no console window). If pLineCb is set, captures stdout+stderr
-// and calls it for each complete line. Returns the process exit code, or -1 on error.
-static int RunProcess(const wchar_t *pCmd, std::function<void(const wchar_t *)> LineCb = nullptr)
+namespace zip
 {
-	HANDLE hRead = NULL, hWrite = NULL;
-	if(LineCb)
-	{
-		SECURITY_ATTRIBUTES Sa = {sizeof(Sa), NULL, TRUE};
-		if(!CreatePipe(&hRead, &hWrite, &Sa, 0))
-			return -1;
-		SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
-	}
 
-	STARTUPINFOW Si = {};
-	Si.cb = sizeof(Si);
-	if(LineCb)
-	{
-		Si.dwFlags    = STARTF_USESTDHANDLES;
-		Si.hStdOutput = hWrite;
-		Si.hStdError  = hWrite;
-	}
+	static uint16_t Read16(const unsigned char *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+	static uint32_t Read32(const unsigned char *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
-	PROCESS_INFORMATION Pi = {};
-	std::wstring Cmd(pCmd);
-	BOOL Ok = CreateProcessW(NULL, Cmd.data(), NULL, NULL,
-		LineCb ? TRUE : FALSE, CREATE_NO_WINDOW, NULL, NULL, &Si, &Pi);
+	static const uint32_t SIG_EOCD = 0x06054b50;
+	static const uint32_t SIG_CDIR = 0x02014b50;
+	static const uint32_t SIG_LOCAL = 0x04034b50;
 
-	if(hWrite) CloseHandle(hWrite);
-	if(!Ok)
-	{
-		if(hRead) CloseHandle(hRead);
-		return -1;
-	}
+	static const size_t MAX_ARCHIVE_BYTES = 512u * 1024u * 1024u;
+	static const uint64_t MAX_ENTRY_BYTES = 512ull * 1024ull * 1024ull;
+	static const size_t MAX_ENTRIES = 100000;
 
-	if(LineCb && hRead)
+	struct SEntry
 	{
-		std::wstring Line;
-		char Buf[512];
-		DWORD Read;
-		while(ReadFile(hRead, Buf, sizeof(Buf) - 1, &Read, NULL) && Read > 0)
+		std::string m_Name;
+		uint64_t m_CompressedSize = 0;
+		uint64_t m_UncompressedSize = 0;
+		uint16_t m_Method = 0;
+		uint64_t m_LocalOffset = 0;
+	};
+
+	static bool IsSafeEntryName(const std::string &Name)
+	{
+		if(Name.empty() || Name.size() > 512)
+			return false;
+		if(Name[0] == '/')
+			return false;
+		if(Name.size() >= 2 && Name[1] == ':')
+			return false;
+
+		size_t Begin = 0;
+		while(Begin < Name.size())
 		{
-			Buf[Read] = '\0';
-			for(DWORD i = 0; i < Read; ++i)
+			size_t End = Name.find('/', Begin);
+			if(End == std::string::npos)
+				End = Name.size();
+			if(Name.compare(Begin, End - Begin, "..") == 0)
+				return false;
+			Begin = End + 1;
+		}
+		return true;
+	}
+
+	static std::wstring Widen(const std::string &Utf8)
+	{
+		if(Utf8.empty())
+			return std::wstring();
+		const int Need = MultiByteToWideChar(CP_UTF8, 0, Utf8.c_str(), (int)Utf8.size(), NULL, 0);
+		if(Need <= 0)
+			return std::wstring();
+		std::wstring Out((size_t)Need, L'\0');
+		MultiByteToWideChar(CP_UTF8, 0, Utf8.c_str(), (int)Utf8.size(), Out.data(), Need);
+		return Out;
+	}
+
+	static bool ReadFileBytes(const wchar_t *pPath, std::vector<unsigned char> &vOut)
+	{
+		const HANDLE hFile = CreateFileW(pPath, GENERIC_READ, FILE_SHARE_READ, NULL,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if(hFile == INVALID_HANDLE_VALUE)
+			return false;
+
+		LARGE_INTEGER Size = {};
+		if(!GetFileSizeEx(hFile, &Size) || Size.QuadPart <= 0 || (uint64_t)Size.QuadPart > MAX_ARCHIVE_BYTES)
+		{
+			CloseHandle(hFile);
+			return false;
+		}
+
+		vOut.resize((size_t)Size.QuadPart);
+		size_t Done = 0;
+		while(Done < vOut.size())
+		{
+			const DWORD Chunk = (DWORD)((vOut.size() - Done) > 0x100000 ? 0x100000 : (vOut.size() - Done));
+			DWORD Read = 0;
+			if(!ReadFile(hFile, vOut.data() + Done, Chunk, &Read, NULL) || Read == 0)
 			{
-				char Ch = Buf[i];
-				if(Ch == '\n')
-				{
-					LineCb(Line.c_str());
-					Line.clear();
-				}
-				else if(Ch != '\r')
-					Line.push_back((wchar_t)(unsigned char)Ch);
+				CloseHandle(hFile);
+				return false;
+			}
+			Done += Read;
+		}
+		CloseHandle(hFile);
+		return true;
+	}
+
+	static bool ReadCentralDirectory(const std::vector<unsigned char> &vZip, std::vector<SEntry> &vOut)
+	{
+		if(vZip.size() < 22)
+			return false;
+
+		size_t Eocd = 0;
+		bool Found = false;
+		const size_t MaxComment = vZip.size() < 65557 ? vZip.size() : 65557;
+		for(size_t Back = 22; Back <= MaxComment; ++Back)
+		{
+			const size_t Pos = vZip.size() - Back;
+			if(Read32(&vZip[Pos]) == SIG_EOCD)
+			{
+				Eocd = Pos;
+				Found = true;
+				break;
 			}
 		}
-		if(!Line.empty())
-			LineCb(Line.c_str());
-		CloseHandle(hRead);
+		if(!Found)
+			return false;
+
+		const uint32_t Count = Read16(&vZip[Eocd + 10]);
+		const uint32_t CdSize = Read32(&vZip[Eocd + 12]);
+		const uint32_t CdOffset = Read32(&vZip[Eocd + 16]);
+		if(Count == 0xffff || CdOffset == 0xffffffffu || CdSize == 0xffffffffu)
+			return false;
+		if(Count > MAX_ENTRIES)
+			return false;
+		if((uint64_t)CdOffset + CdSize > vZip.size())
+			return false;
+
+		size_t Pos = CdOffset;
+		vOut.clear();
+		vOut.reserve(Count);
+		for(uint32_t i = 0; i < Count; ++i)
+		{
+			if(Pos + 46 > vZip.size() || Read32(&vZip[Pos]) != SIG_CDIR)
+				return false;
+
+			SEntry Entry;
+			Entry.m_Method = Read16(&vZip[Pos + 10]);
+			Entry.m_CompressedSize = Read32(&vZip[Pos + 20]);
+			Entry.m_UncompressedSize = Read32(&vZip[Pos + 24]);
+			const uint16_t NameLen = Read16(&vZip[Pos + 28]);
+			const uint16_t ExtraLen = Read16(&vZip[Pos + 30]);
+			const uint16_t CommentLen = Read16(&vZip[Pos + 32]);
+			Entry.m_LocalOffset = Read32(&vZip[Pos + 42]);
+
+			if(Pos + 46 + NameLen > vZip.size())
+				return false;
+			if(Entry.m_UncompressedSize > MAX_ENTRY_BYTES || Entry.m_CompressedSize > MAX_ENTRY_BYTES)
+				return false;
+			if(Entry.m_Method != 0 && Entry.m_Method != 8)
+				return false;
+
+			Entry.m_Name.assign((const char *)&vZip[Pos + 46], NameLen);
+			for(char &Ch : Entry.m_Name)
+			{
+				if(Ch == '\\')
+					Ch = '/';
+			}
+
+			Pos += 46u + NameLen + ExtraLen + CommentLen;
+			if(Entry.m_Name.empty() || !IsSafeEntryName(Entry.m_Name))
+				return false;
+			vOut.push_back(std::move(Entry));
+		}
+		return true;
 	}
 
-	WaitForSingleObject(Pi.hProcess, INFINITE);
-	DWORD ExitCode = (DWORD)-1;
-	GetExitCodeProcess(Pi.hProcess, &ExitCode);
-	CloseHandle(Pi.hProcess);
-	CloseHandle(Pi.hThread);
-	return (int)ExitCode;
+	static void EnsureDirectories(const std::wstring &Path)
+	{
+		for(size_t i = 0; i < Path.size(); ++i)
+		{
+			if(Path[i] != L'\\' && Path[i] != L'/')
+				continue;
+			const std::wstring Prefix = Path.substr(0, i);
+			if(Prefix.empty() || (Prefix.size() == 2 && Prefix[1] == L':'))
+				continue;
+			CreateDirectoryW(Prefix.c_str(), NULL);
+		}
+	}
+
+	static bool WriteAll(HANDLE hFile, const unsigned char *pData, size_t Size)
+	{
+		size_t Done = 0;
+		while(Done < Size)
+		{
+			const DWORD Chunk = (DWORD)((Size - Done) > 0x100000 ? 0x100000 : (Size - Done));
+			DWORD Written = 0;
+			if(!WriteFile(hFile, pData + Done, Chunk, &Written, NULL) || Written == 0)
+				return false;
+			Done += Written;
+		}
+		return true;
+	}
+
+	static bool ExtractEntry(const std::vector<unsigned char> &vZip, const SEntry &Entry, const std::wstring &DstPath)
+	{
+		if(Entry.m_LocalOffset + 30 > vZip.size() || Read32(&vZip[(size_t)Entry.m_LocalOffset]) != SIG_LOCAL)
+			return false;
+		const uint16_t LocalNameLen = Read16(&vZip[(size_t)Entry.m_LocalOffset + 26]);
+		const uint16_t LocalExtraLen = Read16(&vZip[(size_t)Entry.m_LocalOffset + 28]);
+		const uint64_t DataOffset = Entry.m_LocalOffset + 30ull + LocalNameLen + LocalExtraLen;
+		if(DataOffset >= vZip.size() || DataOffset + Entry.m_CompressedSize > vZip.size())
+			return false;
+
+		EnsureDirectories(DstPath);
+		const HANDLE hFile = CreateFileW(DstPath.c_str(), GENERIC_WRITE, 0, NULL,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if(hFile == INVALID_HANDLE_VALUE)
+			return false;
+
+		const unsigned char *pSrc = &vZip[(size_t)DataOffset];
+		bool Ok = true;
+
+		if(Entry.m_Method == 0)
+		{
+			Ok = Entry.m_CompressedSize == Entry.m_UncompressedSize &&
+			     WriteAll(hFile, pSrc, (size_t)Entry.m_CompressedSize);
+		}
+		else
+		{
+			z_stream Stream = {};
+
+			if(inflateInit2(&Stream, -MAX_WBITS) != Z_OK)
+			{
+				CloseHandle(hFile);
+				return false;
+			}
+
+			Stream.next_in = (Bytef *)pSrc;
+			Stream.avail_in = (uInt)Entry.m_CompressedSize;
+
+			std::vector<unsigned char> vOut(0x40000);
+			uint64_t Total = 0;
+			int Ret = Z_OK;
+			do
+			{
+				Stream.next_out = vOut.data();
+				Stream.avail_out = (uInt)vOut.size();
+				Ret = inflate(&Stream, Z_NO_FLUSH);
+				if(Ret != Z_OK && Ret != Z_STREAM_END && Ret != Z_BUF_ERROR)
+				{
+					Ok = false;
+					break;
+				}
+				const size_t Produced = vOut.size() - Stream.avail_out;
+				if(Produced > 0)
+				{
+					Total += Produced;
+					if(Total > Entry.m_UncompressedSize || !WriteAll(hFile, vOut.data(), Produced))
+					{
+						Ok = false;
+						break;
+					}
+				}
+				else if(Ret == Z_BUF_ERROR)
+				{
+					Ok = false;
+					break;
+				}
+			} while(Ret != Z_STREAM_END);
+
+			inflateEnd(&Stream);
+			if(Ok)
+				Ok = Ret == Z_STREAM_END && Total == Entry.m_UncompressedSize;
+		}
+
+		CloseHandle(hFile);
+		if(!Ok)
+			DeleteFileW(DstPath.c_str());
+		return Ok;
+	}
+
+	static bool Extract(const wchar_t *pArchive, const wchar_t *pDestDir, const std::function<void(int, int)> &PerEntry)
+	{
+		std::vector<unsigned char> vZip;
+		if(!ReadFileBytes(pArchive, vZip))
+			return false;
+
+		std::vector<SEntry> vEntries;
+		if(!ReadCentralDirectory(vZip, vEntries) || vEntries.empty())
+			return false;
+
+		const int Total = (int)vEntries.size();
+		int Done = 0;
+		for(const SEntry &Entry : vEntries)
+		{
+			const std::wstring Relative = Widen(Entry.m_Name);
+			if(Relative.empty())
+				return false;
+
+			std::wstring Full(pDestDir);
+			Full += L'\\';
+			Full += Relative;
+			for(wchar_t &Ch : Full)
+			{
+				if(Ch == L'/')
+					Ch = L'\\';
+			}
+
+			if(Entry.m_Name.back() == '/')
+			{
+				EnsureDirectories(Full + L'\\');
+				CreateDirectoryW(Full.c_str(), NULL);
+			}
+			else if(!ExtractEntry(vZip, Entry, Full))
+			{
+				return false;
+			}
+
+			++Done;
+			if(PerEntry)
+				PerEntry(Done, Total);
+		}
+		return true;
+	}
 }
 
-// Count entries in a zip archive using tar -tf.
-static int CountArchiveEntries(const wchar_t *pArchive)
-{
-	wchar_t Cmd[1024];
-	_snwprintf_s(Cmd, _TRUNCATE, L"tar.exe -tf \"%ls\"", pArchive);
-	int N = 0;
-	RunProcess(Cmd, [&](const wchar_t *) { ++N; });
-	return N > 0 ? N : 1;
-}
+static const wchar_t *k_OldSuffix = L".bc-update-old";
 
-// Recursively count files (not dirs) under pDir.
 static int CountFiles(const wchar_t *pDir)
 {
 	std::wstring Search(pDir);
 	Search += L"\\*";
 	WIN32_FIND_DATAW Fd;
 	HANDLE h = FindFirstFileW(Search.c_str(), &Fd);
-	if(h == INVALID_HANDLE_VALUE) return 0;
+	if(h == INVALID_HANDLE_VALUE)
+		return 0;
 	int N = 0;
 	do
 	{
-		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L"..")) continue;
+		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+			continue;
 		if(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 		{
-			std::wstring Sub(pDir); Sub += L"\\"; Sub += Fd.cFileName;
+			std::wstring Sub(pDir);
+			Sub += L"\\";
+			Sub += Fd.cFileName;
 			N += CountFiles(Sub.c_str());
 		}
-		else ++N;
+		else
+			++N;
 	} while(FindNextFileW(h, &Fd));
 	FindClose(h);
 	return N > 0 ? N : 1;
 }
 
-// Recursively copy pSrc into pDst (pDst is created if missing).
-// pPerFile is called after each file copy (for progress tracking).
 static void CopyTree(const wchar_t *pSrc, const wchar_t *pDst, std::function<void()> PerFile = nullptr)
 {
 	CreateDirectoryW(pDst, NULL);
@@ -175,24 +399,130 @@ static void CopyTree(const wchar_t *pSrc, const wchar_t *pDst, std::function<voi
 	Search += L"\\*";
 	WIN32_FIND_DATAW Fd;
 	HANDLE h = FindFirstFileW(Search.c_str(), &Fd);
-	if(h == INVALID_HANDLE_VALUE) return;
+	if(h == INVALID_HANDLE_VALUE)
+		return;
 	do
 	{
-		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L"..")) continue;
-		std::wstring Src(pSrc); Src += L"\\"; Src += Fd.cFileName;
-		std::wstring Dst(pDst); Dst += L"\\"; Dst += Fd.cFileName;
+		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+			continue;
+		std::wstring Src(pSrc);
+		Src += L"\\";
+		Src += Fd.cFileName;
+		std::wstring Dst(pDst);
+		Dst += L"\\";
+		Dst += Fd.cFileName;
 		if(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 			CopyTree(Src.c_str(), Dst.c_str(), PerFile);
 		else
 		{
 			CopyFileW(Src.c_str(), Dst.c_str(), FALSE);
-			if(PerFile) PerFile();
+			if(PerFile)
+				PerFile();
 		}
 	} while(FindNextFileW(h, &Fd));
 	FindClose(h);
 }
 
-// Recursively delete a directory and all its contents.
+static bool InstallFile(const wchar_t *pSrc, const wchar_t *pDst)
+{
+	const DWORD Attr = GetFileAttributesW(pDst);
+	wchar_t aOld[MAX_PATH] = L"";
+	if(Attr != INVALID_FILE_ATTRIBUTES && !(Attr & FILE_ATTRIBUTE_DIRECTORY))
+	{
+		_snwprintf_s(aOld, std::size(aOld), _TRUNCATE, L"%ls%ls", pDst, k_OldSuffix);
+		DeleteFileW(aOld);
+
+		SetFileAttributesW(pDst, FILE_ATTRIBUTE_NORMAL);
+		if(!MoveFileExW(pDst, aOld, MOVEFILE_REPLACE_EXISTING))
+		{
+			if(!CopyFileW(pSrc, pDst, FALSE))
+				return false;
+			DeleteFileW(pSrc);
+			return true;
+		}
+	}
+
+	if(MoveFileExW(pSrc, pDst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
+	{
+		if(aOld[0])
+			DeleteFileW(aOld);
+		return true;
+	}
+
+	if(!CopyFileW(pSrc, pDst, FALSE))
+	{
+		if(aOld[0])
+			MoveFileExW(aOld, pDst, MOVEFILE_REPLACE_EXISTING);
+		return false;
+	}
+	DeleteFileW(pSrc);
+	if(aOld[0])
+		DeleteFileW(aOld);
+	return true;
+}
+
+static void InstallTree(const wchar_t *pSrc, const wchar_t *pDst, std::function<void()> PerFile = nullptr)
+{
+	CreateDirectoryW(pDst, NULL);
+	std::wstring Search(pSrc);
+	Search += L"\\*";
+	WIN32_FIND_DATAW Fd;
+	HANDLE h = FindFirstFileW(Search.c_str(), &Fd);
+	if(h == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+			continue;
+		std::wstring Src(pSrc);
+		Src += L"\\";
+		Src += Fd.cFileName;
+		std::wstring Dst(pDst);
+		Dst += L"\\";
+		Dst += Fd.cFileName;
+		if(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			InstallTree(Src.c_str(), Dst.c_str(), PerFile);
+		else
+		{
+			InstallFile(Src.c_str(), Dst.c_str());
+			if(PerFile)
+				PerFile();
+		}
+	} while(FindNextFileW(h, &Fd));
+	FindClose(h);
+}
+
+static void CleanupOldFiles(const wchar_t *pDir)
+{
+	std::wstring Search(pDir);
+	Search += L"\\*";
+	WIN32_FIND_DATAW Fd;
+	HANDLE h = FindFirstFileW(Search.c_str(), &Fd);
+	if(h == INVALID_HANDLE_VALUE)
+		return;
+	const size_t SuffixLen = wcslen(k_OldSuffix);
+	do
+	{
+		if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+			continue;
+		std::wstring Full(pDir);
+		Full += L"\\";
+		Full += Fd.cFileName;
+		if(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			CleanupOldFiles(Full.c_str());
+		else
+		{
+			const size_t NameLen = wcslen(Fd.cFileName);
+			if(NameLen > SuffixLen && !_wcsicmp(Fd.cFileName + NameLen - SuffixLen, k_OldSuffix))
+			{
+				SetFileAttributesW(Full.c_str(), FILE_ATTRIBUTE_NORMAL);
+				DeleteFileW(Full.c_str());
+			}
+		}
+	} while(FindNextFileW(h, &Fd));
+	FindClose(h);
+}
+
 static void DeleteTree(const wchar_t *pPath)
 {
 	std::wstring Search(pPath);
@@ -203,8 +533,11 @@ static void DeleteTree(const wchar_t *pPath)
 	{
 		do
 		{
-			if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L"..")) continue;
-			std::wstring Full(pPath); Full += L"\\"; Full += Fd.cFileName;
+			if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+				continue;
+			std::wstring Full(pPath);
+			Full += L"\\";
+			Full += Fd.cFileName;
 			if(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				DeleteTree(Full.c_str());
 			else
@@ -215,9 +548,6 @@ static void DeleteTree(const wchar_t *pPath)
 	RemoveDirectoryW(pPath);
 }
 
-// ─── Worker thread ────────────────────────────────────────────────────────────
-
-// Directories to preserve across updates (user-placed assets).
 static const wchar_t *k_aUserDirs[] = {
 	L"data\\assets\\arrow",
 	L"data\\assets\\arrows",
@@ -240,24 +570,22 @@ static std::wstring GetLauncherSettingsPath()
 
 struct WorkerArgs
 {
-	DWORD    Pid;
-	wchar_t  aArchive[MAX_PATH];
-	wchar_t  aInstallDir[MAX_PATH];
-	wchar_t  aExePath[MAX_PATH];
+	DWORD Pid;
+	wchar_t aArchive[MAX_PATH];
+	wchar_t aInstallDir[MAX_PATH];
+	wchar_t aExePath[MAX_PATH];
 };
 
 static void Fail(const wchar_t *pMsg)
 {
 	g_Failed = true;
 	SetStatus(pMsg);
-	// Leave window open so user can read the error. ESC closes it.
 }
 
 static DWORD WINAPI WorkerThread(LPVOID pParam)
 {
 	auto *pA = (WorkerArgs *)pParam;
 
-	// ── 1. Wait for the client to exit ────────────────────────────────────────
 	SetStatus(L"Waiting for client to close...");
 	SetPercent(2);
 	{
@@ -268,97 +596,83 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 			CloseHandle(hProc);
 		}
 		else
-			Sleep(500); // PID already gone
+			Sleep(500);
 	}
 	SetPercent(8);
 
-	// ── 2. Prepare extraction directory ──────────────────────────────────────
 	wchar_t aExtract[MAX_PATH];
-	_snwprintf_s(aExtract, _TRUNCATE, L"%ls\\update\\extract", pA->aInstallDir);
+	_snwprintf_s(aExtract, std::size(aExtract), _TRUNCATE, L"%ls\\update\\extract", pA->aInstallDir);
 	DeleteTree(aExtract);
 	if(!CreateDirectoryW(aExtract, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
 	{
 		Fail(L"Failed to create extraction directory.");
-		delete pA; return 1;
+		delete pA;
+		return 1;
 	}
 
-	// ── 3. Extract archive ───────────────────────────────────────────────────
 	SetStatus(L"Extracting update...");
+	if(!zip::Extract(pA->aArchive, aExtract, [](int Done, int Total) {
+		   const int Pct = 10 + Done * 40 / (Total > 0 ? Total : 1);
+		   SetPercent(Pct < 50 ? Pct : 50);
+	   }))
 	{
-		int Total = CountArchiveEntries(pA->aArchive);
-		int Done  = 0;
-
-		wchar_t Cmd[1024];
-		_snwprintf_s(Cmd, _TRUNCATE, L"tar.exe -xvf \"%ls\" -C \"%ls\"", pA->aArchive, aExtract);
-		int ExitCode = RunProcess(Cmd, [&](const wchar_t *)
-		{
-			++Done;
-			int Pct = 10 + Done * 40 / Total;
-			SetPercent(Pct < 50 ? Pct : 50);
-		});
-
-		if(ExitCode != 0)
-		{
-			Fail(L"Extraction failed. The archive may be corrupted.");
-			delete pA; return 1;
-		}
+		Fail(L"Extraction failed. The archive may be corrupted.");
+		delete pA;
+		return 1;
 	}
 	SetPercent(50);
 
-	// ── 4. Resolve copy root (archive may wrap files in a single subfolder) ──
 	wchar_t aCopyRoot[MAX_PATH];
-	wcscpy_s(aCopyRoot, aExtract);
+	wcscpy_s(aCopyRoot, std::size(aCopyRoot), aExtract);
 	{
-		std::wstring Search(aExtract); Search += L"\\*";
+		std::wstring Search(aExtract);
+		Search += L"\\*";
 		WIN32_FIND_DATAW Fd;
 		HANDLE h = FindFirstFileW(Search.c_str(), &Fd);
 		if(h != INVALID_HANDLE_VALUE)
 		{
-			int N = 0; wchar_t aFirst[MAX_PATH] = L"";
+			int N = 0;
+			wchar_t aFirst[MAX_PATH] = L"";
 			do
 			{
-				if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L"..")) continue;
+				if(!wcscmp(Fd.cFileName, L".") || !wcscmp(Fd.cFileName, L".."))
+					continue;
 				++N;
-				if(N == 1) wcscpy_s(aFirst, Fd.cFileName);
+				if(N == 1)
+					wcscpy_s(aFirst, std::size(aFirst), Fd.cFileName);
 			} while(FindNextFileW(h, &Fd));
 			FindClose(h);
 
 			if(N == 1)
 			{
-				std::wstring Sub(aExtract); Sub += L"\\"; Sub += aFirst;
+				std::wstring Sub(aExtract);
+				Sub += L"\\";
+				Sub += aFirst;
 				if(GetFileAttributesW(Sub.c_str()) & FILE_ATTRIBUTE_DIRECTORY)
-					wcscpy_s(aCopyRoot, Sub.c_str());
+					wcscpy_s(aCopyRoot, std::size(aCopyRoot), Sub.c_str());
 			}
 		}
 	}
 
-	// ── 5. Backup user asset directories ─────────────────────────────────────
 	SetStatus(L"Backing up settings...");
 	wchar_t aBackup[MAX_PATH];
-	_snwprintf_s(aBackup, _TRUNCATE, L"%ls\\update\\backup_%lu", pA->aInstallDir, pA->Pid);
+	_snwprintf_s(aBackup, std::size(aBackup), _TRUNCATE, L"%ls\\update\\backup_%lu", pA->aInstallDir, pA->Pid);
 	DeleteTree(aBackup);
-	wchar_t aLegacyCfg[MAX_PATH], aBackupCfg[MAX_PATH];
-	_snwprintf_s(aLegacyCfg, _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, kSettingsFile);
-	_snwprintf_s(aBackupCfg, _TRUNCATE, L"%ls\\%ls", aBackup, kSettingsFile);
-	if(GetFileAttributesW(aLegacyCfg) != INVALID_FILE_ATTRIBUTES)
-		CopyFileW(aLegacyCfg, aBackupCfg, FALSE);
 	for(const wchar_t *pRel : k_aUserDirs)
 	{
 		wchar_t aSrc[MAX_PATH], aDst[MAX_PATH];
-		_snwprintf_s(aSrc, _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, pRel);
-		_snwprintf_s(aDst, _TRUNCATE, L"%ls\\%ls", aBackup, pRel);
+		_snwprintf_s(aSrc, std::size(aSrc), _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, pRel);
+		_snwprintf_s(aDst, std::size(aDst), _TRUNCATE, L"%ls\\%ls", aBackup, pRel);
 		if(GetFileAttributesW(aSrc) != INVALID_FILE_ATTRIBUTES)
 			CopyTree(aSrc, aDst);
 	}
 	SetPercent(55);
 
-	// ── 6. Copy new files into install directory ──────────────────────────────
 	SetStatus(L"Installing files...");
 	{
 		int Total = CountFiles(aCopyRoot);
-		int Done  = 0;
-		CopyTree(aCopyRoot, pA->aInstallDir, [&]()
-		{
+		int Done = 0;
+		InstallTree(aCopyRoot, pA->aInstallDir, [&]() {
 			++Done;
 			int Pct = 55 + Done * 35 / Total;
 			SetPercent(Pct < 90 ? Pct : 90);
@@ -366,13 +680,12 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 	}
 	SetPercent(90);
 
-	// ── 7. Restore user assets ────────────────────────────────────────────────
 	SetStatus(L"Restoring settings...");
 	for(const wchar_t *pRel : k_aUserDirs)
 	{
 		wchar_t aSrc[MAX_PATH], aDst[MAX_PATH];
-		_snwprintf_s(aSrc, _TRUNCATE, L"%ls\\%ls", aBackup, pRel);
-		_snwprintf_s(aDst, _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, pRel);
+		_snwprintf_s(aSrc, std::size(aSrc), _TRUNCATE, L"%ls\\%ls", aBackup, pRel);
+		_snwprintf_s(aDst, std::size(aDst), _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, pRel);
 		if(GetFileAttributesW(aSrc) != INVALID_FILE_ATTRIBUTES)
 			CopyTree(aSrc, aDst);
 	}
@@ -382,11 +695,11 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 		CopyFileW(aBackupCfg, AppCfg.c_str(), FALSE);
 	SetPercent(95);
 
-	// ── 8. Clean up temp files ────────────────────────────────────────────────
 	SetStatus(L"Cleaning up...");
 	DeleteFileW(pA->aArchive);
 	DeleteTree(aExtract);
 	DeleteTree(aBackup);
+	CleanupOldFiles(pA->aInstallDir);
 
 	// Commit the pending client version stamp after the client files were applied.
 	{
@@ -402,16 +715,15 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 	}
 	SetPercent(100);
 
-	// ── 9. Launch client ──────────────────────────────────────────────────────
-	SetStatus(L"Launching UClient...");
+	SetStatus(L"Launching BestClient...");
 	Sleep(500);
 
 	SHELLEXECUTEINFOW Sei = {};
-	Sei.cbSize    = sizeof(Sei);
-	Sei.lpVerb    = L"open";
-	Sei.lpFile    = pA->aExePath;
+	Sei.cbSize = sizeof(Sei);
+	Sei.lpVerb = L"open";
+	Sei.lpFile = pA->aExePath;
 	Sei.lpDirectory = pA->aInstallDir;
-	Sei.nShow     = SW_SHOWNORMAL;
+	Sei.nShow = SW_SHOWNORMAL;
 	ShellExecuteExW(&Sei);
 
 	Sleep(300);
@@ -422,9 +734,6 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 	return 0;
 }
 
-// ─── Painting ─────────────────────────────────────────────────────────────────
-
-// Linear interpolation between two COLORREF values (t = 0.0 .. 1.0).
 static COLORREF LerpColor(COLORREF A, COLORREF B, float T)
 {
 	int R = (int)(GetRValue(A) + T * (GetRValue(B) - GetRValue(A)));
@@ -433,11 +742,11 @@ static COLORREF LerpColor(COLORREF A, COLORREF B, float T)
 	return RGB(R, G, Bl);
 }
 
-// Draw a left-to-right horizontal gradient from C1 to C2 inside Rc.
 static void DrawGradientH(HDC Dc, RECT Rc, COLORREF C1, COLORREF C2)
 {
 	int W = Rc.right - Rc.left;
-	if(W <= 0) return;
+	if(W <= 0)
+		return;
 	for(int X = 0; X < W; ++X)
 	{
 		float T = (float)X / (W > 1 ? W - 1 : 1);
@@ -461,21 +770,19 @@ static void Paint(HWND hWnd)
 	PAINTSTRUCT Ps;
 	HDC Dc = BeginPaint(hWnd, &Ps);
 
-	RECT Rc; GetClientRect(hWnd, &Rc);
+	RECT Rc;
+	GetClientRect(hWnd, &Rc);
 
-	// Off-screen buffer
 	HDC Mem = CreateCompatibleDC(Dc);
 	HBITMAP Bmp = CreateCompatibleBitmap(Dc, Rc.right, Rc.bottom);
 	SelectObject(Mem, Bmp);
 
-	// Background
 	{
 		HBRUSH Br = CreateSolidBrush(C_BG);
 		FillRect(Mem, &Rc, Br);
 		DeleteObject(Br);
 	}
 
-	// Top accent bar — green-to-orange gradient (4 px)
 	{
 		RECT Bar = {0, 0, Rc.right, 4};
 		DrawGradientH(Mem, Bar, C_GREEN, C_ORANGE);
@@ -483,7 +790,6 @@ static void Paint(HWND hWnd)
 
 	SetBkMode(Mem, TRANSPARENT);
 
-	// Title "BestClient"
 	{
 		HFONT F = MakeFont(32, true);
 		HFONT Old = (HFONT)SelectObject(Mem, F);
@@ -494,7 +800,6 @@ static void Paint(HWND hWnd)
 		DeleteObject(F);
 	}
 
-	// "Updater" — same style as "BestClient", pulled up close
 	{
 		HFONT F = MakeFont(32, true);
 		HFONT Old = (HFONT)SelectObject(Mem, F);
@@ -505,14 +810,11 @@ static void Paint(HWND hWnd)
 		DeleteObject(F);
 	}
 
-	// Progress bar
-	const int BarL  = 40;
-	const int BarR  = Rc.right - 80;
-	const int BarT  = 110;
-	const int BarB  = 134;
-	const int BarH  = BarB - BarT;
+	const int BarL = 40;
+	const int BarR = Rc.right - 80;
+	const int BarT = 110;
+	const int BarB = 134;
 
-	// Bar background
 	{
 		RECT R = {BarL, BarT, BarR, BarB};
 		HBRUSH Br = CreateSolidBrush(C_BAR_BG);
@@ -520,13 +822,10 @@ static void Paint(HWND hWnd)
 		DeleteObject(Br);
 	}
 
-	// Bar fill — green-to-orange gradient matching the logo
-	int Pct      = g_Percent.load();
-	int FillW    = (BarR - BarL) * Pct / 100;
+	int Pct = g_Percent.load();
+	int FillW = (BarR - BarL) * Pct / 100;
 	if(FillW > 0)
 	{
-		// Gradient spans the visible fill but colour positions are relative to
-		// the full bar width, so the hue advances as the bar grows.
 		COLORREF FillEnd = LerpColor(C_GREEN, C_ORANGE, (float)Pct / 100.0f);
 		RECT R = {BarL, BarT, BarL + FillW, BarB};
 		if(g_Failed)
@@ -541,27 +840,25 @@ static void Paint(HWND hWnd)
 		}
 	}
 
-	// Percent label
 	{
 		HFONT F = MakeFont(13, true);
 		HFONT Old = (HFONT)SelectObject(Mem, F);
 		SetTextColor(Mem, g_Failed ? C_ERROR : C_TITLE);
 		wchar_t aBuf[8];
-		_snwprintf_s(aBuf, _TRUNCATE, L"%d%%", Pct);
+		_snwprintf_s(aBuf, std::size(aBuf), _TRUNCATE, L"%d%%", Pct);
 		RECT R = {BarR + 6, BarT, Rc.right - 4, BarB};
 		DrawTextW(Mem, aBuf, -1, &R, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 		SelectObject(Mem, Old);
 		DeleteObject(F);
 	}
 
-	// Status text
 	{
 		HFONT F = MakeFont(13, false);
 		HFONT Old = (HFONT)SelectObject(Mem, F);
 		SetTextColor(Mem, g_Failed ? C_ERROR : C_DIM);
 		EnterCriticalSection(&g_Lock);
 		wchar_t aStatus[256];
-		wcscpy_s(aStatus, g_aStatus);
+		wcscpy_s(aStatus, std::size(aStatus), g_aStatus);
 		LeaveCriticalSection(&g_Lock);
 		RECT R = {BarL, BarB + 10, Rc.right - BarL, BarB + 36};
 		DrawTextW(Mem, aStatus, -1, &R, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -569,7 +866,6 @@ static void Paint(HWND hWnd)
 		DeleteObject(F);
 	}
 
-	// Hint when failed
 	if(g_Failed)
 	{
 		HFONT F = MakeFont(11, false);
@@ -587,36 +883,32 @@ static void Paint(HWND hWnd)
 	EndPaint(hWnd, &Ps);
 }
 
-// ─── Window procedure ─────────────────────────────────────────────────────────
-
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
 	switch(Msg)
 	{
-	case WM_PAINT:        Paint(hWnd); return 0;
-	case WM_ERASEBKGND:  return 1;
+	case WM_PAINT: Paint(hWnd); return 0;
+	case WM_ERASEBKGND: return 1;
 	case WM_WORKER_TICK: InvalidateRect(hWnd, NULL, FALSE); return 0;
 	case WM_WORKER_DONE: DestroyWindow(hWnd); return 0;
-	case WM_DESTROY:     PostQuitMessage(0); return 0;
-	// Allow dragging the borderless window from anywhere
+	case WM_DESTROY: PostQuitMessage(0); return 0;
+
 	case WM_NCHITTEST:
 		if(DefWindowProcW(hWnd, Msg, wParam, lParam) == HTCLIENT)
 			return HTCAPTION;
 		return DefWindowProcW(hWnd, Msg, wParam, lParam);
 	case WM_KEYDOWN:
-		if(wParam == VK_ESCAPE) DestroyWindow(hWnd);
+		if(wParam == VK_ESCAPE)
+			DestroyWindow(hWnd);
 		return 0;
 	}
 	return DefWindowProcW(hWnd, Msg, wParam, lParam);
 }
 
-// ─── Entry point ──────────────────────────────────────────────────────────────
-
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int)
 {
 	InitializeCriticalSection(&g_Lock);
 
-	// Parse: argv[0]=exe, [1]=pid, [2]=archive, [3]=install_dir, [4]=exe_path
 	int Argc = 0;
 	LPWSTR *ppArgv = CommandLineToArgvW(GetCommandLineW(), &Argc);
 	if(Argc < 5 || !ppArgv)
@@ -627,22 +919,21 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int)
 		return 1;
 	}
 
-	auto *pArgs      = new WorkerArgs();
-	pArgs->Pid       = (DWORD)_wtol(ppArgv[1]);
-	wcscpy_s(pArgs->aArchive,    ppArgv[2]);
-	wcscpy_s(pArgs->aInstallDir, ppArgv[3]);
-	wcscpy_s(pArgs->aExePath,    ppArgv[4]);
+	auto *pArgs = new WorkerArgs();
+	pArgs->Pid = (DWORD)_wtol(ppArgv[1]);
+	wcscpy_s(pArgs->aArchive, std::size(pArgs->aArchive), ppArgv[2]);
+	wcscpy_s(pArgs->aInstallDir, std::size(pArgs->aInstallDir), ppArgv[3]);
+	wcscpy_s(pArgs->aExePath, std::size(pArgs->aExePath), ppArgv[4]);
 	LocalFree(ppArgv);
 
-	// Register window class
-	WNDCLASSEXW Wc      = {};
-	Wc.cbSize           = sizeof(Wc);
-	Wc.lpfnWndProc      = WndProc;
-	Wc.hInstance        = hInst;
-	Wc.hCursor          = LoadCursor(NULL, IDC_ARROW);
-	Wc.hbrBackground    = NULL;
-	Wc.lpszClassName    = L"BCUpdater";
-	Wc.hIcon            = LoadIcon(NULL, IDI_APPLICATION);
+	WNDCLASSEXW Wc = {};
+	Wc.cbSize = sizeof(Wc);
+	Wc.lpfnWndProc = WndProc;
+	Wc.hInstance = hInst;
+	Wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+	Wc.hbrBackground = NULL;
+	Wc.lpszClassName = L"BCUpdater";
+	Wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
 	RegisterClassExW(&Wc);
 
 	int X = (GetSystemMetrics(SM_CXSCREEN) - WND_W) / 2;
@@ -656,11 +947,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int)
 		X, Y, WND_W, WND_H,
 		NULL, NULL, hInst, NULL);
 
-	if(!g_hWnd) return 1;
+	if(!g_hWnd)
+		return 1;
 
-	// Start worker
 	HANDLE hThread = CreateThread(NULL, 0, WorkerThread, pArgs, 0, NULL);
-	if(hThread) CloseHandle(hThread);
+	if(hThread)
+		CloseHandle(hThread);
 
 	MSG Msg;
 	while(GetMessageW(&Msg, NULL, 0, 0))

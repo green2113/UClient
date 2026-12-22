@@ -7,6 +7,7 @@ class IUpdater : public IInterface
 {
 	MACRO_INTERFACE("updater")
 public:
+	// bestclient
 	enum EUpdaterState
 	{
 		CLEAN,
@@ -29,6 +30,7 @@ public:
 	// True once an update check has finished this session, whether it found something or failed.
 	// Lets callers tell "no update" apart from "haven't looked yet".
 	virtual bool HasCompletedCheck() = 0;
+	// bestclient
 };
 
 #endif

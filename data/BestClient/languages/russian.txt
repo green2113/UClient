@@ -1,2293 +1,3318 @@
-##### authors #####
-
-# noxygalaxy
-# shibastik
-# dani_topik
-
-##### /authors #####
-
-##### translated strings #####
-
-Clan
-== Клан
-
-Custom colors
-== Свои цвета
-
-Name
-== Имя
-
-No
-== Нет
-
-Yes
-== Да
-
-Save
-== Сохранить
-
-Website
-== Сайт
-
-Discord
-== Discord
-
-Input
-== Ввод
-
-Graffiti
-== Граффити
-
-Amount
-== Количество
-
-Delay
-== Задержка
-
-Random
-== Случайно
-
-Name:
-== Название:
-
-Command:
-== Команда:
-
-Apply
-== Применить
-
-Info
-== Информация
-
-BestClient Links
-== Ссылки BestClient
-
-BestClient Settings
-== Настройки BestClient
-
-Config Files
-== Файлы настроек
-
-BestClient Developers
-== Разработчики BestClient
-
-Hide Settings Tabs
-== Скрыть вкладки настроек
-
-Command
-== Команда
-
-Reason
-== Причина
-
-Color
-== Цвет
-
-BestClient
-== BestClient
-
-Speed
-== Скорость
-
-Media Background
-== Медиа-фон
-
-Enable to main menu
-== Показывать в главном меню
-
-Enable to game background
-== Включить на игровом фоне
-
-Afterimage
-== Афтеримейдж
-
-Enable Afterimage
-== Включить Афтеримейдж
-
-Afterimage frames
-== Кадры Афтеримейджа
-
-Afterimage alpha
-== Прозрачность Афтеримейджа
-
-Afterimage spacing
-== Расстояние между Афтеримейджами
-
-Focus Mode
-== Режим концентрации
-
-Enable Focus Mode
-== Включить режим концентрации
-
-Hide Player Names
-== Скрыть имена игроков
-
-Hide Visual Effects
-== Скрыть визуальные эффекты
-
-Hide HUD
-== Скрыть HUD
-
-Hide Song Player
-== Скрыть плеер музыки
-
-Hide Unnecessary UI
-== Скрыть лишний интерфейс
-
-Hide Chat
-== Скрыть чат
-
-Hide Scoreboard
-== Скрыть таблицу результатов
-
-Chat Bubbles
-== Пузыри чата
-
-Show Chatbubbles in demo
-== Показывать пузыри чата в демо
-
-Show Chatbubbles above you
-== Показывать пузыри чата над собой
-
-Chat Bubble Size
-== Размер пузырей чата
-
-Show the Bubbles for
-== Показывать пузыри в течение
-
-fade in for
-== Время появления
-
-fade out for
-== Время исчезновения
-
-3D Particles
-== 3D-частицы
-
-Cube
-== Куб
-
-Heart
-== Сердце
-
-Mixed
-== Смешанный
-
-Size
-== Размер
-
-Alpha
-== Прозрачность
-
-Glow
-== Свечение
-
-Aspect Ratio
-== Соотношение сторон
-
-Off (default)
-== Выкл. (по умолчанию)
-
-Preset
-== Пресет
-
-Best input
-== Оптимальный
-
-Prediction offset
-== Смещение предсказания
-
-Input smoothing
-== Сглаживание инпута
-
-Latency compensation
-== Компенсация задержки
-
-Interpolation
-== Интерполяция
-
-None
-== Нет
-
-Best input others
-== Применять оптимальный ввод к другим игрокам
-
-Telegram
-== Telegram
-
-Check update
-== Проверить обновление
-
-BestClient %s is out!
-== Вышел BestClient %s!
-
-Preparing update...
-== Подготовка обновления...
-
-Downloading %d%%
-== Загрузка %d%%
-
-Update failed
-== Ошибка обновления
-
-Update downloaded
-== Обновление загружено
-
-Download
-== Скачать
-
-Restart
-== Перезапустить
-
-Reset
-== Сброс
-
-Username (auth_add)
-== Имя пользователя (auth_add)
-
-Password
-== Пароль
-
-Search tunings
-== Поиск тюнингов
-
-Value
-== Значение
-
-Search commands
-== Поиск команд
-
-Duration
-== Длительность
-
-Actions for %s
-== Действия для %s
-
-Player actions
-== Действия с игроком
-
-Say
-== Сказать
-
-Say team
-== Написать команде
-
-Broadcast
-== Объявление
-
-Mute
-== Заглушить
-
-Ban
-== Бан
-
-Kick
-== Кик
-
-Respawn
-== Респавн
-
-Force pause
-== Принудительная пауза
-
-Unmute
-== Снять заглушение
-
-Vote mute (10 min)
-== Войсовый мут (10 мин)
-
-Vote unmute
-== Войсовый размут
-
-Teleport to me
-== Телепортировать ко мне
-
-Teleport to player
-== Телепортироваться к игроку
-
-Force unpause
-== Снять принудительную паузу
-
-Move to spectators
-== Перевести в наблюдатели
-
-Return to game
-== Вернуть в игру
-
-Select a player to enable player actions
-== Выберите игрока, чтобы включить действия
-
-Select a player
-== Выберите игрока
-
-Country
-== Страна
-
-Skin
-== Скин
-
-Client ID
-== ID клиента
-
-Spectators
-== Наблюдатели
-
-Game
-== Игра
-
-Team
-== Команда
-
-Score
-== Счёт
-
-Ping
-== Пинг
-
-Admin
-== Админ
-
-Moderator
-== Модератор
-
-Helper
-== Помощник
-
-Auth
-== Авторизация
-
-Super
-== Супер
-
-Invincible
-== Неуязвимый
-
-Jetpack
-== Джетпак
-
-Endless jump
-== Бесконечный прыжок
-
-Endless hook
-== Бесконечный крюк
-
-Solo
-== Соло
-
-Deep frozen
-== Дип-фриз
-
-Live freeze
-== Лайв-фриз
-
-Frozen
-== Заморожен
-
-Normal
-== Обычный
-
-Status
-== Статус
-
-No other players
-== Нет других игроков
-
-RCON login
-== Вход в RCON
-
-RCON password
-== Пароль RCON
-
-Username
-== Имя пользователя
-
-Login
-== Войти
-
-Server uses auth_add: enter username and password.
-== Сервер использует auth_add: введите имя пользователя и пароль.
-
-Server uses password-only rcon.
-== Сервер использует RCON только по паролю.
-
-RCON log
-== Лог RCON
-
-No log entries yet
-== Записей в логе пока нет
-
-No fast actions yet
-== Быстрых действий пока нет
-
-No matches
-== Совпадений нет
-
-Muted by admin panel
-== Заглушен через админ-панель
-
-Seconds
-== Секунды
-
-Banned by admin panel
-== Забанен через админ-панель
-
-Minutes
-== Минуты
-
-Kicked by admin panel
-== Кикнут через админ-панель
-
-Respawned by admin panel
-== Заспавнен через админ-панель
-
-Message
-== Сообщение
-
-Mute player
-== Заглушить игрока
-
-Ban player
-== Забанить игрока
-
-Kick player
-== Кикнуть игрока
-
-Respawn player
-== Заспавнить игрока
-
-Force pause player
-== Принудительно поставить на паузу
-
-Say message
-== Написать в чат
-
-Say team message
-== Написать команде
-
-Broadcast message
-== Объявление
-
-Admin panel settings
-== Настройки админ-панели
-
-Close
-== Закрыть
-
-Auto-scroll logs
-== Автопрокрутка логов
-
-Remember last tab
-== Запоминать последнюю вкладку
-
-Disable animations
-== Отключить анимации
-
-Panel scale
-== Масштаб панели
-
-Log lines
-== Количество строк лога
-
-Panel background
-== Фон панели
-
-Tab inactive
-== Неактивная вкладка
-
-Tab active
-== Активная вкладка
-
-Tab hover
-== Вкладка при наведении
-
-Clear logs
-== Очистить логи
-
-Duration (sec)
-== Длительность (сек)
-
-Duration (min)
-== Длительность (мин)
-
-5 min
-== 5 мин
-
-30 sec
-== 30 сек
-
-10 min
-== 10 мин
-
-60 sec
-== 60 сек
-
-60 min
-== 60 мин
-
-300 sec
-== 300 сек
-
-Cancel
-== Отмена
-
-Tunings
-== Тюнинги
-
-Select a tuning
-== Выберите тюнинг
-
-Current
-== Текущий
-
-New value
-== Новое значение
-
-Changes apply to global tunings (tune).
-== Изменения применяются к глобальным тюнингам (tune).
-
-Admin Panel
-== Админ-панель
-
-RCON not authenticated
-== RCON не авторизован
-
-Logout
-== Выйти
-
-Players
-== Игроки
-
-Logs
-== Логи
-
-Enabled
-== Включено
-
-Scale
-== Масштаб
-
-Reset position
-== Сбросить позицию
-
-Reset settings
-== Сбросить настройки
-
-disabled
-== отключено
-
-preview
-== предпросмотр
-
-Reset All
-== Сбросить всё
-
+[BestClient]
+Checkbox
+== Чекбокс
+
+[BestClient]
+Sample text Aa
+== Пример текста Aa
+
+[BestClient]
+Legacy
+== Легаси
+
+[BestClient]
+Better UI
+== Улучшенный UI
+
+[BestClient]
+Choose Legacy
+== Выбрать легаси
+
+[BestClient]
+Choose Better UI
+== Выбрать улучшенный UI
+
+[BestClient]
+Client-side skin
+== Локальный скин
+
+[BestClient]
 Visuals
-== Внешний вид
+== Визуал
 
+[BestClient]
 Gameplay
-== Игровой процесс
+== Геймплей
 
+[BestClient]
 Others
-== Прочее
+== Другое
 
-Fun
-== Развлечения
+[BestClient]
+Info
+== Инфо
 
-Shop
-== Магазин
+[BestClient]
+high fps intake
+== Высокий FPS
 
-Editors
-== Редакторы
-
-Reset to defaults
-== Сбросить настройки
-
-Hook combo
-== Хук-комбо
-
-Mode
-== Режим
-
-hook
-== хук
-
-hammer
-== молот
-
-hook&hammer
-== хук и молот
-
-Max time between hooks
-== Макс. время между крюками
-
-Hook combo sound volume
-== Громкость звука хук-комбо
-
-Hook combo size
-== Размер хук-комбо
-
-Jelly Tee
-== Желейный тии
-
-Enable Jelly Tee
-== Включить желейный тии
-
-Jelly Others
-== Применять к другим игрокам
-
-Jelly strength
-== Сила желе
-
-Jelly duration
-== Длительность желе
-
-Particles count
-== Количество частиц
-
-Particle type
-== Тип частиц
-
-Color mode
-== Режим цвета
-
-Custom
-== Свой
-
-Glow alpha
-== Прозрачность свечения
-
-Glow offset
-== Смещение свечения
-
-No media files in backgrounds folder
-== Нет медиафайлов в папке backgrounds
-
-Map offset
-== Привязка к карте
-
-0 keeps the image fixed to the screen. 100 fixes it to the map for a full parallax effect.
-== 0 — изображение прикреплено к экрану. 100 — изображение прикреплено к карте (полный эффект параллакса).
-
-Sweat Weapon
-== Эффектное оружие
-
-Enable
-== Включить
-
-Crystal Laser
-== Кристальный лазер
-
-Sand Shotgun
-== Песочный дробовик
-
-Appear animation
-== Анимация появления
-
-Fade
-== Затухание
-
-Rise
-== Подъём
-
-Slide
-== Сдвиг
-
-Pop
-== Всплытие
-
-Rounding
-== Скругление
-
-Background
-== Фон
-
-Text
-== Текст
-
-Text outline
-== Обводка текста
-
-Animations
-== Анимации
-
-Enable animations
-== Включить анимации
-
-Module settings reveals
-== Плавное раскрытие настроек
-
-Module reveal time (ms)
-== Время раскрытия модуля (мс)
-
-ESC menu animation
-== Анимация ESC-меню
-
-ESC menu animation time (ms)
-== Длительность анимации ESC-меню (мс)
-
-Chat message animations
-== Анимация сообщений чата
-
-Chat message animation time (ms)
-== Длительность анимации сообщений чата (мс)
-
-Chat open animation
-== Анимация открытия чата
-
-Chat open animation time (ms)
-== Длительность открытия чата (мс)
-
-Chat typing animation
-== Анимация ввода в чате
-
-Chat typing animation time (ms)
-== Длительность анимации ввода (мс)
-
-Killfeed animation
-== Анимация килфида
-
-Killfeed animation time (ms)
-== Длительность анимации килфида (мс)
-
-Music Player
-== Музыкальный плеер
-
-Enable music player
-== Включить музыкальный плеер
-
-Static color
-== Постоянный цвет
-
-Cover accent color
-== Акцентный цвет обложки
-
-Dominant cover color
-== Основной цвет обложки
-
-Translucent
-== Полупрозрачный
-
-Bottom
-== Снизу
-
-Center
-== По центру
-
-Keystrokes
-== Индикатор клавиш
-
-Show keyboard HUD
-== Показывать HUD клавиатуры
-
-Minimal
-== Минимальный
-
-Full
-== Полный
-
-Size mode
-== Размер плеера
-
-Text scale
-== Масштаб текста
-
-Use Music Player color for HUD
-== Использовать цвет Music Player для HUD
-
-Music Player / HUD alpha
-== Прозрачность Music Player / HUD
-
-Mini
-== Мини
-
-Micro
-== Микро
-
-Show mouse HUD
-== Показывать HUD мыши
-
-Dot
-== Точка
-
-Arrow
-== Стрелка
-
-Dot Dot
-== Две точки
-
-Dot No Box
-== Точка без рамки
-
-No movement
-== Без движения
-
-Looks like you're on a server where this feature is forbidden
-== Похоже, на этом сервере данная функция запрещена
-
-Game only
-== Только в игре
-
-Game no HUD
-== Игра без HUD
-
-Custom size
-== Пользовательский размер
-
-Create mixed assets or jump to the name plate editor.
-== Создайте смешанный набор ресурсов или откройте редактор имён игроков.
-
-Assets editor
-== Редактор ресурсов
-
-Open a dedicated component toggles page.
-== Открыть страницу включения компонентов.
-
-Components editor
-== Редактор компонентов
-
+[BestClient]
 HUD editor
-== Редактор HUD
+== HUD-редактор
 
-Fast input
-== Быстрый
+[BestClient]
+Open in HUD editor
+== Открыть в HUD-редакторе
 
-Fast Input others
-== Применять быстрый ввод к другим игрокам
+[BestClient]
+Join a game first
+== Сначала зайди в игру
 
-Sub-Tick aiming
-== Суб-тик прицеливание
+[BestClient]
+Visuals QoL
+== Удобства визуала
 
-Auto margin
-== Автоматический запас предсказания
+[BestClient]
+Watermark
+== Вотермарка
 
-Snap Tap
-== Snap Tap
+[BestClient]
+Enable watermark
+== Включить вотермарку
 
-Optimizer
-== Оптимизатор
+[BestClient]
+Show nickname
+== Показывать ник
 
-Enable optimizer
-== Включить оптимизатор
+[BestClient]
+Show ping
+== Показывать пинг
 
-Disable all particles render
-== Не отрисовывать частицы
+[BestClient]
+Show FPS
+== Показывать FPS
 
-High Detail
-== Высокая детализация
+[BestClient]
+Show local time
+== Показывать местное время
 
-FPS fog (cull outside limit)
-== FPS-туман (отсечение за пределами)
+[BestClient]
+Shared Gunpacks
+== Общие ганпаки
 
-DDNet priority: High
-== Приоритет DDNet: высокий
+[BestClient]
+Copy Gunpack
+== Скопировать ганпак
 
-Discord priority: Below Normal
-== Приоритет Discord: ниже обычного
+[BestClient]
+Gunpack copied and applied
+== Ганпак скопирован и применён
 
-Render FPS fog rectangle
-== Показывать прямоугольник FPS-тумана
+[BestClient]
+Gunpack copied to Assets
+== Ганпак скопирован в ассеты
 
-Cull map tiles outside FPS fog
-== Скрывать тайлы карты вне FPS-тумана
+[BestClient]
+Could not copy gunpack
+== Не удалось скопировать ганпак
 
-FPS fog mode
-== Режим FPS-тумана
+[BestClient]
+Shows weapons and hooks from other players' gunpacks, plus their aim cursors when spectating. Sends your nickname, game server address and selected gunpack to the sharing service.
+== Показывает оружие и хуки из ганпаков других игроков, а при наблюдении ещё и их прицелы. Отправляет твой ник, адрес игрового сервера и выбранный ганпак в сервис обмена.
 
-Manual radius
-== Ручной радиус
+[BestClient]
+Map preview in server list
+== Превью карты в списке серверов
 
-By zoom
-== По зуму
+[BestClient]
+Show coordinates above tees
+== Показывать координаты над тии
 
-Radius (tiles)
-== Радиус (в клетках)
-
-Visible area (%)
-== Видимая область (%)
-
-Gores mode
-== Режим Gores
-
-Enable gores mode
-== Включить режим Gores
-
-Disable if you have shotgun, grenade or laser
-== Отключать при наличии дробовика, гранатомёта или лазера
-
-Fast Actions
-== Быстрые действия
-
-Selected slot
-== Выбранный слот
-
-Name (optional)
-== Название (необязательно)
-
-Clear command
-== Очистить команду
-
-In game: hold bind key, press 1..6, release key to execute
-== В игре: удерживайте клавишу бинда, нажмите 1..6, отпустите для выполнения
-
-Fast Actions key
-== Клавиша быстрых действий
-
-Speedrun timer
-== Таймер спидрана
-
-Enable speedrun timer
-== Включить таймер спидрана
-
-Hours
-== Часы
-
-Milliseconds
-== Миллисекунды
-
-Auto disable after time end
-== Автоотключение по окончании времени
-
-Finish Prediction
-== Прогноз финиша
-
-Show finish prediction HUD
-== Показывать HUD предсказания финиша
-
-Show time
-== Показывать время
-
-Time left
-== Оставшееся время
-
-Finish time
-== Время финиша
-
-Show milliseconds
-== Показывать миллисекунды
-
-Show percentage
-== Показывать проценты
-
-Show always
-== Показывать всегда
-
-Lock team automatically after joining
-== Автоматически блокировать команду после входа
-
-Focus mode bind
-== Клавиша режима концентрации
-
-Misc
-== Прочее
-
-Use new menu layout
-== Включить новый макет меню
-
-Hide hud in settings
-== Скрывать HUD при открытых настройках
-
-Show ESC players list
-== Показывать список игроков в ESC-меню
-
-Shadow of Emotions
-== Тень эмоций
-
-Save unsent messages
-== Сохранять неотправленные сообщения
-
-Commands in other layout
-== Команды в другой раскладке
-
-Cinematic camera
-== Кинематографическая камера
-
-Use BestClient MasterServer
-== Использовать мастер-сервер BestClient
-
-Show player below indicator
-== Показывать индикатор игрока снизу
-
+[BestClient]
 Show real hitbox
-== Показывать фактический хитбокс
+== Показывать реальный хитбокс
 
-UI scale
-== Масшт. интерфейса
-
+[BestClient]
 Real hitbox dot color
 == Цвет точки реального хитбокса
 
-Browser Utils
-== Настройки списка серверов
-
-Auto server list refresh
-== Автообновление списка серверов
-
-Use short KoG server name
-== Использовать сокращённое имя KoG-серверов
-
-Chat Media
-== Медиа в чате
-
-Render media previews from chat links
-== Показывать превью медиа из ссылок в чате
-
-Show photos in chat media
-== Показывать фото в медиа чата
-
-Show GIFs in chat media
-== Показывать GIF в медиа чата
-
-Content filtering
-== Фильтрация контента
-
-Allowed media domains
-== Разрешённые домены
-
-Semicolon-separated allowlist, for example: tenor.com; imgur.com; giphy.com; cdn.discordapp.com
-== Список через точку с запятой, например: tenor.com; imgur.com; giphy.com; cdn.discordapp.com
-
-Media preview width
-== Ширина превью медиа
-
-Enable fullscreen media viewer in chat
-== Включить полноэкранный просмотр медиа в чате
-
-Viewer max zoom
-== Макс. зум просмотрщика
-
-Hide media bind
-== Бинд скрытия медиа
-
-Voice panel
-== Панель голосового чата
-
-Push-to-talk
-== По нажатию клавиши
-
-Mute microphone
-== Выключить микрофон
-
-Mute headphones
-== Выключить звук голосового чата
-
-Client Indicator
-== Индикатор клиента
-
-Show indicator in name plates
-== Показывать индикатор в неймплейтах
-
-Show above yourself
-== Показывать над собой
-
-Name plate indicator size
-== Размер индикатора в неймплейте
-
-Show indicator in scoreboard
-== Показывать индикатор в таблице результатов
-
-Scoreboard indicator size
-== Размер индикатора в таблице результатов
-
-Cancel all changes?
-== Отменить все изменения?
-
-All staged component changes will be lost.
-== Все несохранённые изменения компонентов будут потеряны.
-
-Restart client now so component changes fully apply?
-== Перезапустить клиент, чтобы изменения компонентов применились?
-
-Disabled components: %d
-== Отключено компонентов: %d
-
-BestClient %s is available
-== Доступен BestClient %s
-
-Downloading
-== Загрузка
-
-Sudden Death
-== Внезапная смерть
-
-No media
-== Нет медиа
-
-Unknown artist
-== Неизвестный исполнитель
-
-System default
-== Системное устройство
-
-Voice
-== Голос
-
-Enable voice chat
-== Включить голосовой чат
-
-In-Game Only
-== Только в игре
-
-Use team0
-== Использовать team0
-
-Enable your group
-== Включить свою группу
-
-Radius filter
-== Фильтр по радиусу
-
-Activation mode
-== Режим активации
-
-Automatic
-== Автоматически
-
-VAD threshold (%)
-== Порог VAD (%)
-
-VAD release delay (ms)
-== Задержка отпускания VAD (мс)
-
-Microphone
-== Микрофон
-
-Headphones
-== Наушники
-
-Connected
-== Подключено
-
-Offline
-== Не в сети
-
-Reload servers
-== Обновить серверы
-
-Available servers
-== Доступные серверы
-
-Loading server list...
-== Загрузка списка серверов...
-
-No servers loaded
-== Серверы не загружены
-
-Voice commands
-== Голосовые команды
-
-!voice mute "name" / !voice unmute "name"
-== !voice mute "name" / !voice unmute "name"
-
-!voice volume "name" 0-100
-== !voice volume "name" 0-100
-
-!voice radius on/off/<tiles>
-== !voice radius on/off/<tiles>
-
-Participant
-== Участник
-
-Voice servers
-== Серверы голосового чата
-
-Servers
-== Серверы
-
-Reload
-== Обновить
-
-No servers loaded. Press Reload
-== Серверы не загружены. Нажмите «Обновить»
-
-Участники
-== Участники
-
-Нет подключенных участников.
-== Нет подключённых участников.
-
-Local participant
-== Локальный участник
-
-spec
-== набл.
-
-Участник
-== Участник
-
-Voice settings
-== Настройки голоса
-
-Voice: On
-== Голос: вкл.
-
-Voice: Off
-== Голос: выкл.
-
-Mode: Push-to-talk
-== Режим: по нажатию клавиши
-
-Mode: Automatic activation
-== Режим: автоактивация
-
-Connection
-== Соединение
-
-Connecting
-== Подключение...
-
-Automatic activation
-== Автоактивация
-
-Muted
-== Заглушено
-
-On
-== Вкл.
-
-Voice volume
-== Громкость голоса
-
-Mic check: On
-== Проверка микрофона: вкл.
-
-Mic check: Off
-== Проверка микрофона: выкл.
-
-Microphone level
-== Уровень микрофона
-
-Mic volume
-== Громкость микрофона
-
-Reconnect
-== Переподключиться
-
-PTT
-== PTT
-
-Voice chat
-== Голосовой чат
-
-Fast actions
-== Быстрые действия
-
-Reset all
-== Сбросить всё
-
-Rollback is only available while online
-== Откат доступен только в онлайне
-
-Enable rollback demo recording first
-== Сначала включите запись демо для отката
-
-Rollback recorder is not ready yet
-== Рекордер отката ещё не готов
-
-Wait at least 1 second before rollback
-== Подождите хотя бы 1 секунду перед откатом
-
-Name A-Z
-== Имя А-Я
-
-Name Z-A
-== Имя Я-А
-
-Effect file
-== Файл эффекта
-
-Live-Shaders controls
-== Управление Live-Shaders
-
-Enable Live-Shaders on startup (restart required)
-== Включить Live-Shaders при запуске (нужен перезапуск)
-
-Saved Live-Shaders startup state. Restart the game to apply it.
-== Состояние Live-Shaders сохранено. Перезапустите игру для применения.
-
-Auto accept
-== Автоприём
-
-Show only enabled on the right
-== Показывать только включённые справа
-
-Toggle effects bind
-== Бинд переключения эффектов
-
-Live-Shaders runtime files are missing
-== Файлы рантайма Live-Shaders отсутствуют
-
-This build does not contain the bundled ReShade64 runtime files. Repack the client with ReShade64.dll and ReShade64.json.
-== В этой сборке нет файлов рантайма ReShade64. Переупакуйте клиент с ReShade64.dll и ReShade64.json.
-
-Added effects
-== Добавленные эффекты
-
-The Live-Shaders tab will stay unavailable until the portable ReShade runtime files are present next to the game executable.
-== Вкладка Live-Shaders будет недоступна, пока файлы рантайма ReShade не находятся рядом с исполняемым файлом игры.
-
-Live-Shaders is disabled
-== Live-Shaders отключены
-
-Enable Live-Shaders with the checkbox above and restart the game. Until then this tab stays inactive.
-== Включите Live-Shaders галочкой выше и перезапустите игру. До этого вкладка неактивна.
-
-To manage shaders here, first enable Live-Shaders above and restart the game.
-== Чтобы управлять шейдерами здесь, сначала включите Live-Shaders выше и перезапустите игру.
-
-Vulkan is required
-== Требуется Vulkan
-
-Switch the graphics backend to Vulkan in the client settings and restart the game to use the Live-Shaders tab.
-== Переключите графический бэкенд на Vulkan в настройках клиента и перезапустите игру для использования Live-Shaders.
-
-Effect controls are available only when the client is running on the Vulkan renderer.
-== Управление эффектами доступно только при использовании рендерера Vulkan.
-
-Failed to load preset
-== Не удалось загрузить пресет
-
-The right panel will be available again once the preset can be read.
-== Правая панель станет доступна, когда пресет удастся прочитать.
-
-Confirm keeping "%s" enabled within %d seconds. Otherwise it will be removed automatically.
-== Подтвердите сохранение "%s" в течение %d сек. Иначе он будет удалён автоматически.
-
-Confirm keeping "%s" enabled within %d seconds. Otherwise it will be disabled automatically.
-== Подтвердите сохранение "%s" в течение %d сек. Иначе он будет отключён автоматически.
-
-The effect was removed automatically because it was not confirmed in time.
-== Эффект удалён автоматически: не подтверждён вовремя.
-
-The effect was removed because it was not confirmed.
-== Эффект удалён: не был подтверждён.
-
-The effect was disabled automatically because it was not confirmed in time.
-== Эффект отключён автоматически: не подтверждён вовремя.
-
-The effect was disabled because it was not confirmed.
-== Эффект отключён: не был подтверждён.
-
-Keep enabled
-== Оставить включённым
-
-Remove
-== Удалить
-
-Disable
-== Отключить
-
-The effect was confirmed and will stay enabled.
-== Эффект подтверждён и останется включённым.
-
-Available shaders
-== Доступные шейдеры
-
-Sort
-== Сортировка
-
-Search
-== Поиск
-
-The effect is live. Confirm it within 5 seconds to keep it enabled.
-== Эффект активен. Подтвердите в течение 5 секунд, чтобы оставить его.
-
-The effect was added to the configured list.
-== Эффект добавлен в список.
-
-No available shaders match the current search.
-== Нет шейдеров, соответствующих поиску.
-
-The effect settings were reset to their defaults.
-== Настройки эффекта сброшены по умолчанию.
-
-The effect was removed from the configured list.
-== Эффект удалён из списка.
-
-No supported scalar settings were found for this effect.
-== Поддерживаемые настройки для этого эффекта не найдены.
-
-No shaders are configured on the right yet.
-== Шейдеры ещё не настроены справа.
-
-Saved to ReShadePreset.ini and settings_reshade.cfg, then applied live.
-== Сохранено в ReShadePreset.ini и settings_reshade.cfg, применено.
-
-assets & components editors/fun/shop \xe2\x86\x92 Info
-== Редакторы/развлечения/магазин → Инфо
-
-Live-Shaders
-== Лайв-шейдеры
-
-Fun and Shop moved here
-== Развлечения и магазин перенесены сюда
-
-Open in HUD editor
-== Открыть в редакторе HUD
-
-Join a game first
-== Сначала зайдите в игру
-
-Eye Comfort
-== Защита глаз
-
-Enable warm screen filter
-== Включить тёплый фильтр экрана
-
-Comfort level
-== Уровень комфорта
-
-Enable graffiti
-== Включить граффити
-
-Graffiti size
-== Размер граффити
-
-Graffiti spray volume
-== Громкость спрея граффити
-
-Hold key for graffiti wheel
-== Удерживать клавишу для колеса граффити
-
-Graffiti wheel key
-== Клавиша колеса граффити
-
-Flying Name Plates
-== Летающие неймплейты
-
-Enable flying name plates
-== Включить летающие неймплейты
-
-Lift above player
-== Подъём над игроком
-
-Movement drag
-== Инерция движения
-
-Follow speed
-== Скорость следования
-
-Motion Blur
-== Моушн-блюр
-
-Enable motion blur (frame blend)
-== Включить размытие в движении (смешивание кадров)
-
-Requires the Vulkan backend
-== Требуется бэкенд Vulkan
-
-Temporarily disabled on Linux
-== Временно отключено на Linux
-
-Blend strength
-== Сила смешивания
-
-Up
-== Вверх
-
-Sensitivity
-== Чувствительность
-
-Smoothing
-== Сглаживание
-
-Columns
-== Столбцы
-
-Soft
-== Мягкий
-
-Pill
-== Пилюля
-
-Fast Input
-== Быстрый ввод
-
-Classic
-== Классический
-
-Progress bar
-== Прогресс-бар
-
-Custom bar color
-== Свой цвет полосы
-
-Bar color
-== Цвет полосы
-
+[BestClient]
+Show player below indicator
+== Показывать индикатор игрока снизу
+
+[BestClient]
+Show current checkpoint in hud
+== Показывать текущий чекпоинт в HUD
+
+[BestClient]
 Show points in tab
-== Показывать очки в табе
+== Показывать поинты в табе
 
-Auto lock delay
-== Задержка автоматической блокировки
+[BestClient]
+Show friend icon in scoreboard
+== Показывать иконку друга в скорборде
 
-Rollback Demo
-== Демо-откат
+[BestClient]
+Show spectator nicknames
+== Показывать ники наблюдателей
 
-Enable rollback demo recording
-== Включить запись демо для отката
+[BestClient]
+Show vote percentage
+== Показывать процент голосов
 
-Rollback length
-== Длина отката
+[BestClient]
+Display max FPS
+== Показывать максимальный FPS
 
-Rollback bind
-== Бинд отката
+[BestClient]
+Discord RPC
+== Discord RPC
 
-##### BestClient interface completeness #####
+[BestClient]
+Enable Discord RPC
+== Включить Discord RPC
 
+[BestClient]
+Show nickname and skin in Discord
+== Показывать ник и скин в Discord
+
+[BestClient]
+Show map and player count in Discord
+== Показывать карту и число игроков в Discord
+
+[BestClient]
+Discord logo mode
+== Режим логотипа Discord
+
+[BestClient]
+Discord logo style
+== Стиль логотипа Discord
+
+[BestClient]
+Modern
+== Современный
+
+[BestClient]
+Default
+== Стандарт
+
+[BestClient]
+Gold
+== Золото
+
+[BestClient]
+Pink
+== Розовый
+
+[BestClient]
+Blue
+== Синий
+
+[BestClient]
+Purple
+== Лиловый
+
+[BestClient]
+Bind/Emote wheel scale
+== Масштаб колеса биндов/эмоций
+
+[BestClient]
+Scoreboard scale
+== Масштаб скорборда
+
+[BestClient]
+UI scale
+== Масштаб UI
+
+[BestClient]
+Jelly Tee
+== Джелли тии
+
+[BestClient]
+Enable Jelly Tee
+== Включить джелли тии
+
+[BestClient]
+Jelly Others
+== Джелли других
+
+[BestClient]
+Jelly strength
+== Сила джелли
+
+[BestClient]
+Jelly duration
+== Длительность джелли
+
+[BestClient]
+Corner indicator
+== Индикатор углов
+
+[BestClient]
+Enable corner indicator
+== Включить индикатор углов
+
+[BestClient]
+Only in team
+== Только в команде
+
+[BestClient]
+Show alive teammates
+== Показывать живых тиммейтов
+
+[BestClient]
+Show frozen teammates
+== Показывать зафриженных тиммейтов
+
+[BestClient]
+Indicate last teammate
+== Указывать последнего тиммейта
+
+[BestClient]
+Scale by distance
+== Масштаб от дистанции
+
+[BestClient]
+Ninja skin when frozen
+== Ниндзя-скин во фризе
+
+[BestClient]
+Alive size
+== Размер живого
+
+[BestClient]
+Frozen size
+== Размер во фризе
+
+[BestClient]
+Last teammate size
+== Размер последнего тиммейта
+
+[BestClient]
+Use custom colors
+== Свои цвета
+
+[BestClient]
+Alive color
+== Цвет живого
+
+[BestClient]
+Frozen color
+== Цвет фриза
+
+[BestClient]
+Last teammate color
+== Цвет последнего тиммейта
+
+[BestClient]
+Chat Bubbles
+== Чат-баблы
+
+[BestClient]
+Show chat bubbles above players
+== Показывать чат-баблы над игроками
+
+[BestClient]
+Show chat bubbles above you
+== Показывать чат-баблы над тобой
+
+[BestClient]
+Show chat bubbles in demo
+== Показывать чат-баблы в демо
+
+[BestClient]
+Chat bubble size
+== Размер чат-бабла
+
+[BestClient]
+Show for
+== Показывать
+
+[BestClient]
+Fade in
+== Появление
+
+[BestClient]
+Fade out
+== Исчезновение
+
+[BestClient]
+Stack animation
+== Стек-анимация
+
+[BestClient]
+Corner rounding
+== Скругление углов
+
+[BestClient]
+Text
+== Текст
+
+[BestClient]
+Outline
+== Обводка
+
+[BestClient]
 Gradient
 == Градиент
 
+[BestClient]
 Gradient nicknames
-== Градиентные имена
+== Градиент ников
 
+[BestClient]
 Gradient clans
-== Градиентные названия кланов
+== Градиент кланов
 
+[BestClient]
 Gradient skin
 == Градиент скина
 
+[BestClient]
 Gradient everything
-== Применять градиент ко всем элементам
+== Градиент всего
 
+[BestClient]
 Animate speed
 == Скорость анимации
 
-Rainbow
-== Радуга
+[BestClient]
+Mode
+== Режим
 
+[BestClient]
+Skin
+== Скин
+
+[BestClient]
+Custom
+== Свой
+
+[BestClient]
 Color count
-== Количество цветов
+== Число цветов
 
+[BestClient]
 Color 1
 == Цвет 1
 
+[BestClient]
 Color 2
 == Цвет 2
 
+[BestClient]
 Color 3
 == Цвет 3
 
+[BestClient]
 Color 4
 == Цвет 4
 
-Enable Hook combo
-== Включить хук-комбо
+[BestClient]
+Flying Name Plates
+== Летающие неймплейты
 
+[BestClient]
+Enable flying name plates
+== Включить летающие неймплейты
+
+[BestClient]
+Hide line
+== Скрыть линию
+
+[BestClient]
+Lift above player
+== Поднять над игроком
+
+[BestClient]
+Movement drag
+== Драг движения
+
+[BestClient]
+Follow speed
+== Скорость следования
+
+[BestClient]
+3D Particles
+== 3D частицы
+
+[BestClient]
 Enable 3D Particles
-== Включить 3D-частицы
+== Включить 3D частицы
 
+[BestClient]
+Density
+== Плотность
+
+[BestClient]
+Particle type
+== Тип частиц
+
+[BestClient]
+Cube
+== Куб
+
+[BestClient]
+Heart
+== Сердце
+
+[BestClient]
+Mixed
+== Микс
+
+[BestClient]
+Size
+== Размер
+
+[BestClient]
+Color mode
+== Режим цвета
+
+[BestClient]
+Glow
+== Свечение
+
+[BestClient]
+Media Background
+== Медиа-фон
+
+[BestClient]
+Enable to main menu
+== Включить в главном меню
+
+[BestClient]
+Enable to game background
+== Включить на фоне игры
+
+[BestClient]
+No media files in backgrounds folder
+== Нет медиафайлов в папке backgrounds
+
+[BestClient]
+Map offset
+== Смещение карты
+
+[BestClient]
+0 keeps the image fixed to the screen. Higher values add camera parallax. Move the camera to see the effect.
+== 0 держит картинку на экране. Выше — параллакс камеры. Подвигай камеру, чтобы увидеть эффект.
+
+[BestClient]
 Hidden: overlay entities is 0.
-== Скрыто: прозрачность оверлея сущностей равна 0.
+== Скрыто: overlay entities = 0.
 
-Enable Eye Comfort
-== Включить защиту глаз
+[BestClient]
+Cursor Trail
+== След курсора
 
-Enable Sweat Weapon
-== Включить эффектное оружие
+[BestClient]
+Enable
+== Включить
 
-Enable motion blur
-== Включить размытие в движении
-
-Main menu animation
-== Анимация главного меню
-
-Main menu animation speed
-== Скорость анимации главного меню
-
-Visualizer mode
-== Положение визуализатора
-
-Minecraft
-== В стиле Minecraft
-
-Enable keyboard
-== Показывать клавиатуру
-
-Only A/D
-== Только A/D
-
-Enable LMB
-== Показывать ЛКМ
-
-Enable RMB
-== Показывать ПКМ
-
-Enable Space
-== Показывать пробел
-
-Enable mouse
-== Показывать мышь
-
-Nothing
-== Без элементов
-
-Inputs
-== Обработка ввода
-
-Enable Inputs
-== Включить улучшенную обработку ввода
-
-Delta input
-== Дельта
-
-Delta input others
-== Применять дельта-ввод к другим игрокам
-
-Saiko input others
-== Применять ввод Saiko к другим игрокам
-
-F input others
-== Применять ввод F к другим игрокам
-
-Linear
-== Линейная
-
-Cubic
-== Кубическая
-
-Smooth
-== Сглаженная
-
-ticks
-== тик.
-
-Off
-== Выкл.
-
-Radius
-== Радиус
-
-Zoom %
-== Масштаб (%)
-
-Self timeCP
-== Тайм-чекпоинты
-
-Enable self timeCP
-== Включить личные тайм-чекпоинты
-
+[BestClient]
 Cursor
 == Курсор
 
-Checkpoint color
-== Цвет чекпоинта
+[BestClient]
+Trail size
+== Размер следа
 
-Place bind
-== Клавиша установки
+[BestClient]
+Number of frames
+== Число кадров
 
-Undo bind
-== Клавиша отмены
+[BestClient]
+Opacity
+== Прозрачность
 
-Clear timeCP
-== Очистить тайм-чекпоинты
+[BestClient]
+Sampling FPS
+== FPS сэмплинга
 
-Enable Fast Actions
-== Включить быстрые действия
+[BestClient]
+Disable movement
+== Отключить движение
 
-Enable finish prediction
-== Включить прогноз финиша
+[BestClient]
+Trail image
+== Картинка следа
 
+[BestClient]
+No images in CTrails folder
+== Нет картинок в папке CTrails
+
+[BestClient]
+Enable better UI
+== Включить улучшенный UI
+
+[BestClient]
+Better checkbox
+== Улучшенный чекбокс
+
+[BestClient]
+Better scrollbar
+== Улучшенный скроллбар
+
+[BestClient]
+Better tab option
+== Улучшенные вкладки
+
+[BestClient]
+Left
+== Слева
+
+[BestClient]
+Right
+== Справа
+
+[BestClient]
+Better color picker
+== Улучшенный выбор цвета
+
+[BestClient]
+Better font
+== Улучшенный шрифт
+
+[BestClient]
+UI Themes
+== Темы UI
+
+[BestClient]
+Seasonal decorations
+== Сезонное оформление
+
+[BestClient]
+Scrollbar
+== Скроллбар
+
+[BestClient]
+Button
+== Кнопка
+
+[BestClient]
+Droplist
+== Дроплист
+
+[BestClient]
+Input field
+== Поле ввода
+
+[BestClient]
+Function block
+== Блок функции
+
+[BestClient]
+UI background
+== Фон UI
+
+[BestClient]
+Settings tabs
+== Вкладки настроек
+
+[BestClient]
+Badge
+== Бейдж
+
+[BestClient]
+Binds
+== Бинды
+
+[BestClient]
+Accent
+== Акцент
+
+[BestClient]
+Enable colorable background
+== Включить цветной фон
+
+[BestClient]
+Background color
+== Цвет фона
+
+[BestClient]
+Exported!
+== Экспортировано!
+
+[BestClient]
+Export
+== Экспорт
+
+[BestClient]
+Imported!
+== Импортировано!
+
+[BestClient]
+Import
+== Импорт
+
+[BestClient]
+Copy theme to clipboard
+== Копировать тему в буфер
+
+[BestClient]
+Paste theme from clipboard
+== Вставить тему из буфера
+
+[BestClient]
+Enable motion blur
+== Включить Motion Blur
+
+[BestClient]
+Blend strength
+== Сила смешивания
+
+[BestClient]
+Animations
+== Анимации
+
+[BestClient]
+Enable animations
+== Включить анимации
+
+[BestClient]
+Settings animation
+== Анимация настроек
+
+[BestClient]
+Settings (ms)
+== Настройки (мс)
+
+[BestClient]
+Chat message animations
+== Анимации сообщений чата
+
+[BestClient]
+Chat message (ms)
+== Сообщение чата (мс)
+
+[BestClient]
+Chat open animation
+== Анимация открытия чата
+
+[BestClient]
+Chat open (ms)
+== Открытие чата (мс)
+
+[BestClient]
+Chat typing animation
+== Анимация печати в чате
+
+[BestClient]
+Chat typing (ms)
+== Печать в чате (мс)
+
+[BestClient]
+Killfeed animation
+== Анимация киллфида
+
+[BestClient]
+Killfeed (ms)
+== Киллфид (мс)
+
+[BestClient]
+Main menu animation
+== Анимация главного меню
+
+[BestClient]
+Main menu speed
+== Скорость главного меню
+
+[BestClient]
+Music Player
+== Музыкальный плеер
+
+[BestClient]
+Enable music player
+== Включить музыкальный плеер
+
+[BestClient]
+Static
+== Статик
+
+[BestClient]
+Cover
+== Обложка
+
+[BestClient]
+Static color
+== Статик-цвет
+
+[BestClient]
+Visualizer mode
+== Режим визуалайзера
+
+[BestClient]
+Bottom
+== Снизу
+
+[BestClient]
+Center
+== Центр
+
+[BestClient]
+Up
+== Вверх
+
+[BestClient]
+Text scale
+== Масштаб текста
+
+[BestClient]
+Columns
+== Колонки
+
+[BestClient]
+Rounding
+== Скругление
+
+[BestClient]
+Soft
+== Софт
+
+[BestClient]
+Show song lyrics
+== Показывать текст песни
+
+[BestClient]
+Show current time
+== Показывать текущее время
+
+[BestClient]
+Keystrokes
+== Кейстроки
+
+[BestClient]
+Classic
+== Классика
+
+[BestClient]
+Minecraft
+== Майнкрафт
+
+[BestClient]
+Enable keyboard
+== Включить клавиатуру
+
+[BestClient]
+Full
+== Фулл
+
+[BestClient]
+Minimal
+== Минимал
+
+[BestClient]
+Micro
+== Микро
+
+[BestClient]
+Only A/D
+== Только A/D
+
+[BestClient]
+Pressed opacity
+== Прозрачность нажатия
+
+[BestClient]
+Enable LMB
+== Включить ЛКМ
+
+[BestClient]
+Enable RMB
+== Включить ПКМ
+
+[BestClient]
+Enable Space
+== Включить Space
+
+[BestClient]
+Enable mouse
+== Включить мышь
+
+[BestClient]
+Arrow
+== Стрелка
+
+[BestClient]
+Dot Dot
+== Дот дот
+
+[BestClient]
+Nothing
+== Ничего
+
+[BestClient]
+Aspect Ratio
+== Соотношение сторон
+
+[BestClient]
+Off (default)
+== Выкл (по умолчанию)
+
+[BestClient]
+Preset
+== Пресет
+
+[BestClient]
+Game only
+== Только игра
+
+[BestClient]
+Game no HUD
+== Игра без HUD
+
+[BestClient]
+Custom size
+== Свой размер
+
+[BestClient]
+Cursor as without stretch
+== Курсор как без растяжения
+
+[BestClient]
+Looks like you're on a server where this feature is forbidden
+== Похоже, на этом сервере эта фича запрещена
+
+[BestClient]
+Unavailable while camera zoom is disabled
+== Недоступно, пока зум камеры выключен
+
+[BestClient]
+Physic Balls
+== Физик боллы
+
+[BestClient]
+Ball amount: %d
+== Количество шаров: %d
+
+[BestClient]
+Clear all balls
+== Убрать все шары
+
+[BestClient]
+Ball skin
+== Скин шара
+
+[BestClient]
+Spawn count
+== Число спавна
+
+[BestClient]
+New Ball
+== Новый шар
+
+[BestClient]
+New Ball Cursor
+== Новый шар на курсоре
+
+[BestClient]
+ticks
+== тики
+
+[BestClient]
+Inputs
+== Инпуты
+
+[BestClient]
+Enable Inputs
+== Включить инпуты
+
+[BestClient]
+Fast
+== Фаст
+
+[BestClient]
+Best
+== Бест
+
+[BestClient]
+Saiko
+== Сайко
+
+[BestClient]
+Delta
+== Дельта
+
+[BestClient]
+Cloud
+== Клауд
+
+[BestClient]
+Prediction offset
+== Предикшен оффсет
+
+[BestClient]
+Fast Input others
+== Фаст инпут других
+
+[BestClient]
+Smoothing
+== Сглаживание
+
+[BestClient]
+Latency compensation
+== Компенсация задержки
+
+[BestClient]
+Interpolation
+== Интерполяция
+
+[BestClient]
+Linear
+== Линейная
+
+[BestClient]
+Cubic
+== Кубическая
+
+[BestClient]
+Smooth
+== Плавная
+
+[BestClient]
+Best input others
+== Бест инпут других
+
+[BestClient]
+Saiko input others
+== Сайко инпут других
+
+[BestClient]
+Delta input others
+== Дельта инпут других
+
+[BestClient]
+F input others
+== F инпут других
+
+[BestClient]
+Cloud input others
+== Клауд инпут других
+
+[BestClient]
+Sub-Tick aiming
+== Сабтик аиминг
+
+[BestClient]
+Repredict on mid-tick hook direction change (may lag)
+== Репредикт при смене направления хука в середине тика (может лагать)
+
+[BestClient]
+Auto margin
+== Автомаргин
+
+[BestClient]
+Input Debounce
+== Инпут дебаунс
+
+[BestClient]
+Snap Tap
+== Снап тап
+
+[BestClient]
+Off
+== Выкл
+
+[BestClient]
+Delay
+== Задержка
+
+[BestClient]
+Gores mode
+== Режим горес
+
+[BestClient]
+Enable gores mode
+== Включить режим горес
+
+[BestClient]
+Disable if you have shotgun, grenade or laser
+== Выключать, если есть дробовик, граната или лазер
+
+[BestClient]
+Optimizer
+== Оптимизатор
+
+[BestClient]
+Enable optimizer
+== Включить оптимизатор
+
+[BestClient]
+Disable all particles render
+== Отключить рендер всех частиц
+
+[BestClient]
+Disable map quads render
+== Отключить рендер квадов карты
+
+[BestClient]
+Disable high detail
+== Отключить высокую детализацию
+
+[BestClient]
+FPS fog (cull outside limit)
+== FPS-туман (отрезать за лимитом)
+
+[BestClient]
+FPS fog
+== FPS-туман
+
+[BestClient]
+Render FPS fog rectangle
+== Рендерить прямоугольник FPS-тумана
+
+[BestClient]
+Cull map tiles outside FPS fog
+== Отсекать тайлы карты за FPS-туманом
+
+[BestClient]
+Radius
+== Радиус
+
+[BestClient]
+Zoom %
+== Зум %
+
+[BestClient]
+Radius (tiles)
+== Радиус (тайлы)
+
+[BestClient]
+Visible area (%)
+== Видимая область (%)
+
+[BestClient]
+Performance
+== Производительность
+
+[BestClient]
+High DDNet Process Priority
+== Высокий приоритет процесса DDNet
+
+[BestClient]
+Lower Discords Process Priority
+== Понизить приоритет процесса Discord
+
+[BestClient]
+Gameplay QoL
+== Удобства геймплея
+
+[BestClient]
 Automatic update
-== Автоматическое обновление
+== Автообновление
 
-Silent typing
-== Беззвучный ввод в чате
+[BestClient]
+Cinematic camera
+== Синематик камера
 
+[BestClient]
+Dynamic Camera
+== Динамическая камера
+
+[BestClient]
+Enable Dynamic Camera
+== Включить динамическую камеру
+
+[BestClient]
+Tilt strength
+== Сила наклона
+
+[BestClient]
+Tilt speed
+== Скорость наклона
+
+[BestClient]
+Strength
+== Сила
+
+[BestClient]
+Extend zoom (0.5 steps)
+== Расширить зум (шаг 0.5)
+
+[BestClient]
+Better spectate
+== Беттер спектейт
+
+[BestClient]
+Replace your say /pause bind (default: Q) with +specpause (pause/spec radio)
+== Заменить бинд say /pause (по умолчанию: Q) на +specpause (пауза/спек радио)
+
+[BestClient]
+Show delay
+== Показывать задержку
+
+[BestClient]
 Notify when moved in spec
-== Уведомлять при касании в спеке
+== Уведомлять, когда тебя двигают в спеке
 
+[BestClient]
 Notification text
 == Текст уведомления
 
-Gradient team colors
-== Градиент командных цветов
+[BestClient]
+Lock team automatically after joining
+== Автолок команды после входа
 
-Show correct checkpoint
-== Показывать текущий чекпоинт
+[BestClient]
+Auto lock delay
+== Задержка автолока
 
-Extend zoom (0.5 steps)
-== Расширенный зум (шаг 0,5)
+[BestClient]
+Confirm before quitting
+== Подтверждение перед выходом
 
-Bind/Emote wheel scale
-== Масшт. колёс биндов и эмоций
+[BestClient]
+Moving/ego tiles prediction
+== Предикшен мувинг/эго тайлов
 
-Scoreboard scale
-== Масшт. таблицы результатов
+[BestClient]
+Fast Actions
+== Фаст экшенс
 
+[BestClient]
+Enable Fast Actions
+== Включить фаст экшенс
+
+[BestClient]
+Selected slot
+== Выбранный слот
+
+[BestClient]
+Name:
+== Имя:
+
+[BestClient]
+Name (optional)
+== Имя (необязательно)
+
+[BestClient]
+Clear command
+== Очистить команду
+
+[BestClient]
+In game: hold bind key, press 1..6, release key to execute
+== В игре: зажми бинд, нажми 1..6, отпусти клавишу, чтобы выполнить
+
+[BestClient]
+Fast Actions key
+== Клавиша фаст экшенс
+
+[BestClient]
+Finish Prediction
+== Финиш предикшен
+
+[BestClient]
+Enable finish prediction
+== Включить финиш предикшен
+
+[BestClient]
+Show time
+== Показывать время
+
+[BestClient]
+Time left
+== Оставшееся время
+
+[BestClient]
+Finish time
+== Время финиша
+
+[BestClient]
+Show milliseconds
+== Показывать миллисекунды
+
+[BestClient]
+Show percentage
+== Показывать процент
+
+[BestClient]
+Show always
+== Показывать всегда
+
+[BestClient]
+Consider freeze walls
+== Учитывать фриз-стены
+
+[BestClient]
+Edge Info
+== Эдж инфо
+
+[BestClient]
+Show edge info
+== Показывать эдж инфо
+
+[BestClient]
+Show edge info about freeze
+== Эдж инфо про фриз
+
+[BestClient]
+Show edge info about jumps
+== Эдж инфо про прыжки
+
+[BestClient]
+Color when over freeze
+== Цвет над фризом
+
+[BestClient]
+Color when over kill
+== Цвет над киллом
+
+[BestClient]
+Color when falling safely
+== Цвет безопасного падения
+
+[BestClient]
+Chat QoL
+== Удобства чата
+
+[BestClient]
+Save unsent messages
+== Сохранять неотправленные сообщения
+
+[BestClient]
+Silent typing
+== Тихая печать
+
+[BestClient]
+Commands in other layout
+== Команды в другой раскладке
+
+[BestClient]
+Reply/copy message menu
+== Меню ответа/копирования сообщения
+
+[BestClient]
+Notify about saves on map
+== Уведомлять о сейвах на карте
+
+[BestClient]
+Twitch Chat
+== Твич-чат
+
+[BestClient]
+Nick
+== Ник
+
+[BestClient]
+Stop
+== Стоп
+
+[BestClient]
+Start
+== Старт
+
+[BestClient]
+Browser Utils
+== Браузер утилиты
+
+[BestClient]
+Auto server list refresh
+== Автообновление списка серверов
+
+[BestClient]
+Seconds
+== Секунды
+
+[BestClient]
+Short EGO/KoG server name
+== Короткое имя сервера EGO/KoG
+
+[BestClient]
+Show finished map on EGO
+== Показывать пройденную карту на EGO
+
+[BestClient]
+Show finished map on Legit Network
+== Показывать пройденную карту на Legit Network
+
+[BestClient]
+Use BestClient MasterServer
+== Использовать мастерсервер BestClient
+
+[BestClient]
+Rollback Demo
+== Роллбэк демо
+
+[BestClient]
+Enable rollback demo recording
+== Включить запись роллбэк демо
+
+[BestClient]
+Rollback length
+== Длина роллбэка
+
+[BestClient]
+Rollback bind
+== Бинд роллбэка
+
+[BestClient]
+Focus Mode
+== Фокус-режим
+
+[BestClient]
+Enable Focus Mode
+== Включить фокус-режим
+
+[BestClient]
+Hide Player Names
+== Скрыть имена игроков
+
+[BestClient]
+Hide Visual Effects
+== Скрыть визуальные эффекты
+
+[BestClient]
+Hide HUD
+== Скрыть HUD
+
+[BestClient]
+Hide Song Player
+== Скрыть плеер
+
+[BestClient]
+Hide Unnecessary UI
+== Скрыть лишний UI
+
+[BestClient]
+Hide Chat
+== Скрыть чат
+
+[BestClient]
+Hide Scoreboard
+== Скрыть скорборд
+
+[BestClient]
+Auto reply when chat is hidden
+== Автоответ, когда чат скрыт
+
+[BestClient]
+Focus mode bind
+== Бинд фокус-режима
+
+[BestClient]
 Voice Moderation
-== Модерация голосового чата
+== Модерация войса
 
+[BestClient]
 Voice Binds
-== Клавиши голосового чата
+== Войс-бинды
 
-Not connected to voice server
-== Нет подключения к голосовому серверу
+[BestClient]
+Voice
+== Войс
 
-Voice Moderator Login
-== Вход модератора голосового чата
+[BestClient]
+Push-to-talk
+== Пуш-ту-толк
 
-Mod key:
-== Ключ модератора:
+[BestClient]
+Mute microphone
+== Мут микрофона
 
-Authenticating...
-== Авторизация...
+[BestClient]
+Mute headphones
+== Мут наушников
 
-Wrong key
-== Неверный ключ
+[BestClient]
+System default
+== Системное по умолчанию
 
-Try again
-== Повторить
+[BestClient]
+Device #%d
+== Устройство #%d
 
-Login as Voice Mod
-== Войти как голосовой модератор
+[BestClient]
+Enable voice chat
+== Включить войс-чат
 
-Voice players on this server
-== Участники голосового чата на сервере
+[BestClient]
+In-Game Only
+== Только в игре
 
-Refresh
-== Обновить
+[BestClient]
+Use team0
+== Использовать team0
 
-No players in current voice room
-== В текущем голосовом канале нет участников
+[BestClient]
+Enable your group
+== Включить свою группу
 
-Action
-== Действие
+[BestClient]
+Radius filter
+== Фильтр по радиусу
 
-slot %d
-== [слот %d]
+[BestClient]
+Radius (tiles)
+== Радиус (тайлы)
 
-Sort by top
-== Сначала популярные
+[BestClient]
+Activation mode
+== Режим активации
 
-Show NSFW
-== Показывать NSFW
+[BestClient]
+Automatic
+== Автоматически
 
-likes
-== лайков
+[BestClient]
+VAD threshold (%)
+== Порог VAD (%)
 
-Loading...
-== Загрузка...
+[BestClient]
+VAD release delay (ms)
+== Задержка отпускания VAD (мс)
 
-Drag gifs here from the left
-== Перетащите GIF сюда из списка слева
-
-Drag a gif onto the wheel to assign it
-== Перетащите GIF на колесо, чтобы назначить его
-
-Right-click a segment to remove it
-== Щёлкните сегмент правой кнопкой, чтобы очистить его
-
-Eyes
-== Глаза
-
-Gif Wheel
-== Колесо GIF
-
-Semicolon-separated allowlist, for example: tenor.com; imgur.com; giphy.com; gifs.teeworlds.xyz; cdn.discordapp.com
-== Разрешённые домены через точку с запятой, например: tenor.com; imgur.com; giphy.com; gifs.teeworlds.xyz; cdn.discordapp.com
-
-Disabled.
-== Отключено.
-
-Failed to load PNG.
-== Не удалось загрузить PNG.
-
-Failed to upload PNG.
-== Не удалось отправить PNG в видеопамять.
-
-Loaded image.
-== Изображение загружено.
-
-Failed to read file.
-== Не удалось прочитать файл.
-
-Failed to upload image.
-== Не удалось отправить изображение в видеопамять.
-
-Failed to decode image.
-== Не удалось декодировать изображение.
-
-Video backgrounds are unavailable in this build.
-== Видеофоны недоступны в этой сборке.
-
-Failed to open video.
-== Не удалось открыть видео.
-
-Failed to read video info.
-== Не удалось прочитать сведения о видео.
-
-No video stream found.
-== Видеопоток не найден.
-
-Unsupported video codec.
-== Видеокодек не поддерживается.
-
-Failed to initialize video decoder.
-== Не удалось инициализировать декодер видео.
-
-Invalid video dimensions.
-== Некорректный размер видео.
-
-Failed to allocate video frames.
-== Не удалось выделить память для кадров видео.
-
-Failed to allocate RGBA frame.
-== Не удалось выделить память для кадра RGBA.
-
-Failed to initialize video scaler.
-== Не удалось инициализировать модуль масштабирования видео.
-
-Failed to decode first video frame.
-== Не удалось декодировать первый кадр видео.
-
-Loaded video.
-== Видео загружено.
-
-No media selected.
-== Медиафайл не выбран.
-
-Failed while decoding video.
-== Ошибка при декодировании видео.
-
-Loading commands
-== Загрузка команд
-
-Server uses username and password rcon.
-== Для RCON сервер запрашивает имя пользователя и пароль.
-
-Player info
-== Информация об игроке
-
-Clear
-== Очистить
-
-RCON
-== RCON
-
-Slot %d is empty
-== Слот %d пуст
-
-Reset scale
-== Сбросить масштаб
-
-Self timeCP cleared
-== Личные тайм-чекпоинты очищены
-
-No self timeCP to undo
-== Нет тайм-чекпоинта для отмены
-
-Self timeCP undone
-== Последний тайм-чекпоинт отменён
-
-Self timeCP is disabled
-== Личные тайм-чекпоинты отключены
-
-Self timeCP is only available while online
-== Личные тайм-чекпоинты доступны только в сетевой игре
-
-Self timeCP needs a closed gap between tiles
-== Для тайм-чекпоинта нужен проход, ограниченный тайлами с обеих сторон
-
-Self timeCP placed
-== Тайм-чекпоинт установлен
-
-%s translating to %s
-== %s: перевод на %s
-
-%s to %s failed: %s
-== Не удалось перевести через %s на %s: %s
-
+[BestClient]
 Mic check (loopback)
-== Прослушивание микрофона
+== Проверка микрофона (свой голос)
 
+[BestClient]
 Mic level
 == Уровень микрофона
 
+[BestClient]
 Mic gain
 == Усиление микрофона
 
+[BestClient]
+Voice volume
+== Громкость войса
+
+[BestClient]
+Microphone
+== Микрофон
+
+[BestClient]
+Headphones
+== Наушники
+
+[BestClient]
+Status
+== Статус
+
+[BestClient]
+Connected
+== Подключено
+
+[BestClient]
+Offline
+== Оффлайн
+
+[BestClient]
+Reload servers
+== Обновить серверы
+
+[BestClient]
+Available servers
+== Доступные серверы
+
+[BestClient]
+Loading server list...
+== Загрузка списка серверов...
+
+[BestClient]
+No servers loaded
+== Серверы не загружены
+
+[BestClient]
+Voice commands
+== Команды войса
+
+[BestClient]
 !vmute "name" / !vunmute "name"
 == !vmute "имя" / !vunmute "имя"
 
+[BestClient]
 !volume "name" 0-100
 == !volume "имя" 0-100
 
+[BestClient]
 !vradius on/off/<tiles>
-== !vradius on/off/<клетки>
+== !vradius on/off/<тайлы>
 
-You are muted. Your voice was muted by a moderator.
-== Ваш микрофон отключён модератором.
+[BestClient]
+Client Indicator
+== Индикатор клиента
 
-NEW
-== НОВОЕ
+[BestClient]
+Detect RushieClient
+== Определять RushieClient
 
-BETA
-== БЕТА
+[BestClient]
+Show indicator in name plates
+== Показывать индикатор в неймплейтах
 
-##### BestClient related screens and feedback #####
+[BestClient]
+Show above yourself
+== Показывать над собой
 
-##### Chat Filter #####
+[BestClient]
+Name plate indicator size
+== Размер индикатора в неймплейте
 
-Chat Filter
-== Фильтр чата
+[BestClient]
+Show indicator in scoreboard
+== Показывать индикатор в скорборде
 
-Enable chat filter
-== Включить фильтр чата
+[BestClient]
+Scoreboard indicator size
+== Размер индикатора в скорборде
 
-Show blocked word in console
-== Показывать скрытые слова в консоль
+[BestClient]
+Not connected to voice server
+== Нет подключения к войс-серверу
 
-Blocked words console color
-== Цвет скрытых слов
+[BestClient]
+Voice Moderator Login
+== Вход модератора войса
 
-Multiple replacement char on blocked word len
-== Умножить заменённый текст на длину заблокированного слова
+[BestClient]
+Mod key:
+== Мод-ключ:
 
-Replacement char
-== Текст для замены
+[BestClient]
+Authenticating...
+== Проверка...
 
-Partial Replacement char
-== Частичная замена
+[BestClient]
+Wrong key
+== Неверный ключ
 
-[ChatFilter]
-Replace word with:
-== Заменять слово с:
+[BestClient]
+Login as Voice Mod
+== Войти как мод войса
 
-[ChatFilter]
-Regex
-== Регекс
+[BestClient]
+Voice players on this server
+== Игроки войса на этом сервере
 
-[ChatFilter]
-Full
-== Полностью
+[BestClient]
+Refresh
+== Обновить
 
-[ChatFilter]
-Both
-== Оба
+[BestClient]
+No players in current voice room
+== В текущей войс-комнате нет игроков
 
-Replacing blocked word with replacement char(badbad->******)
-== Замена заблокированного слова заменяющим символом(badbad->******)
+[BestClient]
+Action
+== Действие
 
-In console will be like 'tee said badbad'
-== В консоли будет что-то вроде 'tee said badbad'
+[BestClient]
+slot %d
+== слот %d
 
-if no will be 'badbad->*' if yes 'badbad->******'
-== если нет, то будет "badbad->*", если да, то "badbad->******"
+[BestClient]
+Mini games
+== Мини-игры
 
-Add censor word:
-== Добавить слово в фильтр:
+[BestClient]
+BestClient Links
+== Ссылки BestClient
 
-Add filter whitelist:
-== Добавить игрока в белый список фильтра:
+[BestClient]
+Discord
+== Дискорд
 
-UPD
-== ОБН.
+[BestClient]
+Telegram
+== Телеграм
 
+[BestClient]
+Check update
+== Чек апдейт
+
+[BestClient]
+Try Light
+== Попробовать Лайт
+
+[BestClient]
+Config Files
+== Файлы конфигов
+
+[BestClient]
+BestClient Settings
+== Настройки BestClient
+
+[BestClient]
+BestClient Developers
+== Разработчики BestClient
+
+[BestClient]
+Hide Settings Tabs
+== Скрыть вкладки настроек
+
+[BestClient]
+Laser Glow
+== Свечение лазера
+
+[BestClient]
+Shotgun Glow
+== Свечение дробовика
+
+[BestClient]
+Rocket Glow
+== Свечение ракеты
+
+[BestClient]
+Rocket
+== Ракета
+
+[BestClient]
+Prism
+== Призма
+
+[BestClient]
+Pulse
+== Пульс
+
+[BestClient]
+Crystal
+== Кристалл
+
+[BestClient]
+Power
+== Мощность
+
+[BestClient]
+Nuke effects
+== Эффекты ньюка
+
+[BestClient]
+Enable Nuke effects
+== Включить эффекты ньюка
+
+[BestClient]
+Screen shake
+== Тряска экрана
+
+[BestClient]
+Nuke size
+== Размер ньюка
+
+[BestClient]
+Custom hooks
+== Кастомные хуки
+
+[BestClient]
+Hook
+== Хук
+
+[BestClient]
+None
+== Нет
+
+[BestClient]
+Whirlwind
+== Вихрь
+
+[BestClient]
+Black hole
+== Чёрная дыра
+
+[BestClient]
+Magic
+== Магия
+
+[BestClient]
+Fire
+== Огонь
+
+[BestClient]
+Troll
+== Тролль
+
+[BestClient]
+Lightning
+== Молния
+
+[BestClient]
+Tentacle
+== Щупальце
+
+[BestClient]
+Style the hook
+== Стилизовать хук
+
+[BestClient]
+Style the tip
+== Стилизовать кончик
+
+[BestClient]
+Grow time
+== Время роста
+
+[BestClient]
+Grab gust
+== Порыв захвата
+
+[BestClient]
+Eye
+== Глаз
+
+[BestClient]
+Wind lines
+== Линии ветра
+
+[BestClient]
+Spin speed
+== Скорость вращения
+
+[BestClient]
+Line thickness
+== Толщина линии
+
+[BestClient]
+Wind opacity
+== Прозрачность ветра
+
+[BestClient]
+Leaves
+== Листья
+
+[BestClient]
+Dust
+== Пыль
+
+[BestClient]
+Wind color
+== Цвет ветра
+
+[BestClient]
+Disk
+== Диск
+
+[BestClient]
+Matter
+== Материя
+
+[BestClient]
+Spin
+== Вращение
+
+[BestClient]
+Disk color
+== Цвет диска
+
+[BestClient]
+Runes
+== Руны
+
+[BestClient]
+Sparkles
+== Искры
+
+[BestClient]
+Spell color
+== Цвет заклинания
+
+[BestClient]
+Smoke
+== Дым
+
+[BestClient]
+Flames
+== Пламя
+
+[BestClient]
+Embers
+== Угли
+
+[BestClient]
+Fire color
+== Цвет огня
+
+[BestClient]
+Rays
+== Лучи
+
+[BestClient]
+Flow
+== Поток
+
+[BestClient]
+Glitter
+== Блёстки
+
+[BestClient]
+Ribbon width
+== Ширина ленты
+
+[BestClient]
+Wall arcs
+== Дуги у стены
+
+[BestClient]
+Jitter
+== Дрожание
+
+[BestClient]
+Forks
+== Развилки
+
+[BestClient]
+Sparks
+== Искры
+
+[BestClient]
+Lightning color
+== Цвет молнии
+
+[BestClient]
+Suckers
+== Присоски
+
+[BestClient]
+Writhing
+== Извивание
+
+[BestClient]
+Thickness
+== Толщина
+
+[BestClient]
+Slime
+== Слизь
+
+[BestClient]
+Flesh color
+== Цвет плоти
+
+[BestClient]
+Hook effects
+== Эффекты хука
+
+[BestClient]
+Air jump ring
+== Кольцо прыжка в воздухе
+
+[BestClient]
+Disable jump particles
+== Отключить частицы прыжка
+
+[BestClient]
+Hammer slash
+== Взмах молота
+
+[BestClient]
+Disable hammer particles
+== Отключить частицы молота
+
+[BestClient]
+Hook lasso
+== Лассо хука
+
+[BestClient]
+Hook box
+== Бокс хука
+
+[BestClient]
+Hook hold
+== Удержание хука
+
+[BestClient]
+Hold aura
+== Аура удержания
+
+[BestClient]
+Hold burst
+== Вспышка удержания
+
+[BestClient]
+Energy motes
+== Частицы энергии
+
+[BestClient]
+Weather
+== Погода
+
+[BestClient]
+Snow
+== Снег
+
+[BestClient]
+Rain
+== Дождь
+
+[BestClient]
+Fireflies
+== Светлячки
+
+[BestClient]
+Amount
+== Количество
+
+[BestClient]
+Dust color
+== Цвет пыли
+
+[BestClient]
+Rain color
+== Цвет дождя
+
+[BestClient]
+Firefly color
+== Цвет светлячков
+
+[BestClient]
+Dots
+== Точки
+
+[BestClient]
+Snowflakes
+== Снежинки
+
+[BestClient]
+Snow color
+== Цвет снега
+
+[BestClient]
+Freeze lifesteal
+== Фриз лайфстил
+
+[BestClient]
+Shield
+== Щит
+
+[BestClient]
+Reach
+== Дальность
+
+[BestClient]
+Frost
+== Мороз
+
+[BestClient]
+Custom hook color
+== Свой цвет хука
+
+[BestClient]
+Cold color
+== Холодный цвет
+
+[BestClient]
+Freeze lightning
+== Фриз-молния
+
+[BestClient]
+Impact
+== Удар
+
+[BestClient]
+Branches
+== Ветки
+
+[BestClient]
+Shake
+== Тряска
+
+[BestClient]
+Strike me
+== Ударить в меня
+
+[BestClient]
+Join a server to preview the lightning
+== Зайди на сервер, чтобы увидеть превью молнии
+
+[BestClient]
+Enabled
+== Включено
+
+[BestClient]
+Scale
+== Масштаб
+
+[BestClient]
+Reset scale
+== Сбросить масштаб
+
+[BestClient]
+Reset position
+== Сбросить позицию
+
+[BestClient]
+Reset all
+== Сбросить всё
+
+[BestClient]
+disabled
+== выключено
+
+[BestClient]
+preview
+== превью
+
+[BestClient]
+Reset All
+== Сбросить всё
+
+[BestClient]
+Disabled.
+== Выключено.
+
+[BestClient]
+Failed to load PNG.
+== Не удалось загрузить PNG.
+
+[BestClient]
+Failed to upload PNG.
+== Не удалось отправить PNG.
+
+[BestClient]
+Loaded image.
+== Картинка загружена.
+
+[BestClient]
+Failed to read file.
+== Не удалось прочитать файл.
+
+[BestClient]
+Failed to upload image.
+== Не удалось отправить картинку.
+
+[BestClient]
+Failed to decode image.
+== Не удалось декодировать картинку.
+
+[BestClient]
 Loaded animated image.
-== Анимированное изображение загружено.
+== Анимированная картинка загружена.
 
-Emotes
-== Эмоции
+[BestClient]
+Video backgrounds are unavailable in this build.
+== Видеофоны недоступны в этой сборке.
 
-No gifs assigned yet - drag some in from Settings
-== GIF не назначены. Добавьте их в настройках.
+[BestClient]
+Failed to open video.
+== Не удалось открыть видео.
 
-Hook combo sounds not found. Put files as data/BestClient/combo/combo1.wv ... combo7.wv
-== [[red]] Звуки хук-комбо не найдены. Поместите файлы combo1.wv ... combo7.wv в data/BestClient/combo/.
+[BestClient]
+Failed to read video info.
+== Не удалось прочитать инфо видео.
 
-Reloaded images. %d slot(s) fell back to main asset.
-== Изображения перезагружены. Слотов, возвращённых к основному ресурсу: %d.
+[BestClient]
+No video stream found.
+== Видеопоток не найден.
 
-Reloaded images.
-== Изображения перезагружены.
+[BestClient]
+Unsupported video codec.
+== Неподдерживаемый видеокодек.
 
-Added %d missing required slot(s).
-== Добавлено обязательных слотов: %d.
+[BestClient]
+Failed to initialize video decoder.
+== Не удалось запустить видео декодер.
 
-No assets available for composition.
-== Нет ресурсов для сборки.
+[BestClient]
+Invalid video dimensions.
+== Неверный размер видео.
 
-Failed to load main asset: %s
-== Не удалось загрузить основной ресурс: %s
+[BestClient]
+Failed to allocate video frames.
+== Не удалось выделить кадры видео.
 
-Preview built with %d skipped slot(s).
-== Предпросмотр создан. Пропущено слотов: %d.
+[BestClient]
+Failed to allocate RGBA frame.
+== Не удалось выделить RGBA-кадр.
 
-Choose export name first.
-== Сначала укажите имя для экспорта.
+[BestClient]
+Failed to initialize video scaler.
+== Не удалось запустить видеоскейлер.
 
-Export name contains invalid characters.
-== Имя для экспорта содержит недопустимые символы.
+[BestClient]
+Failed to decode first video frame.
+== Не удалось декодировать первый кадр видео.
 
-Asset with this name already exists.
-== Ресурс с таким именем уже существует.
+[BestClient]
+Loaded video.
+== Видео загружено.
 
-Failed to write PNG export.
-== Не удалось сохранить PNG.
+[BestClient]
+No media selected.
+== Медиа не выбрано.
 
-Exported to %s
-== Сохранено в %s
+[BestClient]
+Failed while decoding video.
+== Ошибка при декодировании видео.
 
-Save asset before closing?
-== Сохранить ресурс перед закрытием?
+[BestClient]
+Back to Info
+== Назад в инфо
 
+[BestClient]
+Press any key to start
+== Нажми любую клавишу, чтобы начать
+
+[BestClient]
+Game Over
+== Гейм овер
+
+[BestClient]
+Victory
+== Победа
+
+[BestClient]
+Draw - Stalemate
+== Ничья — пат
+
+[BestClient]
+Draw - Fifty move rule
+== Ничья — правило 50 ходов
+
+[BestClient]
+Draw - Threefold repetition
+== Ничья — троекратное повторение
+
+[BestClient]
+Winner: White
+== Победитель: белые
+
+[BestClient]
+Winner: Black
+== Победитель: чёрные
+
+[BestClient]
+Turn: White
+== Ход: белые
+
+[BestClient]
+Turn: Black
+== Ход: чёрные
+
+[BestClient]
+White Wins
+== Победа белых
+
+[BestClient]
+Black Wins
+== Победа чёрных
+
+[BestClient]
+All pairs found
+== Все пары найдены
+
+[BestClient]
+You Win
+== Ты выиграл
+
+[BestClient]
+Bot Wins
+== Бот выиграл
+
+[BestClient]
+All bricks cleared
+== Все кирпичи разбиты
+
+[BestClient]
+Numbers
+== Цифры
+
+[BestClient]
+Clear
+== Очистить
+
+[BestClient]
+Sudoku Solved
+== Судоку решён
+
+[BestClient]
+Get $200
+== Получить $200
+
+[BestClient]
+Multiplier:
+== Множитель:
+
+[BestClient]
+Locked
+== Лок
+
+[BestClient]
+Not enough funds
+== Не хватает средств
+
+[BestClient]
+Spinning...
+== Крутится...
+
+[BestClient]
+SPIN
+== КРУТИТЬ
+
+[BestClient]
+Type to search settings
+== Введи текст для поиска настроек
+
+[BestClient]
+Element
+== Элемент
+
+[BestClient]
+Casino
+== Казино
+
+[BestClient]
+Snake
+== Снейк
+
+[BestClient]
+Minesweeper
+== Майнсвипер
+
+[BestClient]
+Chess
+== Шахматы
+
+[BestClient]
+Memory
+== Мемори
+
+[BestClient]
+Pong
+== Понг
+
+[BestClient]
+Brick Breaker
+== Брик брейкер
+
+[BestClient]
+Sudoku
+== Судоку
+
+[BestClient]
+Spin the reels, bet & win
+== Крути барабаны, ставь и выигрывай
+
+[BestClient]
+Arrows/WASD, Space restart
+== Стрелки/WASD, Space — рестарт
+
+[BestClient]
+LMB open, RMB flag, hover hints
+== ЛКМ открыть, ПКМ флаг, наведение — подсказки
+
+[BestClient]
+Font Awesome chess pieces
+== Фигуры Font Awesome
+
+[BestClient]
+Find all matching pairs
+== Найди все пары
+
+[BestClient]
+W/S or Up/Down to move paddle
+== W/S или вверх/вниз двигают ракетку
+
+[BestClient]
+Break all bricks with the ball
+== Разбей все кирпичи мячом
+
+[BestClient]
+Click cell, 1-9 place, 0/Del clear
+== Клик по клетке, 1-9 поставить, 0/Del стереть
+
+[BestClient]
+Easy
+== Легко
+
+[BestClient]
+Medium
+== Средне
+
+[BestClient]
+Hard
+== Сложно
+
+[Gradient]
+Apply to
+== Применить к
+
+[Gradient]
+Own
+== Свои
+
+[Gradient]
+Others
+== Другие
+
+[Gradient]
+All
+== Все
+
+[BestClient]
+Changelog
+== Список изменений
+
+[BestClient]
+Refresh
+== Обновить
+
+[BestClient]
+Open
+== Открыть
+
+[BestClient]
+Latest
+== Последний
+
+[BestClient]
+Pre-release
+== Пререлиз
+
+[BestClient]
+No description
+== Нет описания
+
+[BestClient]
+No releases
+== Релизов нет
+
+[BestClient]
+Loading releases...
+== Загрузка релизов...
+
+[BestClient]
+Updating...
+== Обновление...
+
+[BestClient]
+Couldn't load releases
+== Не удалось загрузить релизы
+
+[BestClient]
+Couldn't parse releases
+== Не удалось прочитать релизы
+
+[BestClient]
+GitHub rate limit reached
+== Лимит запросов GitHub
+
+[BestClient]
+Enchantment
+== Зачарование
+
+[BestClient]
+Enable enchantment
+== Включить зачарование
+
+[BestClient]
+Enchant skin
+== На скин
+
+[BestClient]
+Enchant weapon
+== На оружие
+
+[BestClient]
+Waves
+== Волны
+
+[BestClient]
+Glint color
+== Цвет перелива
+
+[BestClient]
+Pattern density
+== Плотность узора
+
+[BestClient]
+Pattern angle
+== Угол узора
+
+[BestClient]
+Pattern size
+== Размер элементов
+
+[BestClient]
+Glint speed
+== Скорость перелива
+
+[BestClient]
+Skins
+== Скины
+
+[BestClient]
+Weapons
+== Оружие
+
+[BestClient]
+Stripes
+== Полосы
+
+[BestClient]
+Glint blur
+== Размытие перелива
+
+[Enchantment]
+Me
+== Я
+
+[Enchantment]
+Others
+== Другие
+
+[Enchantment]
+All
+== Все
+
+[BestClient]
+Changes how the client predicts your movement so controls feel more responsive and there is no visual delay.
+== Меняет то, как клиент предсказывает твоё движение, чтобы управление ощущалось отзывчивее и не было визуальной задержки
+
+[BestClient]
+Change direction without releasing the first key. Hold left, then press right to start moving right.
+== Позволяет сменить направление, не отпуская первую кнопку. Держишь влево, нажимаешь вправо и начинаешь двигаться вправо.
+
+[BestClient]
+The fire button cycles weapons. If the hammer is selected, the client switches to the pistol.
+== Кнопка выстрела переключает оружие. Если выбран молоток, клиент сам переключается на пистолет.
+
+[BestClient]
+Remembers where you were aiming when you pressed hook or fire, even if you move the mouse right afterward.
+== Запоминает, куда ты целился в момент нажатия хука или выстрела. Если сразу после этого двинешь мышь, направление уже не изменится.
+
+[BestClient]
+Adjusts movement prediction based on your ping to reduce jerky movement when your connection is unstable.
+== Подстраивает предсказание движения под твой пинг, чтобы при скачках задержки было меньше рывков.
+
+[BestClient]
+Keeps short movement, jump, or hook presses from being missed, even if you release the key right away.
+== Не пропускает короткие нажатия движения, прыжка или хука, даже если ты сразу отпустил кнопку.
+
+[BestClient]
+Practice part of the map as a ghost. The ghost's movements do not move your character on the server.
+== Даёт потренировать участок карты призраком. Движения призрака не меняют положение твоего персонажа на сервере.
+
+[BestClient]
+Remove punctuation
+== Убирать знаки препинания
+
+[BestClient]
+Assets Catalog
+== Каталог ассетов
+
+[BestClient]
+Relevance
+== По совпадению
+
+[BestClient]
+Newest
+== Сначала новые
+
+[BestClient]
+Popular
+== По популярности
+
+[BestClient]
+Name A-Z
+== По названию
+
+[BestClient]
+Installed
+== Установлено
+
+[BestClient]
+Loading catalog
+== Загружается каталог
+
+[BestClient]
+Catalog incomplete. Try Refresh.
+== Каталог загружен не полностью. Нажми «Обновить».
+
+[BestClient]
+No assets found
+== Ассеты не найдены
+
+[BestClient]
+Unknown author
+== Автор неизвестен
+
+[BestClient]
+Author
+== Автор
+
+[BestClient]
+Install
+== Установить
+
+[BestClient]
+Apply
+== Применить
+
+[BestClient]
+Applied
+== Применено
+
+[BestClient]
+Retry
+== Повторить
+
+[BestClient]
+Cancel
+== Отменить
+
+[BestClient]
+Queued
+== В очереди
+
+[BestClient]
+Downloading
+== Скачивается
+
+[BestClient]
+Checking file
+== Проверяется файл
+
+[BestClient]
+Cancelled
+== Отменено
+
+[BestClient]
+Download queue full
+== Очередь заполнена
+
+[BestClient]
+Download failed
+== Не удалось скачать
+
+[BestClient]
+Invalid or incompatible PNG
+== PNG повреждён или несовместим
+
+[BestClient]
+A local file already uses this name
+== Локальный файл уже использует это имя
+
+[BestClient]
+Not installed
+== Не установлено
+
+[BestClient]
+Could not apply this asset
+== Не удалось применить ассет
+
+[BestClient]
+Emoji
+== Эмодзи
+
+[BestClient]
+All
+== Все
+
+[BestClient]
+Previous page
+== Предыдущая
+
+[BestClient]
+Next page
+== Следующая
+
+[BestClient]
+Page %d / %d
+== Страница %d / %d
+
+[BestClient]
+Map Assets Catalog
+== Каталог ресурсов карт
+
+[BestClient]
+Map image
+== Изображение карты
+
+[BestClient]
+Download & Add
+== Скачать и добавить
+
+[BestClient]
+In map
+== Уже на карте
+
+[BestClient]
+Could not add this image
+== Не удалось добавить изображение
+
+Animated Skin
+== Анимированный скин
+
+Open media folder
+== Открыть папку с медиа
+
+Refresh media list
+== Обновить список файлов
+
+Select a media file
+== Выбрать файл
+
+Add a file to the folder and select it.
+== Добавь файл в папку и выбери его.
+
+This format is unavailable in this build.
+== Этот формат недоступен в этой сборке.
+
+Cannot open media. Check the file, format and size.
+== Не удалось открыть медиа. Проверь файл, формат и размер.
+
+Cannot open media folder.
+== Не удалось открыть папку с медиа.
+
+Image ready
+== Изображение готово
+
+Playing silently
+== Воспроизводится без звука
+
+Loading media...
+== Загрузка медиа…
+
+Horizontal offset
+== Смещение по горизонтали
+
+Vertical offset
+== Смещение по вертикали
+
+Media scale
+== Масштаб медиа
+
+Outline width
+== Размер обводки
+
+Show eyes
+== Показывать глаза
+
+Reset placement
+== Сбросить положение
+
+[BestClient]
+Training
+== Тренировки
+
+[BestClient]
+Area
+== Область
+
+[BestClient]
+Setup
+== Настройка
+
+[BestClient]
+Attempt
+== Попытка
+
+[BestClient]
+Back
+== Назад
+
+[BestClient]
+Back to draft
+== К черновику
+
+[BestClient]
+Back to training setup
+== Вернуться к настройке тренировки
+
+[BestClient]
+Close on exit
+== Закрыть при выходе
+
+[BestClient]
+Close the door
+== Закрыть дверь
+
+[BestClient]
+Corrupt source data block
+== Повреждён блок данных исходной карты
+
+[BestClient]
+Corrupt training data
+== Повреждены данные тренировки
+
+[BestClient]
+Could not insert switch layer
+== Не удалось добавить слой Switch
+
+[BestClient]
+Could not open map
+== Не удалось открыть карту
+
+[BestClient]
+Could not prepare source map
+== Не удалось подготовить исходную карту
+
+[BestClient]
+Could not read map
+== Не удалось прочитать карту
+
+[BestClient]
+Could not read source map
+== Не удалось прочитать исходную карту
+
+[BestClient]
+Could not stage source map
+== Не удалось создать временную копию карты
+
+[BestClient]
+Could not start the training server
+== Не удалось запустить сервер тренировки
+
+[BestClient]
+Could not verify or replace training file
+== Не удалось проверить или заменить файл тренировки
+
+[BestClient]
+Could not verify working map
+== Не удалось проверить рабочую карту
+
+[BestClient]
+Could not write training file
+== Не удалось записать тренировку
+
+[BestClient]
+Could not write working map
+== Не удалось записать рабочую карту
+
+[BestClient]
+Discard draft
+== Удалить черновик
+
+[BestClient]
+Door
+== Дверь
+
+[BestClient]
+Door is too close to another laser
+== Рядом с дверью уже есть лазер
+
+[BestClient]
+Door leaves the training area
+== Дверь выходит за границу области
+
+[BestClient]
+Door crosses a wall or NoLaser tile
+== Дверь пересекает стену или тайл NoLaser
+
+[BestClient]
+Door crosses an occupied switch tile
+== Дверь пересекает занятый тайл Switch
+
+[BestClient]
+Door overlaps another door
+== Двери пересекаются
+
+[BestClient]
+Doors
+== Двери
+
+[BestClient]
+Doors opened
+== Открыто дверей
+
+[BestClient]
+Dummy contact
+== Касание дамми
+
+[BestClient]
+Duplicate physics layer
+== Повторяющийся физический слой
+
+[BestClient]
+Expected a .map or .tmap file
+== Выберите файл .map или .tmap
+
+[BestClient]
+Finish
+== Финиш
+
+[BestClient]
+Fit
+== Вписать
+
+[BestClient]
+Full path to a map or folder
+== Полный путь к карте или папке
+
+[BestClient]
+Grid
+== Сетка
+
+[BestClient]
+Hold
+== Удержание
+
+[BestClient]
+Hold until contact
+== Держать до касания
+
+[BestClient]
+Incompatible training server
+== Несовместимая версия сервера тренировки
+
+[BestClient]
+Incomplete tile layer
+== Неполный слой тайлов
+
+[BestClient]
+Invalid DDNet map
+== Некорректная карта DDNet
+
+[BestClient]
+Invalid door geometry
+== Проверьте длину, направление и зону двери
+
+[BestClient]
+Invalid door start
+== Недопустимое начало двери
+
+[BestClient]
+Invalid dummy position or timer
+== Проверьте положение дамми и его таймер
+
+[BestClient]
+Invalid embedded image
+== Повреждено встроенное изображение
+
+[BestClient]
+Invalid external image name
+== Ошибка в имени внешнего изображения
+
+[BestClient]
+Invalid freeze delay
+== Задержка повтора должна быть от 1 до 5 секунд
+
+[BestClient]
+Invalid map group
+== Повреждена группа карты
+
+[BestClient]
+Invalid map image
+== Повреждено изображение карты
+
+[BestClient]
+Invalid map image index
+== Неверный индекс изображения карты
+
+[BestClient]
+Invalid map layer
+== Повреждён слой карты
+
+[BestClient]
+Invalid map name
+== Недопустимое имя карты
+
+[BestClient]
+Invalid map settings
+== Некорректные настройки карты
+
+[BestClient]
+Invalid map settings size
+== Недопустимый размер настроек карты
+
+[BestClient]
+Invalid or external sound. Embed it in the original map first
+== Проверьте звук и встройте его в исходную карту
+
+[BestClient]
+Invalid or oversized map data
+== Данные карты повреждены или слишком велики
+
+[BestClient]
+Invalid or oversized map file
+== Карта повреждена или слишком велика
+
+[BestClient]
+Invalid or repeated door ID or color
+== Проверьте номера и цвета дверей
+
+[BestClient]
+Invalid physics layer data
+== Повреждены данные физического слоя
+
+[BestClient]
+Invalid platform ID or area
+== Проверьте номер и границы платформы
+
+[BestClient]
+Invalid quad layer
+== Повреждён слой квадов
+
+[BestClient]
+Invalid sound layer
+== Повреждён звуковой слой
+
+[BestClient]
+Invalid source map
+== Повреждена исходная карта
+
+[BestClient]
+Invalid tile layer dimensions
+== Некорректные размеры слоя тайлов
+
+[BestClient]
+Invalid training block size
+== Некорректный размер блока тренировки
+
+[BestClient]
+Invalid training description
+== Некорректное описание тренировки
+
+[BestClient]
+Invalid training file
+== Повреждён файл тренировки
+
+[BestClient]
+Invalid training name
+== Недопустимое имя тренировки
+
+[BestClient]
+Keep open until retry
+== Оставить открытой до рестарта
+
+[BestClient]
+Laser would change another mechanism
+== Лазер затрагивает другой механизм
+
+[BestClient]
+Leave this server and start training?
+== Выйти с сервера и начать тренировку?
+
+[BestClient]
+Map has too many tiles
+== На карте слишком много тайлов
+
+[BestClient]
+Missed the dummy
+== Вы не успели коснуться дамми
+
+[BestClient]
+Missing external image. Embed it in the original map first
+== Встройте недостающее изображение в исходную карту
+
+[BestClient]
+Missing game layer
+== Нет игрового слоя
+
+[BestClient]
+Missing game tile data
+== Нет данных игрового слоя
+
+[BestClient]
+Missing switch tile data
+== Нет данных слоя Switch
+
+[BestClient]
+Next
+== Далее
+
+[BestClient]
+No free switch numbers
+== Нет свободных номеров Switch
+
+[BestClient]
+No maps found
+== Карты не найдены
+
+[BestClient]
+Objects
+== Объекты
+
+[BestClient]
+Open file…
+== Открыть файл…
+
+[BestClient]
+Physics layer dimensions differ
+== Размеры физических слоёв не совпадают
+
+[BestClient]
+Place a finish inside the area
+== Поставьте финиш внутри области
+
+[BestClient]
+Place the player at a valid start
+== Поставьте игрока на допустимый тайл
+
+[BestClient]
+Platform
+== Платформа
+
+[BestClient]
+Platform overlaps a door zone
+== Платформа пересекает зону двери
+
+[BestClient]
+Platform overlaps a start or finish
+== Платформа пересекает старт или финиш
+
+[BestClient]
+Platform requires air or freeze
+== Платформу можно ставить только в воздухе или во фризе
+
+[BestClient]
+Platforms
+== Платформы
+
+[BestClient]
+Platforms overlap
+== Платформы пересекаются
+
+[BestClient]
+Player + dummy
+== Игрок и дамми
+
+[BestClient]
+Reach dummy in time
+== Коснуться дамми вовремя
+
+[BestClient]
+Redo
+== Повторить
+
+[BestClient]
+Rename
+== Переименовать
+
+[BestClient]
+Replace
+== Заменить
+
+[BestClient]
+Replace existing training?
+== Заменить существующую тренировку?
+
+[BestClient]
+Retry after freeze
+== Повтор после фриза
+
+[BestClient]
+Save the current draft?
+== Сохранить текущий черновик?
+
+[BestClient]
+Select a map
+== Выберите карту
+
+[BestClient]
+Select a valid training area
+== Выделите область внутри карты
+
+[BestClient]
+Select the door zone
+== Выделите зону двери
+
+[BestClient]
+This finish requires a dummy
+== Для совместного финиша нужен дамми
+
+[BestClient]
+Timed
+== На время
+
+[BestClient]
+Too many training objects
+== Слишком много объектов
+
+[BestClient]
+Training already exists
+== Тренировка с таким именем уже есть
+
+[BestClient]
+Training complete
+== Тренировка пройдена
+
+[BestClient]
+Training description is too large
+== Слишком большое описание тренировки
+
+[BestClient]
+Training dummy disconnected
+== Дамми отключился от тренировки
+
+[BestClient]
+Training map checksum mismatch
+== Контрольная сумма карты не совпадает
+
+[BestClient]
+Training map dimensions do not match
+== Размеры карты не совпадают
+
+[BestClient]
+Training name
+== Название тренировки
+
+[BestClient]
+Training server
+== Сервер тренировки
+
+[BestClient]
+Training server did not respond
+== Сервер тренировки не отвечает
+
+[BestClient]
+Training server stopped
+== Сервер тренировки остановлен
+
+[BestClient]
+Unassigned map layers
+== На карте есть слои без группы
+
+[BestClient]
+Undo
+== Отмена
+
+[BestClient]
+Unsaved
+== Не сохранено
+
+[BestClient]
+Saved
+== Сохранено
+
+[BestClient]
+Unsupported physics layer
+== Неподдерживаемый физический слой
+
+[BestClient]
+Unsupported training file version
+== Эта версия тренировки не поддерживается
+
+[BestClient]
+When the last player leaves the zone
+== Когда последний персонаж покинет зону
+
+[BestClient]
+Play
+== Играть
+
+[BestClient]
+Zone
+== Зона
+
+[BestClient]
+Only .tmap
+== Только .tmap
+
+[BestClient]
+My training
+== Мои тренировки
+
+[BestClient]
+Waiting for training to start…
+== Ожидание начала тренировки…
+
+[BestClient]
+Select an object
+== Выберите объект
+
+[BestClient]
+Selected objects
+== Выбранные объекты
+
+[BestClient]
+Dummy timer
+== Таймер дамми
+
+[BestClient]
+Until contact
+== До касания
+
+[BestClient]
+Contact time
+== Время на контакт
+
+[BestClient]
+No gravity until contact
+== Дамми не падает до касания
+
+[BestClient]
+Passive dummy
+== Пассивный дамми
+
+[BestClient]
+When the zone is empty
+== Когда зона опустеет
+
+[BestClient]
+Keep open
+== Оставить открытой
+
+[BestClient]
+Files
+== Файлов
+
+[BestClient]
+Could not load training map
+== Не удалось загрузить карту тренировки
+
+[BestClient]
+Draft
+== Черновик
+
+[BestClient]
+Map version
+== Версия карты
+
+[BestClient]
+Map dimensions
+== Размер карты
+
+[BestClient]
+File type
+== Тип файла
+
+[BestClient]
+Reset Training Hub?
+== Сбросить раздел тренировок?
+
+[BestClient]
+The map selection and unsaved changes will be cleared.
+== Выбор карты и несохранённые изменения будут сброшены.
+
+[BestClient]
+Discard the entire training draft?
+== Сбросить черновик целиком?
+
+[BestClient]
+Saved files will not be changed.
+== Сохранённые файлы не изменятся.
+
+[BestClient]
+Reset everything
+== Сбросить всё
+
+[BestClient]
+Continue
+== Продолжить
+
+[BestClient]
+Select a training area
+== Выделите зону тренировки
+
+[BestClient]
+Adjust the area or click Next
+== Уточните зону или нажмите «Далее»
+
+[BestClient]
+Add a player start and a finish
+== Добавьте старт игрока и финиш
+
+[BestClient]
 You have unsaved changes.
 == Есть несохранённые изменения.
 
-Discard changes
-== Не сохранять
-
-Selected candidate %d/%d under cursor.
-== Под курсором выбран вариант %d из %d.
-
-Can only drop onto same-size parts.
-== Заменять можно только части одинакового размера.
-
-Applied to %d same-family part(s).
-== Обновлено связанных частей: %d.
-
-Part updated.
-== Часть обновлена.
-
-No preview
-== Предпросмотр недоступен
-
-No assets found.
-== Ресурсы не найдены.
-
-Export
-== Экспортировать
-
-Show Grid
-== Показывать сетку
-
-Donor (drag parts from left)
-== Источник (перетаскивайте части слева)
-
-Frankenstein (drop parts on right)
-== Результат (перетаскивайте части вправо)
-
-Part reset to main asset.
-== Часть восстановлена из основного ресурса.
-
-%s from %s
-== %s из %s
-
-Click again to cycle parts (%d options).
-== Нажмите ещё раз для выбора другой части. Вариантов: %d.
-
-Donor Asset
-== Ресурс-источник
-
-Main Asset
-== Основной ресурс
-
-Drop on right canvas to replace one part.
-== Перетащите часть на правую область, чтобы заменить её.
-
-Drag from left to right. Right-click a Frankenstein part to reset it.
-== Перетаскивайте части слева направо. Щёлкните правой кнопкой по части результата, чтобы восстановить её.
-
-Emoticon assets
-== Эмоции
-
-Entity assets
-== Сущности
-
-HUD assets
-== HUD
-
-Particle assets
-== Частицы
-
-Extra assets
-== Дополнительные
-
-Game assets
-== Игра
-
-45° on
-== [[green]] Режим 45° включён
-
-45° off
-== [[red]] Режим 45° выключен
-
-small sens on
-== [[green]] Низкая чувствительность включена
-
-small sens off
-== [[red]] Низкая чувствительность выключена
-
-Deepfly off
-== [[red]] Deepfly выключен
-
-No old bind in memory. Binding +fire
-== [[red]] Предыдущий бинд не сохранён. Назначено +fire
-
-Deepfly on
-== [[green]] Deepfly включён
-
-Translation enabled
-== Перевод включён
-
-Translation disabled
-== Перевод выключен
-
-Not a valid ID
-== Некорректный ID игрока
-
-ID not connected
-== Игрок с таким ID не подключён
-
-No message to translate
-== Нет сообщения для перевода
-
-Invalid translate backend
-== Выбран недоступный сервис перевода
-
-Usage: !vmute "nickname"
-== Использование: !vmute "имя игрока"
-
-Voice mute: invalid nickname
-== Голосовой чат: некорректное имя игрока
-
-Voice mute: already muted
-== Голосовой чат: игрок уже заглушён
-
-Voice mute: ok
-== Голосовой чат: игрок заглушён
-
-Usage: !vunmute "nickname"
-== Использование: !vunmute "имя игрока"
-
-Voice unmute: invalid nickname
-== Голосовой чат: некорректное имя игрока
-
-Voice unmute: nickname not muted
-== Голосовой чат: игрок не был заглушён
-
-Voice unmute: ok
-== Голосовой чат: заглушение снято
-
-Usage: !volume "nickname" <0-100>
-== Использование: !volume "имя игрока" <0-100>
-
-Voice volume: invalid nickname
-== Громкость игрока: некорректное имя
-
-Voice volume: value must be 0-100
-== Громкость игрока должна быть от 0 до 100
-
-Voice volume: %d%%
-== Громкость игрока: %d%%
-
-Voice radius: %s (%d tiles)
-== Голосовой радиус: %s (%d клеток)
-
-Usage: !vradius on/off/<tiles>
-== Использование: !vradius on/off/<клетки>
-
-Voice radius: tiles must be 1-500
-== Голосовой радиус должен быть от 1 до 500 клеток
-
-practice local: %s
-== [локальная тренировка] %s
-
-manual
-== вручную
-
-auto
-== автоматически
-
-practice mode disabled
-== режим тренировки выключен
-
-practice mode already enabled
-== режим тренировки уже включён
-
-available commands: /r /back /rescuemode /tp /teleport /tpxy /lasttp /tc /telecursor /totele /totelecp /solo /unsolo /deep /undeep /livefreeze /unlivefreeze /shotgun /grenade /laser /rifle /unshotgun /ungrenade /unlaser /unrifle /weapons /unweapons /addweapon /removeweapon /jetpack /unjetpack /infjump /uninfjump /setjumps /ninja /unninja /endless /unendless /invincible /collision /hookcollision /hitothers /practice /unpractice
-== доступные команды: /r /back /rescuemode /tp /teleport /tpxy /lasttp /tc /telecursor /totele /totelecp /solo /unsolo /deep /undeep /livefreeze /unlivefreeze /shotgun /grenade /laser /rifle /unshotgun /ungrenade /unlaser /unrifle /weapons /unweapons /addweapon /removeweapon /jetpack /unjetpack /infjump /uninfjump /setjumps /ninja /unninja /endless /unendless /invincible /collision /hookcollision /hitothers /practice /unpractice
-
-rescue mode: %s
-== режим спасения: %s
-
-rescue mode changed to auto
-== включён автоматический режим спасения
-
-rescue mode changed to manual
-== включён ручной режим спасения
-
-available rescue modes: auto, manual
-== доступные режимы спасения: auto, manual
-
-unknown argument. check '/rescuemode list'
-== неизвестный аргумент. Проверьте список: /rescuemode list
-
-manual rescue point saved
-== ручная точка спасения сохранена
-
-can't set manual rescue while not grounded
-== ручную точку спасения можно сохранить только на земле
-
-safe position updated
-== безопасная позиция обновлена
-
-no safe rescue position found
-== безопасная позиция для спасения не найдена
-
-there is nowhere to go back to
-== нет позиции для возврата
-
-you haven't previously teleported
-== предыдущая точка телепортации отсутствует
-
-no player with this name found
-== игрок с таким именем не найден
-
-usage: /tpxy x y
-== использование: /tpxy x y
-
-invalid X coordinate
-== некорректная координата X
-
-invalid Y coordinate
-== некорректная координата Y
-
-usage: /%s <index>
-== использование: /%s <индекс>
-
-invalid teleporter index
-== некорректный индекс телепорта
-
-there is no teleporter with that index on the map
-== на карте нет телепорта с таким индексом
-
-usage: /%s <weapon-id>
-== использование: /%s <ID оружия>
-
-invalid weapon id
-== некорректный ID оружия
-
-usage: /setjumps <count>
-== использование: /setjumps <количество>
-
-invalid jumps value
-== некорректное количество прыжков
-
-invalid value, use 0 or 1
-== некорректное значение: используйте 0 или 1
-
-unknown argument for /hitothers
-== неизвестный аргумент команды /hitothers
-
-Connection error, see console
-== Ошибка подключения. Подробности в консоли.
-
-CherryGifs error %d: %s
-== Ошибка CherryGifs %d: %s
-
-CherryGifs HTTP error %d
-== Ошибка HTTP CherryGifs: %d
-
-Malformed response (not an object)
-== Сервер вернул некорректный ответ.
+[BestClient]
+%d s
+== %d с
+
+[BestClient]
+Dummy · %d s
+== Дамми · %d с
+
+[BestClient]
++dummy
+== +дамми
+
+[BestClient]
+Space
+== Пробел
+
+[BestClient]
+NEW
+== НОВОЕ
+
+[BestClient]
+Invalid training switch
+== Некорректный переключатель тренировки
+
+[BestClient]
+Skip MotD
+== Пропускать MotD
+
+[BestClient]
+Hides the server welcome popup when joining. You can still read it in the Info tab.
+== Скрывает приветственное окно сервера при входе. Сообщение можно прочитать во вкладке «Информация».

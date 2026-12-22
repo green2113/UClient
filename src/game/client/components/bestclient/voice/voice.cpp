@@ -5,17 +5,21 @@
 #include "protocol.h"
 
 #include <base/color.h>
+#include <base/dbg.h>
+#include <base/io.h>
 #include <base/log.h>
 #include <base/math.h>
+#include <base/mem.h>
 #include <base/str.h>
-#include <base/system.h>
 #include <base/time.h>
 
 #include <engine/client.h>
+#include <engine/engine.h>
 #include <engine/font_icons.h>
+#include <engine/graphics.h>
+#include <engine/http.h>
 #include <engine/shared/bestclient_indicator_protocol.h>
 #include <engine/shared/config.h>
-#include <engine/shared/http.h>
 #include <engine/external/json-parser/json.h>
 #include <engine/shared/json.h>
 #include <engine/shared/jsonwriter.h>
@@ -24,7 +28,6 @@
 
 #include <game/client/animstate.h>
 #include <game/client/bc_ui_animations.h>
-#include <game/client/components/countryflags.h>
 #include <game/client/components/hud_layout.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui_scrollregion.h>
@@ -50,6 +53,79 @@ extern "C" {
 #include <limits>
 #include <unordered_set>
 
+namespace BestClientVoice
+{
+	template<size_t Capacity>
+	size_t CFixedSampleRingBuffer<Capacity>::PushBack(const int16_t *pData, size_t Count)
+	{
+		if(Count == 0 || pData == nullptr || Capacity == 0)
+			return 0;
+
+		if(Count >= Capacity)
+		{
+			pData += Count - Capacity;
+			Count = Capacity;
+			Clear();
+		}
+
+		const size_t Overflow = m_Size + Count > Capacity ? m_Size + Count - Capacity : 0;
+		if(Overflow > 0)
+			DiscardFront(Overflow);
+
+		size_t Tail = (m_Head + m_Size) % Capacity;
+		size_t Remaining = Count;
+		size_t Offset = 0;
+		while(Remaining > 0)
+		{
+			const size_t Chunk = std::min(Remaining, Capacity - Tail);
+			for(size_t i = 0; i < Chunk; ++i)
+				m_aData[Tail + i] = pData[Offset + i];
+			Tail = (Tail + Chunk) % Capacity;
+			Offset += Chunk;
+			Remaining -= Chunk;
+		}
+		m_Size += Count;
+		return Overflow;
+	}
+
+	template<size_t Capacity>
+	size_t CFixedSampleRingBuffer<Capacity>::PopFront(int16_t *pDst, size_t Count)
+	{
+		if(Count == 0 || pDst == nullptr)
+			return 0;
+		const size_t Actual = std::min(Count, m_Size);
+		for(size_t i = 0; i < Actual; ++i)
+			pDst[i] = m_aData[(m_Head + i) % Capacity];
+		DiscardFront(Actual);
+		return Actual;
+	}
+
+	template<size_t Capacity>
+	size_t CFixedSampleRingBuffer<Capacity>::DiscardFront(size_t Count)
+	{
+		const size_t Actual = std::min(Count, m_Size);
+		m_Head = (m_Head + Actual) % Capacity;
+		m_Size -= Actual;
+		return Actual;
+	}
+
+	template<size_t Capacity>
+	void CFixedSampleRingBuffer<Capacity>::Clear()
+	{
+		m_Head = 0;
+		m_Size = 0;
+	}
+
+	template<size_t Capacity>
+	size_t CFixedSampleRingBuffer<Capacity>::Size() const
+	{
+		return m_Size;
+	}
+
+	template class CFixedSampleRingBuffer<FRAME_SIZE * 8>;
+	template class CFixedSampleRingBuffer<SAMPLE_RATE * 2>;
+}
+
 namespace
 {
 	constexpr int CAPTURE_READ_SAMPLES = 4096;
@@ -66,7 +142,7 @@ namespace
 	constexpr int VOICE_HEARTBEAT_SECONDS = 5;
 	constexpr int VOICE_SERVER_STALE_SECONDS = 10;
 	constexpr int VOICE_IDLE_SHUTDOWN_SECONDS = 5;
-	constexpr int VOICE_START_RETRY_SECONDS = 5;
+	constexpr int VOICE_CONNECT_RETRY_SECONDS = 60;
 	constexpr float VOICE_TILE_WORLD_SIZE = 32.0f;
 	constexpr float PANEL_PADDING = 14.0f;
 	constexpr float PANEL_HEADER_HEIGHT = 34.0f;
@@ -204,9 +280,8 @@ namespace
 		str_format(aBuf, sizeof(aBuf), "%s (%d)", pPlayerName, Count + 1);
 		return aBuf;
 	}
+	constexpr const char *DEFAULT_VOICE_SERVER_ADDRESS = "193.23.201.125:8777";
 	constexpr uint8_t OBFUSCATION_KEY = 0x5a;
-	constexpr std::array<uint8_t, 19> OBFUSCATED_DEFAULT_VOICE_SERVER_ADDRESS = {
-		107, 99, 105, 116, 104, 105, 116, 104, 106, 107, 116, 107, 104, 111, 96, 98, 109, 109, 109};
 	constexpr std::array<uint8_t, 23> OBFUSCATED_VOICE_AUTH_KEY = {
 		56, 57, 44, 110, 119, 40, 63, 54, 119, 107, 109, 107, 119, 44, 53, 51, 57, 63, 119, 54, 53, 57, 49};
 	constexpr std::array<uint8_t, 46> OBFUSCATED_VOICE_MASTER_LIST_URL = {
@@ -233,7 +308,7 @@ namespace
 
 	const std::string &DefaultVoiceServerAddress()
 	{
-		static const std::string s_Address = DecodeObfuscatedString(OBFUSCATED_DEFAULT_VOICE_SERVER_ADDRESS);
+		static const std::string s_Address = DEFAULT_VOICE_SERVER_ADDRESS;
 		return s_Address;
 	}
 
@@ -281,14 +356,30 @@ namespace
 
 	void WriteVoiceString(std::vector<uint8_t> &vOut, const char *pStr, int MaxLen = 128)
 	{
-		int Len = (int)str_length(pStr);
-		if(Len > MaxLen) Len = MaxLen;
+		int Len = str_length(pStr);
+		if(Len > MaxLen)
+			Len = MaxLen;
 		BestClientVoice::WriteU16(vOut, (uint16_t)Len);
 		for(int i = 0; i < Len; i++)
 			vOut.push_back((uint8_t)pStr[i]);
 	}
 
-	[[maybe_unused]] bool ReadVoiceString(const uint8_t *pData, int DataSize, int &Offset, std::string &Out, int MaxLen = 128)
+	void AppendHelloIdentity(std::vector<uint8_t> &vBody, int LocalClientId, const char *pName, CUuid Instance, uint8_t Channel, const uint8_t *pLinkToken)
+	{
+		if(LocalClientId >= 0 && LocalClientId < MAX_CLIENTS && pName != nullptr)
+		{
+			BestClientVoice::WriteU8(vBody, BestClientVoice::HELLO_NAME_PRESENT);
+			WriteVoiceString(vBody, pName, BestClientVoice::MAX_PLAYER_NAME_LENGTH);
+		}
+		else
+			BestClientVoice::WriteU8(vBody, BestClientVoice::HELLO_NAME_ABSENT);
+		BestClientVoice::WriteUuid(vBody, Instance);
+		BestClientVoice::WriteU8(vBody, Channel);
+		if(Channel == BestClientVoice::HELLO_CHANNEL_SECONDARY && pLinkToken != nullptr)
+			BestClientVoice::WriteRaw(vBody, pLinkToken, BestClientVoice::LINK_TOKEN_SIZE);
+	}
+
+	bool ReadVoiceString(const uint8_t *pData, int DataSize, int &Offset, std::string &Out, int MaxLen = 128)
 	{
 		uint16_t Size = 0;
 		if(!BestClientVoice::ReadU16(pData, DataSize, Offset, Size))
@@ -300,18 +391,6 @@ namespace
 		Out.assign((const char *)pData + Offset, (size_t)Size);
 		Offset += (int)Size;
 		return true;
-	}
-
-	[[maybe_unused]] void WriteVoiceString(std::vector<uint8_t> &vOut, const std::string &Str, int MaxLen = 128)
-	{
-		const uint16_t Size = (uint16_t)minimum<size_t>(Str.size(), (size_t)MaxLen);
-		BestClientVoice::WriteU16(vOut, Size);
-		vOut.insert(vOut.end(), Str.begin(), Str.begin() + Size);
-	}
-
-	ColorRGBA VoiceMuteButtonColor(bool Active)
-	{
-		return Active ? ColorRGBA(0.45f, 0.10f, 0.10f, 0.34f) : ColorRGBA(0.02f, 0.02f, 0.03f, 0.22f);
 	}
 
 	void ToggleVoiceMicMute()
@@ -382,8 +461,6 @@ namespace
 		opus_encoder_ctl(pEncoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
 		opus_encoder_ctl(pEncoder, OPUS_SET_DTX(0));
 
-		// Client-side resilience. Server just relays Opus payloads.
-		// Start with full-quality mode and enable FEC/loss adaptation only when needed.
 		opus_encoder_ctl(pEncoder, OPUS_SET_INBAND_FEC(0));
 		opus_encoder_ctl(pEncoder, OPUS_SET_PACKET_LOSS_PERC(0));
 	}
@@ -484,7 +561,6 @@ namespace
 		const float Dt = 1.0f / BestClientVoice::SAMPLE_RATE;
 		const float Alpha = Rc / (Rc + Dt);
 
-		// Rushie defaults.
 		const float Threshold = 0.20f;
 		const float Ratio = 2.5f;
 		const float AttackSec = 0.02f;
@@ -716,104 +792,34 @@ namespace
 
 	ColorRGBA ApplyVoiceHudAlpha(CGameClient *pGameClient, ColorRGBA Color)
 	{
-		Color.a *= VoiceHudAlpha(pGameClient);
+		(void)pGameClient;
 		return Color;
 	}
 
 	ColorRGBA VoiceHudThemeColor(CGameClient *pGameClient, ColorRGBA Fallback, bool ForcePreview, float MixAmount)
 	{
-		ColorRGBA ThemeColor;
-		if(pGameClient != nullptr && pGameClient->m_MusicPlayer.GetHudThemeColor(ThemeColor, ForcePreview))
-		{
-			const float Blend = std::clamp(MixAmount, 0.0f, 1.0f);
-			return ColorRGBA(
-				mix(Fallback.r, ThemeColor.r, Blend),
-				mix(Fallback.g, ThemeColor.g, Blend),
-				mix(Fallback.b, ThemeColor.b, Blend),
-				mix(Fallback.a, ThemeColor.a, Blend));
-		}
+		(void)pGameClient;
+		(void)ForcePreview;
+		(void)MixAmount;
 		return Fallback;
 	}
 
-	int VoiceHudBackgroundCorners(CGameClient *pGameClient, int Module, int DefaultCorners, float RectX, float RectY, float RectW, float RectH, float CanvasWidth, float CanvasHeight)
+	int VoiceHudBackgroundCorners(int Module, float RectX, float RectY, float RectW, float RectH, float CanvasWidth, float CanvasHeight)
 	{
-		(void)pGameClient;
-		(void)Module;
-		return HudLayout::BackgroundCorners(DefaultCorners, RectX, RectY, RectW, RectH, CanvasWidth, CanvasHeight);
+		return HudLayout::BackgroundCorners(IGraphics::CORNER_ALL, RectX, RectY, RectW, RectH, CanvasWidth, CanvasHeight);
 	}
 
-	bool VoiceIdDisguiseActive(const CGameClient *pGameClient, int *pDisguiseClientId = nullptr)
+	void DrainUdp(NETSOCKET Socket)
 	{
-#if defined(CONF_DEBUG) || defined(CONF_UCLIENT_DEV_BUILD)
-		if(!pGameClient)
-			return false;
-		const int DisguiseId = g_Config.m_UcVoiceId;
-		const int RealId = pGameClient->m_Snap.m_LocalClientId;
-		if(DisguiseId >= 0 && DisguiseId < MAX_CLIENTS && RealId >= 0 && DisguiseId != RealId)
+		if(!Socket)
+			return;
+		NETADDR From = NETADDR_ZEROED;
+		unsigned char *pData = nullptr;
+		int DataSize = 0;
+		do
 		{
-			if(pDisguiseClientId)
-				*pDisguiseClientId = DisguiseId;
-			return true;
-		}
-#else
-		(void)pGameClient;
-#endif
-		return false;
-	}
-
-	void RenderTalkingHudName(ITextRender *pTextRender, CGameClient *pGameClient, bool ForcePreview,
-		float MainX, float RowY, float RowHeight, float MicX, float Scale, const char *pName, bool IsLocal)
-	{
-		char aSuffix[128] = {};
-		int DisguiseClientId = -1;
-		if(IsLocal && VoiceIdDisguiseActive(pGameClient, &DisguiseClientId))
-		{
-			const char *pDisguiseName = pGameClient->m_aClients[DisguiseClientId].m_aName;
-			if(pDisguiseName[0] != '\0')
-				str_format(aSuffix, sizeof(aSuffix), " (%s)", pDisguiseName);
-		}
-
-		float NameFontSize = 6.0f * Scale;
-		const float MinNameFontSize = 3.5f * Scale;
-		const float SuffixFontScale = 0.82f;
-		const float MaxNameWidth = maximum(0.0f, MicX - MainX - 1.0f * Scale);
-		while(NameFontSize > MinNameFontSize)
-		{
-			const float MainWidth = pTextRender->TextWidth(NameFontSize, pName, -1, -1.0f);
-			const float SuffixWidth = aSuffix[0] != '\0' ? pTextRender->TextWidth(NameFontSize * SuffixFontScale, aSuffix, -1, -1.0f) : 0.0f;
-			if(MainWidth + SuffixWidth <= MaxNameWidth)
-				break;
-			NameFontSize -= 0.25f * Scale;
-		}
-
-		const float MainWidth = pTextRender->TextWidth(NameFontSize, pName, -1, -1.0f);
-		const float MainBaseline = RowY + (RowHeight - NameFontSize) * 0.5f;
-		pTextRender->TextColor(ApplyVoiceHudAlpha(pGameClient, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)));
-		CTextCursor NameCursor;
-		NameCursor.m_StartX = MainX;
-		NameCursor.m_X = MainX;
-		NameCursor.m_StartY = MainBaseline;
-		NameCursor.m_Y = MainBaseline;
-		NameCursor.m_FontSize = NameFontSize;
-		NameCursor.m_LineWidth = MaxNameWidth;
-		NameCursor.m_Flags = TEXTFLAG_RENDER | TEXTFLAG_STOP_AT_END | TEXTFLAG_DISALLOW_NEWLINE;
-		pTextRender->TextEx(&NameCursor, pName, -1);
-
-		if(aSuffix[0] != '\0')
-		{
-			const float SuffixFontSize = NameFontSize * SuffixFontScale;
-			const float SuffixBaseline = RowY + (RowHeight - SuffixFontSize) * 0.5f;
-			pTextRender->TextColor(ApplyVoiceHudAlpha(pGameClient, VoiceHudThemeColor(pGameClient, ColorRGBA(0.62f, 0.62f, 0.62f, 0.90f), ForcePreview, 1.0f)));
-			CTextCursor SuffixCursor;
-			SuffixCursor.m_StartX = MainX + MainWidth;
-			SuffixCursor.m_X = MainX + MainWidth;
-			SuffixCursor.m_StartY = SuffixBaseline;
-			SuffixCursor.m_Y = SuffixBaseline;
-			SuffixCursor.m_FontSize = SuffixFontSize;
-			SuffixCursor.m_LineWidth = maximum(0.0f, MaxNameWidth - MainWidth);
-			SuffixCursor.m_Flags = TEXTFLAG_RENDER | TEXTFLAG_STOP_AT_END | TEXTFLAG_DISALLOW_NEWLINE;
-			pTextRender->TextEx(&SuffixCursor, aSuffix, -1);
-		}
+			DataSize = net_udp_recv(Socket, &From, &pData);
+		} while(DataSize > 0);
 	}
 
 }
@@ -838,6 +844,8 @@ void CVoiceChat::OnReset()
 	m_AutoActivationUntilTick = 0;
 	m_SendSequence = 0;
 	m_MicLevel = 0.0f;
+	m_MicLevelTarget = 0.0f;
+	m_MicLevelVisible = false;
 	m_MicLimiterGain = 1.0f;
 	m_AutoNsNoiseFloor = 0.0f;
 	m_AutoNsGate = 1.0f;
@@ -869,10 +877,16 @@ void CVoiceChat::OnReset()
 	m_AdvertisedPlayerName.clear();
 	m_AdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
 	m_AdvertisedTeam = std::numeric_limits<int>::min();
+	m_ClientInstanceId = UUID_ZEROED;
+	mem_zero(m_LinkToken, sizeof(m_LinkToken));
+	m_HasLinkToken = false;
+	m_OfficialRejected = false;
+	m_LastUnofficialNoticeTick = 0;
 	m_SecondaryAdvertisedRoomKey.clear();
 	m_SecondaryAdvertisedPlayerName.clear();
 	m_SecondaryAdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
 	m_SecondaryAdvertisedTeam = std::numeric_limits<int>::min();
+	m_SecondaryClientInstanceId = UUID_ZEROED;
 	m_EnableYourGroupRevealPhase = g_Config.m_BcVoiceChatUseTeam0 ? 1.0f : 0.0f;
 	m_LastUseTeam0Mode = g_Config.m_BcVoiceChatUseTeam0 != 0;
 	m_LastEnableYourGroup = g_Config.m_BcVoiceChatUseTeam0 != 0 && g_Config.m_BcVoiceChatEnableYourGroup != 0;
@@ -880,7 +894,6 @@ void CVoiceChat::OnReset()
 	m_CapturePcm.Clear();
 	m_MicMonitorPcm.Clear();
 	InvalidatePeerCaches();
-	CancelVoiceRecord(false);
 }
 
 void CVoiceChat::LoadMutedNamesFromFile()
@@ -893,7 +906,6 @@ void CVoiceChat::LoadMutedNamesFromFile()
 	unsigned DataSize = 0;
 	if(!Storage()->ReadFile(VOICE_MUTED_CFG_PATH, IStorage::TYPE_SAVE, &pData, &DataSize))
 	{
-		// No legacy file yet: persist current state so future sessions use the dedicated file.
 		SaveMutedNamesToFile();
 		str_copy(m_aLastPersistedMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastPersistedMutedNames));
 		return;
@@ -933,12 +945,43 @@ void CVoiceChat::SaveMutedNamesToFile()
 	io_close(File);
 }
 
+void CVoiceChat::SyncNameLists()
+{
+	if(str_comp(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames) != 0)
+	{
+		ParseVoiceNameList(g_Config.m_BcVoiceChatMutedNames, m_MutedNameKeys);
+		str_copy(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastMutedNames));
+		m_PeerListDirty = true;
+	}
+	if(str_comp(m_aLastNameVolumes, g_Config.m_BcVoiceChatNameVolumes) != 0)
+	{
+		ParseVoiceNameVolumeList(g_Config.m_BcVoiceChatNameVolumes, m_NameVolumePercent);
+		str_copy(m_aLastNameVolumes, g_Config.m_BcVoiceChatNameVolumes, sizeof(m_aLastNameVolumes));
+		m_PeerListDirty = true;
+	}
+	LoadMutedNamesFromFile();
+	if(str_comp(m_aLastPersistedMutedNames, g_Config.m_BcVoiceChatMutedNames) != 0)
+	{
+		str_copy(m_aLastPersistedMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastPersistedMutedNames));
+		m_MutedListDirty = true;
+	}
+	if(m_MutedListDirty)
+	{
+		const int64_t Now = time_get();
+		if(m_LastMuteSaveTime == 0 || Now - m_LastMuteSaveTime >= time_freq())
+		{
+			SaveMutedNamesToFile();
+			m_LastMuteSaveTime = Now;
+			m_MutedListDirty = false;
+		}
+	}
+}
+
 void CVoiceChat::OnStateChange(int NewState, int OldState)
 {
 	(void)OldState;
 	if(NewState == IClient::STATE_OFFLINE)
 	{
-		SetPanelActive(false);
 		StopVoice();
 		m_ServerRowButtons.clear();
 		m_vServerEntries.clear();
@@ -952,7 +995,6 @@ void CVoiceChat::OnStateChange(int NewState, int OldState)
 		CloseServerListPingSocket();
 		m_vServerEntries.clear();
 		m_ServerRowButtons.clear();
-		m_SelectedServerIndex = -1;
 		m_LastServerListAutoFetchTick = time_get();
 		FetchServerList();
 	}
@@ -960,6 +1002,26 @@ void CVoiceChat::OnStateChange(int NewState, int OldState)
 
 void CVoiceChat::OnUpdate()
 {
+	if(m_pServerListTask && m_pServerListTask->State() == EHttpState::DONE)
+	{
+		FinishServerList();
+		ResetServerListTask();
+	}
+	else if(m_pServerListTask && (m_pServerListTask->State() == EHttpState::ERROR || m_pServerListTask->State() == EHttpState::ABORTED))
+	{
+		ResetServerListTask();
+	}
+
+	SyncNameLists();
+
+	const bool Enabled = g_Config.m_BcVoiceChatEnable != 0;
+	if(!Enabled)
+	{
+		if(m_Socket)
+			StopVoice();
+		return;
+	}
+
 	const int64_t PerfStart = time_get();
 	const bool Online = Client()->State() == IClient::STATE_ONLINE;
 	EnsureDefaultVoiceServerAddress();
@@ -997,48 +1059,9 @@ void CVoiceChat::OnUpdate()
 		InvalidatePeerCaches();
 	}
 
-	if(str_comp(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames) != 0)
-	{
-		ParseVoiceNameList(g_Config.m_BcVoiceChatMutedNames, m_MutedNameKeys);
-		str_copy(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastMutedNames));
-		m_PeerListDirty = true;
-	}
-	if(str_comp(m_aLastNameVolumes, g_Config.m_BcVoiceChatNameVolumes) != 0)
-	{
-		ParseVoiceNameVolumeList(g_Config.m_BcVoiceChatNameVolumes, m_NameVolumePercent);
-		str_copy(m_aLastNameVolumes, g_Config.m_BcVoiceChatNameVolumes, sizeof(m_aLastNameVolumes));
-		m_PeerListDirty = true;
-	}
-	LoadMutedNamesFromFile();
-	if(str_comp(m_aLastPersistedMutedNames, g_Config.m_BcVoiceChatMutedNames) != 0)
-	{
-		str_copy(m_aLastPersistedMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastPersistedMutedNames));
-		m_MutedListDirty = true;
-	}
-	if(m_MutedListDirty)
-	{
-		const int64_t Now = time_get();
-		if(m_LastMuteSaveTime == 0 || Now - m_LastMuteSaveTime >= time_freq())
-		{
-			SaveMutedNamesToFile();
-			m_LastMuteSaveTime = Now;
-			m_MutedListDirty = false;
-		}
-	}
-
 	const std::string EffectiveServerAddr = EffectiveServerAddress();
 	const bool ServerChanged = str_comp(m_aLastServerAddr, EffectiveServerAddr.c_str()) != 0;
 	const bool DeviceChanged = m_LastInputDevice != g_Config.m_BcVoiceChatInputDevice || m_LastOutputDevice != g_Config.m_BcVoiceChatOutputDevice;
-
-	if(m_pServerListTask && m_pServerListTask->State() == EHttpState::DONE)
-	{
-		FinishServerList();
-		ResetServerListTask();
-	}
-	else if(m_pServerListTask && (m_pServerListTask->State() == EHttpState::ERROR || m_pServerListTask->State() == EHttpState::ABORTED))
-	{
-		ResetServerListTask();
-	}
 
 	if(Online && m_vServerEntries.empty() && !m_pServerListTask)
 	{
@@ -1052,21 +1075,15 @@ void CVoiceChat::OnUpdate()
 
 	ProcessServerListPing();
 
-	const bool Enabled = g_Config.m_BcVoiceChatEnable != 0;
-	if(!Enabled)
-	{
-		m_SubsystemState = ESubsystemRuntimeState::DISABLED;
-		if(m_Socket)
-			StopVoice();
-		return;
-	}
-	m_SubsystemState = ESubsystemRuntimeState::ARMED;
-
 	if(ServerChanged || DeviceChanged)
 	{
 		StopVoice();
 		if(Online)
+		{
+			m_LastStartAttempt = 0;
+			ResetFailedHostLookup();
 			StartVoice();
+		}
 		str_copy(m_aLastServerAddr, EffectiveServerAddr.c_str(), sizeof(m_aLastServerAddr));
 		m_LastInputDevice = g_Config.m_BcVoiceChatInputDevice;
 		m_LastOutputDevice = g_Config.m_BcVoiceChatOutputDevice;
@@ -1078,12 +1095,20 @@ void CVoiceChat::OnUpdate()
 	if(!m_Socket)
 	{
 		const int64_t Now = time_get();
-		const int64_t RetryDelay = m_RuntimeState == RUNTIME_RECONNECTING ? time_freq() : VOICE_START_RETRY_SECONDS * time_freq();
-		if(ShouldStartVoicePipeline(Online) && (m_LastStartAttempt == 0 || Now - m_LastStartAttempt > RetryDelay))
+		if(m_pHostLookup && m_pHostLookup->Done() && m_LastStartAttempt == 0 &&
+			str_comp(m_pHostLookup->Hostname(), EffectiveServerAddr.c_str()) == 0 &&
+			(m_pHostLookup->State() != IJob::STATE_DONE || m_pHostLookup->Result() != 0))
 		{
+			dbg_msg("voice", "failed to resolve server address '%s'", EffectiveServerLabel());
 			m_LastStartAttempt = Now;
-			m_RuntimeState = m_RuntimeState == RUNTIME_RECONNECTING ? RUNTIME_RECONNECTING : RUNTIME_STARTING;
-			m_SubsystemState = ESubsystemRuntimeState::ARMED;
+		}
+		const int64_t RetryDelay = VOICE_CONNECT_RETRY_SECONDS * time_freq();
+		const bool Pending = IsHostLookupPending();
+		const bool Due = m_LastStartAttempt == 0 || Now - m_LastStartAttempt > RetryDelay;
+		if(ShouldStartVoicePipeline(Online) && (Pending || Due))
+		{
+			if(Due && !Pending)
+				ResetFailedHostLookup();
 			StartVoice();
 		}
 		if(!m_Socket)
@@ -1099,7 +1124,6 @@ void CVoiceChat::OnUpdate()
 	}
 
 	ProcessNetwork();
-	m_SubsystemState = ESubsystemRuntimeState::ACTIVE;
 
 	if(!m_pEncoder)
 		return;
@@ -1125,7 +1149,7 @@ void CVoiceChat::OnUpdate()
 	const bool TeamChanged = VoiceTeam != m_AdvertisedTeam;
 	const bool NameChanged = m_AdvertisedPlayerName != pCurrentName;
 	const bool IdentityChanged = RoomChanged || GameClientId != m_AdvertisedGameClientId || TeamChanged || NameChanged;
-	const bool NeedsRegistrationHello = !m_Registered && (m_LastHelloTick == 0 || Now - m_LastHelloTick > time_freq());
+	const bool NeedsRegistrationHello = !m_Registered && (m_LastHelloTick == 0 || Now - m_LastHelloTick > VOICE_CONNECT_RETRY_SECONDS * time_freq());
 	const bool NeedsHeartbeatHello = m_Registered && (IdentityChanged || m_LastHeartbeatTick == 0 || Now - m_LastHeartbeatTick > VOICE_HEARTBEAT_SECONDS * time_freq());
 	if(RoomChanged || TeamChanged)
 	{
@@ -1135,7 +1159,7 @@ void CVoiceChat::OnUpdate()
 	}
 	if(IdentityChanged)
 		m_HelloResetPending = true;
-	if(NeedsRegistrationHello || NeedsHeartbeatHello)
+	if(!m_OfficialRejected && (NeedsRegistrationHello || NeedsHeartbeatHello))
 		SendHello();
 
 	const bool UseSecondaryConnection = ShouldUseSecondaryTeamConnection();
@@ -1156,8 +1180,15 @@ void CVoiceChat::OnUpdate()
 		{
 			if(m_SecondaryRegistered && m_SecondaryLastServerPacketTick > 0 && Now - m_SecondaryLastServerPacketTick > VOICE_SERVER_STALE_SECONDS * time_freq())
 			{
-				CloseSecondaryNetworking();
-				OpenSecondaryNetworking();
+				DrainUdp(m_SecondarySocket);
+				m_SecondaryPendingHelloPayload.clear();
+				m_SecondaryRegistered = false;
+				m_SecondaryClientVoiceId = 0;
+				m_SecondaryLastHelloTick = Now;
+				m_SecondaryLastHeartbeatTick = Now;
+				m_SecondaryLastServerPacketTick = 0;
+				m_SecondaryHelloResetPending = true;
+				m_SecondaryChallengeActive = false;
 			}
 
 			ProcessSecondaryNetwork();
@@ -1167,11 +1198,11 @@ void CVoiceChat::OnUpdate()
 			const bool SecondaryTeamChanged = SecondaryTeam != m_SecondaryAdvertisedTeam;
 			const bool SecondaryNameChanged = m_SecondaryAdvertisedPlayerName != pCurrentName;
 			const bool SecondaryIdentityChanged = SecondaryRoomChanged || GameClientId != m_SecondaryAdvertisedGameClientId || SecondaryTeamChanged || SecondaryNameChanged;
-			const bool SecondaryNeedsRegistrationHello = !m_SecondaryRegistered && (m_SecondaryLastHelloTick == 0 || Now - m_SecondaryLastHelloTick > time_freq());
+			const bool SecondaryNeedsRegistrationHello = !m_SecondaryRegistered && (m_SecondaryLastHelloTick == 0 || Now - m_SecondaryLastHelloTick > VOICE_CONNECT_RETRY_SECONDS * time_freq());
 			const bool SecondaryNeedsHeartbeatHello = m_SecondaryRegistered && (SecondaryIdentityChanged || m_SecondaryLastHeartbeatTick == 0 || Now - m_SecondaryLastHeartbeatTick > VOICE_HEARTBEAT_SECONDS * time_freq());
 			if(SecondaryIdentityChanged)
 				m_SecondaryHelloResetPending = true;
-			if(SecondaryNeedsRegistrationHello || SecondaryNeedsHeartbeatHello)
+			if(m_HasLinkToken && !m_OfficialRejected && (SecondaryNeedsRegistrationHello || SecondaryNeedsHeartbeatHello))
 				SendHelloSecondary();
 		}
 	}
@@ -1190,24 +1221,11 @@ void CVoiceChat::OnUpdate()
 	}
 	else if(m_Socket && m_LastActiveTick > 0 && Now - m_LastActiveTick > VOICE_IDLE_SHUTDOWN_SECONDS * time_freq())
 	{
-		m_SubsystemState = ESubsystemRuntimeState::COOLDOWN;
 		StopVoice();
 	}
 
-	// Auto-refresh mod player list when mod panel is active
-	if(m_ModAuthed && m_Registered && m_PanelActive && m_ActiveSection == VOICE_SECTION_MOD)
-	{
-		const int64_t NowTick = time_get();
-		const int64_t RefreshInterval = time_freq() * 3;
-		if(m_LastModPlayerListReqTick == 0 || NowTick - m_LastModPlayerListReqTick > RefreshInterval)
-		{
-			SendModPlayerListReq();
-			m_LastModPlayerListReqTick = NowTick;
-		}
-	}
-
 	m_LastUpdateCostTick = time_get() - PerfStart;
-	m_MaxUpdateCostTick = maximum(m_MaxUpdateCostTick, m_LastUpdateCostTick);
+	m_MaxUpdateCostTick = std::max(m_MaxUpdateCostTick, m_LastUpdateCostTick);
 	m_TotalUpdateCostTick += m_LastUpdateCostTick;
 	++m_UpdateSamples;
 	if(g_Config.m_Debug)
@@ -1239,106 +1257,6 @@ void CVoiceChat::OnShutdown()
 	CloseServerListPingSocket();
 	m_ServerRowButtons.clear();
 	m_vServerEntries.clear();
-	m_vOnlineServers.clear();
-	m_SelectedServerIndex = -1;
-	if(m_pSoundboardListTask)
-	{
-		m_pSoundboardListTask->Abort();
-		m_pSoundboardListTask = nullptr;
-	}
-	if(m_SoundboardUpload.m_pTask)
-	{
-		m_SoundboardUpload.m_pTask->Abort();
-		m_SoundboardUpload.m_pTask = nullptr;
-	}
-	for(auto &Pair : m_SoundboardAudioCache)
-	{
-		if(Pair.second.m_pTask)
-			Pair.second.m_pTask->Abort();
-	}
-	m_SoundboardAudioCache.clear();
-}
-
-void CVoiceChat::OnRelease()
-{
-	SetPanelActive(false);
-	SetSoundboardPanelActive(false);
-}
-
-bool CVoiceChat::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
-{
-	if((!m_PanelActive && !m_SoundboardPanelActive) || !m_MouseUnlocked)
-		return false;
-
-	Ui()->ConvertMouseMove(&x, &y, CursorType);
-	Ui()->OnCursorMove(x, y);
-	return true;
-}
-
-bool CVoiceChat::OnInput(const IInput::CEvent &Event)
-{
-	if(!m_PanelActive && !m_SoundboardPanelActive)
-		return false;
-
-	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
-	{
-		if(m_SoundboardPanelActive)
-			SetSoundboardPanelActive(false);
-		else
-			SetPanelActive(false);
-		Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE);
-		return true;
-	}
-	Ui()->OnInput(Event);
-	return true;
-}
-
-void CVoiceChat::OnRender()
-{
-	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
-	{
-		if(m_PanelActive)
-			SetPanelActive(false);
-		if(m_SoundboardPanelActive)
-			SetSoundboardPanelActive(false);
-		return;
-	}
-
-	TickSoundboard();
-	ProcessSoundboardVoiceInject();
-
-	if(!m_PanelActive && !m_SoundboardPanelActive)
-		return;
-
-	if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-	{
-		if(m_SoundboardPanelActive)
-			SetSoundboardPanelActive(false);
-		else
-			SetPanelActive(false);
-		return;
-	}
-
-	Ui()->StartCheck();
-	Ui()->Update();
-
-	const CUIRect Screen = *Ui()->Screen();
-	Ui()->MapScreen();
-
-	if(m_SoundboardPanelActive)
-		RenderSoundboardPanel(Screen);
-	else
-		RenderPanel(Screen, true);
-	Ui()->RenderPopupMenus();
-	RenderTools()->RenderCursor(Ui()->MousePos(), 24.0f);
-
-	Ui()->FinishCheck();
-	Ui()->ClearHotkeys();
-}
-
-void CVoiceChat::RenderMenuPanel(const CUIRect &View)
-{
-	RenderPanel(View, false);
 }
 
 namespace
@@ -1354,22 +1272,26 @@ namespace
 	{
 		Team0GroupRevealPhase = std::clamp(Team0GroupRevealPhase, 0.0f, 1.0f);
 		const int VisibleRows = std::clamp(ServerCount > 0 ? ServerCount : 1, 1, 2);
-		const float ServerListHeight = 2.0f + VisibleRows * kVoiceMenuServerRowHeight + maximum(0, VisibleRows - 1) * kVoiceMenuServerRowGap;
-		return 4.0f + 20.0f + // In-Game only checkbox row.
-		       4.0f + 20.0f + // Use team0 checkbox row.
-		       (4.0f + 20.0f) * Team0GroupRevealPhase + // Enable your group row (animated reveal).
-		       4.0f + 20.0f + // Radius filter checkbox row.
-		       (RadiusFilterEnabled ? (3.0f + 20.0f) : 0.0f) + // Radius slider row.
-		       4.0f + 18.0f + // Activation mode label.
-		       3.0f + 22.0f + // Activation mode segmented control.
-		       (AutomaticMode ? (3.0f + 20.0f + 3.0f + 20.0f) : 0.0f) + // VAD threshold + release delay rows.
-		       5.0f + 20.0f + 2.0f + 24.0f + // Microphone.
-		       5.0f + 20.0f + 2.0f + 24.0f + // Headphones.
-		       6.0f + 16.0f + // Status.
-		       4.0f + 22.0f + // Reload button.
-		       5.0f + 16.0f + 2.0f + // Servers label.
+		const float ServerListHeight = 2.0f + VisibleRows * kVoiceMenuServerRowHeight + std::max(0, VisibleRows - 1) * kVoiceMenuServerRowGap;
+		return 4.0f + 20.0f +
+		       4.0f + 20.0f +
+		       (4.0f + 20.0f) * Team0GroupRevealPhase +
+		       4.0f + 20.0f +
+		       (RadiusFilterEnabled ? (3.0f + 20.0f) : 0.0f) +
+		       4.0f + 18.0f +
+		       3.0f + 22.0f +
+		       (AutomaticMode ? (3.0f + 20.0f + 3.0f + 20.0f) : 0.0f) +
+		       4.0f + 20.0f +
+		       4.0f + 16.0f +
+		       3.0f + 20.0f +
+		       3.0f + 20.0f +
+		       5.0f + 20.0f + 2.0f + 24.0f +
+		       5.0f + 20.0f + 2.0f + 24.0f +
+		       6.0f + 16.0f +
+		       4.0f + 22.0f +
+		       5.0f + 16.0f + 2.0f +
 		       ServerListHeight +
-		       5.0f + 16.0f + 2.0f + 14.0f + 2.0f + 14.0f + 2.0f + 14.0f; // Command hints.
+		       5.0f + 16.0f + 2.0f + 14.0f + 2.0f + 14.0f + 2.0f + 14.0f;
 	}
 }
 
@@ -1383,9 +1305,9 @@ float CVoiceChat::GetMenuSettingsBlockHeight(float RevealPhase) const
 	const int ServerCount = (int)m_vServerEntries.size();
 	const bool RadiusFilterEnabled = g_Config.m_BcVoiceChatRadiusEnabled != 0;
 	const bool AutomaticMode = g_Config.m_BcVoiceChatActivationMode == 0;
-	const float Team0GroupRevealPhase = std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f);
+	const float Team0GroupRevealPhase = BCUiAnimations::EaseOutCubic(std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f));
 	const float ExpandedHeight = VoiceMenuExpandedHeightForServerCount(ServerCount, RadiusFilterEnabled, AutomaticMode, Team0GroupRevealPhase);
-	return HeaderHeight + ExpandedHeight * RevealPhase + kVoiceMenuOuterMargin * 2.0f;
+	return HeaderHeight + ExpandedHeight * BCUiAnimations::EaseOutCubic(RevealPhase) + kVoiceMenuOuterMargin * 2.0f;
 }
 
 void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
@@ -1399,7 +1321,6 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 		CloseServerListPingSocket();
 		m_vServerEntries.clear();
 		m_ServerRowButtons.clear();
-		m_SelectedServerIndex = -1;
 		m_LastServerListAutoFetchTick = time_get();
 		FetchServerList();
 	};
@@ -1420,6 +1341,8 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 			{
 				if(m_Socket)
 					StopVoice();
+				m_LastStartAttempt = 0;
+				ResetFailedHostLookup();
 				m_RuntimeState = RUNTIME_RECONNECTING;
 				StartVoice();
 			}
@@ -1459,7 +1382,7 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 
 		std::vector<std::string> vDeviceNames;
 		vDeviceNames.reserve((size_t)DeviceCount + 1);
-		vDeviceNames.emplace_back(BCLocalize("System default"));
+		vDeviceNames.emplace_back(BcLocalize("System default"));
 		for(int i = 0; i < DeviceCount; ++i)
 		{
 			const char *pDeviceName = SDL_GetAudioDeviceName(i, IsCapture);
@@ -1468,7 +1391,7 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 			else
 			{
 				char aDevice[32];
-				str_format(aDevice, sizeof(aDevice), "Device #%d", i + 1);
+				str_format(aDevice, sizeof(aDevice), BcLocalize("Device #%d"), i + 1);
 				vDeviceNames.emplace_back(aDevice);
 			}
 		}
@@ -1490,12 +1413,12 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 
 	CUIRect Row;
 	if(AddRow(kVoiceMenuTitleRowHeight, Row))
-		Ui()->DoLabel(&Row, BCLocalize("Voice"), 20.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("Voice"), 20.0f, TEXTALIGN_ML);
 
 	AddSpacing(kVoiceMenuTitleToEnableSpacing);
 	if(AddRow(kVoiceMenuEnableRowHeight, Row))
 	{
-		if(GameClient()->m_Menus.DoButton_CheckBox(&g_Config.m_BcVoiceChatEnable, BCLocalize("Enable voice chat"), g_Config.m_BcVoiceChatEnable, &Row))
+		if(GameClient()->m_Menus.DoButton_CheckBox(&m_EnableVoiceButton, BcLocalize("Enable voice chat"), g_Config.m_BcVoiceChatEnable, &Row))
 		{
 			g_Config.m_BcVoiceChatEnable ^= 1;
 			if(!g_Config.m_BcVoiceChatEnable && m_Socket)
@@ -1511,9 +1434,9 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 	const int InitialServerCount = (int)m_vServerEntries.size();
 	const bool RadiusFilterEnabled = g_Config.m_BcVoiceChatRadiusEnabled != 0;
 	const bool AutomaticMode = g_Config.m_BcVoiceChatActivationMode == 0;
-	const float Team0GroupRevealPhase = std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f);
+	const float Team0GroupRevealPhase = BCUiAnimations::EaseOutCubic(std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f));
 	const float ExpandedTargetHeight = VoiceMenuExpandedHeightForServerCount(InitialServerCount, RadiusFilterEnabled, AutomaticMode, Team0GroupRevealPhase);
-	const float ExpandedVisibleHeight = ExpandedTargetHeight * RevealPhase;
+	const float ExpandedVisibleHeight = ExpandedTargetHeight * BCUiAnimations::EaseOutCubic(RevealPhase);
 
 	CUIRect ExpandedVisible;
 	Area.HSplitTop(ExpandedVisibleHeight, &ExpandedVisible, &Area);
@@ -1537,14 +1460,14 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 	AddExpandedSpacing(4.0f);
 	if(AddExpandedRow(20.0f, Row))
 	{
-		if(GameClient()->m_Menus.DoButton_CheckBox(&g_Config.m_BcVoiceChatInGameOnly, BCLocalize("In-Game Only"), g_Config.m_BcVoiceChatInGameOnly, &Row))
+		if(GameClient()->m_Menus.DoButton_CheckBox(&m_InGameOnlyButton, BcLocalize("In-Game Only"), g_Config.m_BcVoiceChatInGameOnly, &Row))
 			g_Config.m_BcVoiceChatInGameOnly ^= 1;
 	}
 
 	AddExpandedSpacing(4.0f);
 	if(AddExpandedRow(20.0f, Row))
 	{
-		if(GameClient()->m_Menus.DoButton_CheckBox(&g_Config.m_BcVoiceChatUseTeam0, BCLocalize("Use team0"), g_Config.m_BcVoiceChatUseTeam0, &Row))
+		if(GameClient()->m_Menus.DoButton_CheckBox(&m_UseTeam0Button, BcLocalize("Use team0"), g_Config.m_BcVoiceChatUseTeam0, &Row))
 		{
 			g_Config.m_BcVoiceChatUseTeam0 ^= 1;
 			if(g_Config.m_BcVoiceChatUseTeam0 == 0)
@@ -1552,14 +1475,14 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 		}
 	}
 
-	const float YourGroupRowPhase = std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f);
+	const float YourGroupRowPhase = BCUiAnimations::EaseOutCubic(std::clamp(m_EnableYourGroupRevealPhase, 0.0f, 1.0f));
 	if(YourGroupRowPhase > 0.0f)
 	{
 		AddExpandedSpacing(4.0f * YourGroupRowPhase);
 		CUIRect ClippedRow;
 		if(AddExpandedRow(20.0f * YourGroupRowPhase, ClippedRow) && ClippedRow.h > 0.0f)
 		{
-			if(GameClient()->m_Menus.DoButton_CheckBox(&g_Config.m_BcVoiceChatEnableYourGroup, BCLocalize("Enable your group"), g_Config.m_BcVoiceChatEnableYourGroup, &ClippedRow))
+			if(GameClient()->m_Menus.DoButton_CheckBox(&m_EnableYourGroupButton, BcLocalize("Enable your group"), g_Config.m_BcVoiceChatEnableYourGroup, &ClippedRow))
 				g_Config.m_BcVoiceChatEnableYourGroup ^= 1;
 		}
 	}
@@ -1567,7 +1490,7 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 	AddExpandedSpacing(4.0f);
 	if(AddExpandedRow(20.0f, Row))
 	{
-		if(GameClient()->m_Menus.DoButton_CheckBox(&g_Config.m_BcVoiceChatRadiusEnabled, BCLocalize("Radius filter"), g_Config.m_BcVoiceChatRadiusEnabled, &Row))
+		if(GameClient()->m_Menus.DoButton_CheckBox(&m_RadiusFilterButton, BcLocalize("Radius filter"), g_Config.m_BcVoiceChatRadiusEnabled, &Row))
 			g_Config.m_BcVoiceChatRadiusEnabled ^= 1;
 	}
 
@@ -1576,13 +1499,13 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 		AddExpandedSpacing(3.0f);
 		if(AddExpandedRow(20.0f, Row))
 		{
-			GameClient()->m_Menus.DoScrollbarOptionSettingsLink(&g_Config.m_BcVoiceChatRadiusTiles, &g_Config.m_BcVoiceChatRadiusTiles, &Row, BCLocalize("Radius (tiles)"), 1, 500);
+			Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatRadiusTiles, &g_Config.m_BcVoiceChatRadiusTiles, &Row, BcLocalize("Radius (tiles)"), 1, 500);
 		}
 	}
 
 	AddExpandedSpacing(4.0f);
 	if(AddExpandedRow(18.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("Activation mode"), 14.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("Activation mode"), 14.0f, TEXTALIGN_ML);
 	AddExpandedSpacing(3.0f);
 	if(AddExpandedRow(22.0f, Row))
 	{
@@ -1592,55 +1515,97 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 		Row.VSplitMid(&Left, &Right, 1.0f);
 		const bool Automatic = g_Config.m_BcVoiceChatActivationMode == 0;
 		const bool Ptt = g_Config.m_BcVoiceChatActivationMode == 1;
-		if(GameClient()->m_Menus.DoButton_Menu(&s_ModeAutomaticButton, BCLocalize("Automatic"), Automatic, &Left, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_L))
+		if(GameClient()->m_Menus.DoButton_Menu(&s_ModeAutomaticButton, BcLocalize("Automatic"), Automatic, &Left, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_L))
 			g_Config.m_BcVoiceChatActivationMode = 0;
-		if(GameClient()->m_Menus.DoButton_Menu(&s_ModePttButton, BCLocalize("Push-to-talk"), Ptt, &Right, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_R))
+		if(GameClient()->m_Menus.DoButton_Menu(&s_ModePttButton, BcLocalize("Push-to-talk"), Ptt, &Right, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_R))
 			g_Config.m_BcVoiceChatActivationMode = 1;
 	}
 	if(g_Config.m_BcVoiceChatActivationMode == 0)
 	{
 		AddExpandedSpacing(3.0f);
 		if(AddExpandedRow(20.0f, Row))
-			Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatVadThreshold, &g_Config.m_BcVoiceChatVadThreshold, &Row, BCLocalize("VAD threshold (%)"), 0, 100);
+			Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatVadThreshold, &g_Config.m_BcVoiceChatVadThreshold, &Row, BcLocalize("VAD threshold (%)"), 0, 100);
 
 		AddExpandedSpacing(3.0f);
 		if(AddExpandedRow(20.0f, Row))
-			Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatVadReleaseDelayMs, &g_Config.m_BcVoiceChatVadReleaseDelayMs, &Row, BCLocalize("VAD release delay (ms)"), 0, 1000);
+			Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatVadReleaseDelayMs, &g_Config.m_BcVoiceChatVadReleaseDelayMs, &Row, BcLocalize("VAD release delay (ms)"), 0, 1000);
 	}
+
+	AddExpandedSpacing(4.0f);
+	if(AddExpandedRow(20.0f, Row))
+	{
+		if(GameClient()->m_Menus.DoButton_CheckBox(&m_MicCheckButton, BcLocalize("Mic check (loopback)"), g_Config.m_BcVoiceChatMicCheck, &Row))
+			g_Config.m_BcVoiceChatMicCheck ^= 1;
+	}
+
+	AddExpandedSpacing(4.0f);
+	if(AddExpandedRow(16.0f, Row))
+	{
+		CUIRect MeterLabel, MeterBarWrap, MeterBar;
+		Row.VSplitLeft(100.0f, &MeterLabel, &MeterBarWrap);
+		Ui()->DoLabel(&MeterLabel, BcLocalize("Mic level"), 12.0f, TEXTALIGN_ML);
+		MeterBarWrap.VSplitLeft(6.0f, nullptr, &MeterBarWrap);
+		MeterBarWrap.HMargin(2.0f, &MeterBar);
+		MeterBar.Draw(ColorRGBA(0.02f, 0.02f, 0.03f, 0.28f), IGraphics::CORNER_ALL, 3.0f);
+		const float Delta = std::clamp(Client()->RenderFrameTime(), 0.0f, 0.1f);
+		const float FollowSpeed = m_MicLevelTarget > m_MicLevel ? 32.0f : 6.0f;
+		m_MicLevel = mix(m_MicLevel, m_MicLevelTarget, 1.0f - std::exp(-FollowSpeed * Delta));
+		if(m_MicLevel >= 0.015f)
+			m_MicLevelVisible = true;
+		else if(m_MicLevel <= 0.006f)
+			m_MicLevelVisible = false;
+		const float DisplayLevel = m_MicLevelVisible ? std::clamp((m_MicLevel - 0.006f) / 0.994f, 0.0f, 1.0f) : 0.0f;
+		CUIRect Fill = MeterBar;
+		Fill.w *= DisplayLevel;
+		if(Fill.w > 0.0f)
+		{
+			const float Rounding = std::min(3.0f, std::min(Fill.w * 0.5f, Fill.h * 0.5f));
+			const int Corners = Fill.w >= MeterBar.w ? IGraphics::CORNER_ALL : IGraphics::CORNER_L;
+			Fill.Draw(ColorRGBA(0.30f, 0.70f, 0.42f, 0.78f), Corners, Rounding);
+		}
+	}
+
+	AddExpandedSpacing(3.0f);
+	if(AddExpandedRow(20.0f, Row))
+		Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatMicGain, &g_Config.m_BcVoiceChatMicGain, &Row, BcLocalize("Mic gain"), 0, 300, &CUi::ms_LinearScrollbarScale, 0u, "%");
+
+	AddExpandedSpacing(3.0f);
+	if(AddExpandedRow(20.0f, Row))
+		Ui()->DoScrollbarOption(&g_Config.m_BcVoiceChatVolume, &g_Config.m_BcVoiceChatVolume, &Row, BcLocalize("Voice volume"), 0, 200, &CUi::ms_LogarithmicScrollbarScale, 0u, "%");
 
 	AddExpandedSpacing(5.0f);
 	static CScrollRegion s_InputDeviceDropDownScrollRegion;
 	static CScrollRegion s_OutputDeviceDropDownScrollRegion;
-	RenderDeviceDropDown(ExpandedArea, BCLocalize("Microphone"), 1, g_Config.m_BcVoiceChatInputDevice, m_InputDeviceDropDownState, s_InputDeviceDropDownScrollRegion);
+	RenderDeviceDropDown(ExpandedArea, BcLocalize("Microphone"), 1, g_Config.m_BcVoiceChatInputDevice, m_InputDeviceDropDownState, s_InputDeviceDropDownScrollRegion);
 	AddExpandedSpacing(5.0f);
-	RenderDeviceDropDown(ExpandedArea, BCLocalize("Headphones"), 0, g_Config.m_BcVoiceChatOutputDevice, m_OutputDeviceDropDownState, s_OutputDeviceDropDownScrollRegion);
+	RenderDeviceDropDown(ExpandedArea, BcLocalize("Headphones"), 0, g_Config.m_BcVoiceChatOutputDevice, m_OutputDeviceDropDownState, s_OutputDeviceDropDownScrollRegion);
 
 	AddExpandedSpacing(6.0f);
 	if(AddExpandedRow(16.0f, Row))
 	{
 		char aStatus[256];
 		str_format(aStatus, sizeof(aStatus), "%s: %s",
-			BCLocalize("Status"),
-			m_Registered ? BCLocalize("Connected") : BCLocalize("Offline"));
+			BcLocalize("Status"),
+			m_Registered ? BcLocalize("Connected") : BcLocalize("Offline"));
 		Ui()->DoLabel(&Row, aStatus, 12.0f, TEXTALIGN_ML);
 	}
 
 	AddExpandedSpacing(4.0f);
 	if(AddExpandedRow(22.0f, Row))
 	{
-		if(GameClient()->m_Menus.DoButton_Menu(&m_ReloadServerListButton, BCLocalize("Reload servers"), 0, &Row))
+		if(GameClient()->m_Menus.DoButton_Menu(&m_ReloadServerListButton, BcLocalize("Reload servers"), 0, &Row))
 			ReloadServerList();
 	}
 
 	AddExpandedSpacing(5.0f);
 	if(AddExpandedRow(16.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("Available servers"), 14.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("Available servers"), 14.0f, TEXTALIGN_ML);
 	AddExpandedSpacing(2.0f);
 
 	const int ServerCount = (int)m_vServerEntries.size();
 	const int VisibleRows = std::clamp(ServerCount > 0 ? ServerCount : 1, 1, 2);
-	const int RowsToRender = minimum(ServerCount, VisibleRows);
-	const float ServerListHeight = 2.0f + VisibleRows * kVoiceMenuServerRowHeight + maximum(0, VisibleRows - 1) * kVoiceMenuServerRowGap;
+	const int RowsToRender = std::min(ServerCount, VisibleRows);
+	const float ServerListHeight = 2.0f + VisibleRows * kVoiceMenuServerRowHeight + std::max(0, VisibleRows - 1) * kVoiceMenuServerRowGap;
 	CUIRect ServerListView;
 	if(AddExpandedRow(ServerListHeight, ServerListView))
 	{
@@ -1649,7 +1614,7 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 			CUIRect EmptyRow;
 			ServerListView.HSplitTop(kVoiceMenuServerRowHeight, &EmptyRow, &ServerListView);
 			const bool IsLoadingServerList = m_pServerListTask && !m_pServerListTask->Done();
-			Ui()->DoLabel(&EmptyRow, IsLoadingServerList ? BCLocalize("Loading server list...") : BCLocalize("No servers loaded"), 12.0f, TEXTALIGN_ML);
+			Ui()->DoLabel(&EmptyRow, IsLoadingServerList ? BcLocalize("Loading server list...") : BcLocalize("No servers loaded"), 12.0f, TEXTALIGN_ML);
 		}
 		else
 		{
@@ -1675,113 +1640,16 @@ void CVoiceChat::RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase)
 
 	AddExpandedSpacing(5.0f);
 	if(AddExpandedRow(16.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("Voice commands"), 12.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("Voice commands"), 12.0f, TEXTALIGN_ML);
 	AddExpandedSpacing(2.0f);
 	if(AddExpandedRow(14.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("!voice mute \"name\" / !voice unmute \"name\""), 11.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("!vmute \"name\" / !vunmute \"name\""), 11.0f, TEXTALIGN_ML);
 	AddExpandedSpacing(2.0f);
 	if(AddExpandedRow(14.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("!voice volume \"name\" 0-100"), 11.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Row, BcLocalize("!volume \"name\" 0-100"), 11.0f, TEXTALIGN_ML);
 	AddExpandedSpacing(2.0f);
 	if(AddExpandedRow(14.0f, Row))
-		Ui()->DoLabel(&Row, BCLocalize("!voice radius on/off/<tiles>"), 11.0f, TEXTALIGN_ML);
-
-	GameClient()->m_Menus.PopSettingsLinkParent();
-}
-
-void CVoiceChat::RenderMenuControlBinds(const CUIRect &View)
-{
-	auto RenderBindRow = [&](const CUIRect &RowView, const char *pLabel, const char *pCommand, CButtonContainer &Reader, CButtonContainer &Clear) {
-		CBindSlot CurrentBind(KEY_UNKNOWN, KeyModifier::NONE);
-		bool Found = false;
-		for(int Mod = 0; Mod < KeyModifier::COMBINATION_COUNT && !Found; ++Mod)
-		{
-			for(int KeyId = 0; KeyId < KEY_LAST; ++KeyId)
-			{
-				const char *pBind = GameClient()->m_Binds.Get(KeyId, Mod);
-				if(!pBind[0])
-					continue;
-				if(str_comp(pBind, pCommand) == 0)
-				{
-					CurrentBind = CBindSlot(KeyId, Mod);
-					Found = true;
-					break;
-				}
-			}
-		}
-
-		CUIRect LabelRect, BindRect;
-		RowView.VSplitLeft(170.0f, &LabelRect, &BindRect);
-		Ui()->DoLabel(&LabelRect, pLabel, 12.0f, TEXTALIGN_ML);
-		BindRect.VSplitLeft(6.0f, nullptr, &BindRect);
-
-		const auto Result = GameClient()->m_KeyBinder.DoKeyReader(&Reader, &Clear, &BindRect, CurrentBind, false);
-		if(Result.m_Bind != CurrentBind)
-		{
-			if(CurrentBind.m_Key != KEY_UNKNOWN)
-				GameClient()->m_Binds.Bind(CurrentBind.m_Key, "", false, CurrentBind.m_ModifierMask);
-			if(Result.m_Bind.m_Key != KEY_UNKNOWN)
-				GameClient()->m_Binds.Bind(Result.m_Bind.m_Key, pCommand, false, Result.m_Bind.m_ModifierMask);
-		}
-	};
-
-	CUIRect Rows = View;
-	CUIRect Row;
-
-	Rows.HSplitTop(24.0f, &Row, &Rows);
-	RenderBindRow(Row, BCLocalize("Voice panel"), "toggle_voice_panel", m_PanelBindReaderButton, m_PanelBindClearButton);
-
-	Rows.HSplitTop(4.0f, nullptr, &Rows);
-	Rows.HSplitTop(24.0f, &Row, &Rows);
-	RenderBindRow(Row, BCLocalize("Soundboard panel"), "toggle_voice_soundboard_panel", m_SoundboardPanelBindReaderButton, m_SoundboardPanelBindClearButton);
-
-	Rows.HSplitTop(4.0f, nullptr, &Rows);
-	Rows.HSplitTop(24.0f, &Row, &Rows);
-	RenderBindRow(Row, BCLocalize("Mute microphone"), "toggle_voice_mic_mute", m_MicMuteBindReaderButton, m_MicMuteBindClearButton);
-
-	Rows.HSplitTop(4.0f, nullptr, &Rows);
-	Rows.HSplitTop(24.0f, &Row, &Rows);
-	RenderBindRow(Row, BCLocalize("Mute headphones"), "toggle_voice_headphones_mute", m_HeadphonesMuteBindReaderButton, m_HeadphonesMuteBindClearButton);
-}
-
-void CVoiceChat::RenderMenuPanelToggleBind(const CUIRect &View)
-{
-	auto RenderBindRow = [&](const char *pLabel, const char *pCommand, CButtonContainer &Reader, CButtonContainer &Clear) {
-		CBindSlot CurrentBind(KEY_UNKNOWN, KeyModifier::NONE);
-		bool Found = false;
-		for(int Mod = 0; Mod < KeyModifier::COMBINATION_COUNT && !Found; ++Mod)
-		{
-			for(int KeyId = 0; KeyId < KEY_LAST; ++KeyId)
-			{
-				const char *pBind = GameClient()->m_Binds.Get(KeyId, Mod);
-				if(!pBind[0])
-					continue;
-				if(str_comp(pBind, pCommand) == 0)
-				{
-					CurrentBind = CBindSlot(KeyId, Mod);
-					Found = true;
-					break;
-				}
-			}
-		}
-
-		CUIRect Row = View;
-		CUIRect LabelRect, BindRect;
-		Row.VSplitLeft(170.0f, &LabelRect, &BindRect);
-		Ui()->DoLabel(&LabelRect, pLabel, 12.0f, TEXTALIGN_ML);
-		BindRect.VSplitLeft(6.0f, nullptr, &BindRect);
-
-		const auto Result = GameClient()->m_KeyBinder.DoKeyReader(&Reader, &Clear, &BindRect, CurrentBind, false);
-		if(Result.m_Bind != CurrentBind)
-		{
-			if(CurrentBind.m_Key != KEY_UNKNOWN)
-				GameClient()->m_Binds.Bind(CurrentBind.m_Key, "", false, CurrentBind.m_ModifierMask);
-			if(Result.m_Bind.m_Key != KEY_UNKNOWN)
-				GameClient()->m_Binds.Bind(Result.m_Bind.m_Key, pCommand, false, Result.m_Bind.m_ModifierMask);
-		}
-	};
-
-	RenderBindRow(BCLocalize("Voice panel"), "toggle_voice_panel", m_PanelBindReaderButton, m_PanelBindClearButton);
+		Ui()->DoLabel(&Row, BcLocalize("!vradius on/off/<tiles>"), 11.0f, TEXTALIGN_ML);
 }
 
 bool CVoiceChat::TryHandleChatCommand(const char *pLine)
@@ -1815,52 +1683,38 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		str_truncate(pOut, OutSize, pStart, (int)(pCur - pStart));
 		return true;
 	};
-	auto EchoUsage = [&]() {
-		GameClient()->m_Chat.Echo("Usage: !voice mute/unmute \"nickname\" | !voice volume \"nickname\" 0-100 | !voice radius on/off/<tiles>");
+
+	auto MatchCommand = [&](const char *pCommand) -> bool {
+		const int Len = str_length(pCommand);
+		if(str_comp_nocase_num(p, pCommand, Len) != 0)
+			return false;
+		const char NextChar = p[Len];
+		if(NextChar != '\0' && !std::isspace((unsigned char)NextChar))
+			return false;
+		p += Len;
+		return true;
 	};
 
-	if(str_startswith_nocase(p, "!voicegroup"))
-	{
-		const char NextChar = p[11];
-		if(NextChar == '\0' || std::isspace((unsigned char)NextChar))
-		{
-			GameClient()->m_Chat.Echo("Voicegroup chat commands are disabled");
-			return true;
-		}
-	}
-
-	// !voice ...
-	if(!str_startswith_nocase(p, "!voice"))
-		return false;
-	p += 6;
-	if(p[0] != '\0' && !std::isspace((unsigned char)p[0]))
-		return false;
-
-	char aSub[32];
-	if(!ReadToken(p, aSub, sizeof(aSub)))
-	{
-		EchoUsage();
-		return true;
-	}
-	if(str_comp_nocase(aSub, "mute") == 0)
+	if(MatchCommand("!vmute"))
 	{
 		char aName[128];
 		if(!ReadToken(p, aName, sizeof(aName)))
 		{
-			GameClient()->m_Chat.Echo("Usage: !voice mute \"nickname\"");
+			GameClient()->m_Chat.Echo(Localize("Usage: !vmute \"nickname\""));
 			return true;
 		}
 
 		const std::string Key = NormalizeVoiceNameKey(aName);
 		if(Key.empty())
 		{
-			GameClient()->m_Chat.Echo("Voice mute: invalid nickname");
+			GameClient()->m_Chat.Echo(Localize("Voice mute: invalid nickname"));
 			return true;
 		}
 
+		SyncNameLists();
 		if(m_MutedNameKeys.find(Key) != m_MutedNameKeys.end())
 		{
-			GameClient()->m_Chat.Echo("Voice mute: already muted");
+			GameClient()->m_Chat.Echo(Localize("Voice mute: already muted"));
 			return true;
 		}
 		m_MutedNameKeys.insert(Key);
@@ -1871,28 +1725,29 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		str_copy(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastMutedNames));
 		m_PeerListDirty = true;
 
-		GameClient()->m_Chat.Echo("Voice mute: ok");
+		GameClient()->m_Chat.Echo(Localize("Voice mute: ok"));
 		return true;
 	}
-	if(str_comp_nocase(aSub, "unmute") == 0)
+	if(MatchCommand("!vunmute"))
 	{
 		char aName[128];
 		if(!ReadToken(p, aName, sizeof(aName)))
 		{
-			GameClient()->m_Chat.Echo("Usage: !voice unmute \"nickname\"");
+			GameClient()->m_Chat.Echo(Localize("Usage: !vunmute \"nickname\""));
 			return true;
 		}
 
 		const std::string Key = NormalizeVoiceNameKey(aName);
 		if(Key.empty())
 		{
-			GameClient()->m_Chat.Echo("Voice unmute: invalid nickname");
+			GameClient()->m_Chat.Echo(Localize("Voice unmute: invalid nickname"));
 			return true;
 		}
 
+		SyncNameLists();
 		if(m_MutedNameKeys.find(Key) == m_MutedNameKeys.end())
 		{
-			GameClient()->m_Chat.Echo("Voice unmute: nickname not muted");
+			GameClient()->m_Chat.Echo(Localize("Voice unmute: nickname not muted"));
 			return true;
 		}
 
@@ -1902,30 +1757,31 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		str_copy(g_Config.m_BcVoiceChatMutedNames, aOut, sizeof(g_Config.m_BcVoiceChatMutedNames));
 		str_copy(m_aLastMutedNames, g_Config.m_BcVoiceChatMutedNames, sizeof(m_aLastMutedNames));
 		m_PeerListDirty = true;
-		GameClient()->m_Chat.Echo("Voice unmute: ok");
+		GameClient()->m_Chat.Echo(Localize("Voice unmute: ok"));
 		return true;
 	}
-	if(str_comp_nocase(aSub, "volume") == 0)
+	if(MatchCommand("!volume"))
 	{
 		char aName[128];
 		char aValue[32];
 		if(!ReadToken(p, aName, sizeof(aName)) || !ReadToken(p, aValue, sizeof(aValue)))
 		{
-			GameClient()->m_Chat.Echo("Usage: !voice volume \"nickname\" <0-100>");
+			GameClient()->m_Chat.Echo(Localize("Usage: !volume \"nickname\" <0-100>"));
 			return true;
 		}
 
 		const std::string Key = NormalizeVoiceNameKey(aName);
 		if(Key.empty())
 		{
-			GameClient()->m_Chat.Echo("Voice volume: invalid nickname");
+			GameClient()->m_Chat.Echo(Localize("Voice volume: invalid nickname"));
 			return true;
 		}
 
+		SyncNameLists();
 		int Percent = 0;
 		if(!str_toint(aValue, &Percent) || Percent < 0 || Percent > 100)
 		{
-			GameClient()->m_Chat.Echo("Voice volume: value must be 0-100");
+			GameClient()->m_Chat.Echo(Localize("Voice volume: value must be 0-100"));
 			return true;
 		}
 		if(Percent == 100)
@@ -1940,21 +1796,21 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		m_PeerListDirty = true;
 
 		char aMsg[128];
-		str_format(aMsg, sizeof(aMsg), "Voice volume: %d%%", Percent);
+		str_format(aMsg, sizeof(aMsg), Localize("Voice volume: %d%%"), Percent);
 		GameClient()->m_Chat.Echo(aMsg);
 		return true;
 	}
-	if(str_comp_nocase(aSub, "radius") == 0)
+	if(MatchCommand("!vradius"))
 	{
 		char aArg[32];
 		if(!ReadToken(p, aArg, sizeof(aArg)))
 		{
 			char aMsg[128];
-			str_format(aMsg, sizeof(aMsg), "Voice radius: %s (%d tiles)",
-				g_Config.m_BcVoiceChatRadiusEnabled ? "on" : "off",
+			str_format(aMsg, sizeof(aMsg), Localize("Voice radius: %s (%d tiles)"),
+				g_Config.m_BcVoiceChatRadiusEnabled ? Localize("On") : Localize("Off"),
 				std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500));
 			GameClient()->m_Chat.Echo(aMsg);
-			GameClient()->m_Chat.Echo("Usage: !voice radius on/off/<tiles>");
+			GameClient()->m_Chat.Echo(Localize("Usage: !vradius on/off/<tiles>"));
 			return true;
 		}
 
@@ -1974,7 +1830,7 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		{
 			g_Config.m_BcVoiceChatRadiusEnabled = 0;
 			char aMsg[128];
-			str_format(aMsg, sizeof(aMsg), "Voice radius: off (%d tiles)", std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500));
+			str_format(aMsg, sizeof(aMsg), Localize("Voice radius: %s (%d tiles)"), Localize("Off"), std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500));
 			GameClient()->m_Chat.Echo(aMsg);
 			return true;
 		}
@@ -1987,7 +1843,7 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 			{
 				if(!ParseTiles(aTiles, Tiles))
 				{
-					GameClient()->m_Chat.Echo("Voice radius: tiles must be 1-500");
+					GameClient()->m_Chat.Echo(Localize("Voice radius: tiles must be 1-500"));
 					return true;
 				}
 			}
@@ -1995,7 +1851,7 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 			g_Config.m_BcVoiceChatRadiusEnabled = 1;
 
 			char aMsg[128];
-			str_format(aMsg, sizeof(aMsg), "Voice radius: on (%d tiles)", Tiles);
+			str_format(aMsg, sizeof(aMsg), Localize("Voice radius: %s (%d tiles)"), Localize("On"), Tiles);
 			GameClient()->m_Chat.Echo(aMsg);
 			return true;
 		}
@@ -2003,20 +1859,40 @@ bool CVoiceChat::TryHandleChatCommand(const char *pLine)
 		int Tiles = 0;
 		if(!ParseTiles(aArg, Tiles))
 		{
-			GameClient()->m_Chat.Echo("Usage: !voice radius on/off/<tiles>");
+			GameClient()->m_Chat.Echo(Localize("Usage: !vradius on/off/<tiles>"));
 			return true;
 		}
 
 		g_Config.m_BcVoiceChatRadiusTiles = Tiles;
 		g_Config.m_BcVoiceChatRadiusEnabled = 1;
 		char aMsg[128];
-		str_format(aMsg, sizeof(aMsg), "Voice radius: on (%d tiles)", Tiles);
+		str_format(aMsg, sizeof(aMsg), Localize("Voice radius: %s (%d tiles)"), Localize("On"), Tiles);
 		GameClient()->m_Chat.Echo(aMsg);
 		return true;
 	}
 
-	EchoUsage();
-	return true;
+	for(const auto &Play : m_vSoundboardPlayInstances)
+	{
+		if(Play.m_LocalPlayQueued < Play.m_vPcm.size())
+			return true;
+	}
+	return false;
+}
+
+bool CVoiceChat::HasRecentVoiceActivity(int64_t Now) const
+{
+	if(m_PushToTalkPressed)
+		return true;
+	if(g_Config.m_BcVoiceChatActivationMode == 0 && m_AutoActivationUntilTick > 0 && Now <= m_AutoActivationUntilTick)
+		return true;
+	if(HasPendingPlaybackAudio())
+		return true;
+	for(const auto &PeerPair : m_Peers)
+	{
+		if(PeerPair.second.m_LastVoiceTick > 0 && Now - PeerPair.second.m_LastVoiceTick <= VOICE_IDLE_SHUTDOWN_SECONDS * time_freq())
+			return true;
+	}
+	return false;
 }
 
 void CVoiceChat::RenderHudMuteStatusIndicator(float HudWidth, float HudHeight, bool ForcePreview)
@@ -2041,7 +1917,7 @@ void CVoiceChat::RenderHudMuteStatusIndicator(float HudWidth, float HudHeight, b
 		BackgroundColor = color_cast<ColorRGBA>(ColorHSLA(Layout.m_BackgroundColor, true));
 	BackgroundColor = VoiceHudThemeColor(GameClient(), BackgroundColor, ForcePreview, 1.0f);
 	BackgroundColor = ApplyVoiceHudAlpha(GameClient(), BackgroundColor);
-	const int Corners = VoiceHudBackgroundCorners(GameClient(), HudLayout::MODULE_VOICE_STATUS, IGraphics::CORNER_ALL, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
+	const int Corners = VoiceHudBackgroundCorners(HudLayout::MODULE_VOICE_STATUS, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
 	Graphics()->DrawRect(DrawX, DrawY, BoxWidth, BoxHeight, BackgroundColor, Corners, 2.3f * Scale);
 
 	struct SVoiceStatusIcon
@@ -2093,21 +1969,22 @@ CUIRect CVoiceChat::GetHudMuteStatusIndicatorRect(float HudWidth, float HudHeigh
 	const float Padding = 2.6f * Scale;
 	const float BoxWidth = IconSize * 2.0f + Gap + Padding * 2.0f;
 	CUIRect Rect = {
-		std::clamp(Layout.m_X, 0.0f, maximum(0.0f, HudWidth - BoxWidth)),
-		std::clamp(Layout.m_Y, 0.0f, maximum(0.0f, HudHeight - BoxHeight)),
+		std::clamp(Layout.m_X, 0.0f, std::max(0.0f, HudWidth - BoxWidth)),
+		std::clamp(Layout.m_Y, 0.0f, std::max(0.0f, HudHeight - BoxHeight)),
 		BoxWidth,
 		BoxHeight};
-	const bool MusicPlayerComponentDisabled = GameClient()->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_VISUALS_MUSIC_PLAYER);
+	const bool MusicPlayerComponentDisabled = false;
 	const CMusicPlayer::SHudReservation MusicReservation = GameClient()->m_MusicPlayer.HudReservation();
 	const bool MusicPlayerHudActive = !MusicPlayerComponentDisabled && g_Config.m_BcMusicPlayer != 0 && MusicReservation.m_Visible && MusicReservation.m_Active;
 	if(MusicPlayerHudActive)
 	{
-		const float Offset = GameClient()->m_MusicPlayer.GetHudPushOffsetForRect(Rect, HudWidth, 2.0f);
-		Rect.x += Offset;
+		const vec2 Offset = GameClient()->m_MusicPlayer.GetHudPushOffsetForRect(Rect, HudWidth, HudHeight, 2.0f);
+		Rect.x += Offset.x;
+		Rect.y += Offset.y;
 	}
 
-	Rect.x = std::clamp(Rect.x, 0.0f, maximum(0.0f, HudWidth - Rect.w));
-	Rect.y = std::clamp(Rect.y, 0.0f, maximum(0.0f, HudHeight - Rect.h));
+	Rect.x = std::clamp(Rect.x, 0.0f, std::max(0.0f, HudWidth - Rect.w));
+	Rect.y = std::clamp(Rect.y, 0.0f, std::max(0.0f, HudHeight - Rect.h));
 	return Rect;
 }
 
@@ -2161,18 +2038,18 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 		const float IconSize = 4.4f * Scale;
 		const float IconWidth = 6.8f * Scale;
 		const float BoxWidth = 58.0f * Scale;
-		const int RenderCount = minimum((int)vPreviewEntries.size(), 2);
-		const float BoxHeight = RenderCount * RowHeight + maximum(0, RenderCount - 1) * RowGap;
+		const int RenderCount = std::min((int)vPreviewEntries.size(), 2);
+		const float BoxHeight = RenderCount * RowHeight + std::max(0, RenderCount - 1) * RowGap;
 		float DrawX = Layout.m_X;
 		float DrawY = Layout.m_Y;
-		DrawX = std::clamp(DrawX, 0.0f, maximum(0.0f, HudWidth - BoxWidth));
-		DrawY = std::clamp(DrawY, 0.0f, maximum(0.0f, HudHeight - BoxHeight));
+		DrawX = std::clamp(DrawX, 0.0f, std::max(0.0f, HudWidth - BoxWidth));
+		DrawY = std::clamp(DrawY, 0.0f, std::max(0.0f, HudHeight - BoxHeight));
 
 		const bool BackgroundEnabled = Layout.m_BackgroundEnabled;
 		const ColorRGBA BackgroundColor = VoiceHudThemeColor(GameClient(), color_cast<ColorRGBA>(ColorHSLA(Layout.m_BackgroundColor, true)), ForcePreview, 1.0f);
 		if(BackgroundEnabled)
 		{
-			const int Corners = VoiceHudBackgroundCorners(GameClient(), HudLayout::MODULE_VOICE_TALKERS, IGraphics::CORNER_ALL, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
+			const int Corners = VoiceHudBackgroundCorners(HudLayout::MODULE_VOICE_TALKERS, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
 			Graphics()->DrawRect(DrawX, DrawY, BoxWidth, BoxHeight, ApplyVoiceHudAlpha(GameClient(), BackgroundColor.WithMultipliedAlpha(0.88f)), Corners, 3.1f * Scale);
 		}
 
@@ -2180,7 +2057,7 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 		{
 			const STalkingEntry &Entry = vPreviewEntries[Index];
 			const float RowY = DrawY + Index * (RowHeight + RowGap);
-			const int RowCorners = VoiceHudBackgroundCorners(GameClient(), HudLayout::MODULE_VOICE_TALKERS, IGraphics::CORNER_ALL, DrawX, RowY, BoxWidth, RowHeight, HudWidth, HudHeight);
+			const int RowCorners = VoiceHudBackgroundCorners(HudLayout::MODULE_VOICE_TALKERS, DrawX, RowY, BoxWidth, RowHeight, HudWidth, HudHeight);
 			Graphics()->DrawRect(DrawX, RowY, BoxWidth, RowHeight, ApplyVoiceHudAlpha(GameClient(), VoiceHudThemeColor(GameClient(), ColorRGBA(0.06f, 0.07f, 0.09f, 0.60f), ForcePreview, 1.0f)), RowCorners, 3.1f * Scale);
 
 			const float AvatarX = DrawX + RowPadding;
@@ -2196,32 +2073,48 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 				str_copy(aName, ClientData.m_aName, sizeof(aName));
 				if(ClientData.m_RenderInfo.Valid())
 				{
-					CTeeRenderInfo TeeInfo = ClientData.m_RenderInfo;
+					CTeeRenderInfo TeeInfo = GameClient()->m_BestClient.TeeRenderInfoForClient(Entry.m_ClientId);
 					TeeInfo.m_Size = AvatarSize;
 					RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(AvatarX + AvatarSize * 0.5f, AvatarY + AvatarSize * 0.5f));
 				}
 			}
 			else
 			{
-				str_format(aName, sizeof(aName), "%s #%u", BCLocalize("Participant"), Entry.m_PeerId);
+				str_format(aName, sizeof(aName), "%s #%u", Localize("Participant"), Entry.m_PeerId);
 			}
 
-		if(aName[0] == '\0')
-			str_copy(aName, BCLocalize("Participant"), sizeof(aName));
+			if(aName[0] == '\0')
+				str_copy(aName, Localize("Participant"), sizeof(aName));
 
-		RenderTalkingHudName(TextRender(), GameClient(), ForcePreview, MainX, RowY, RowHeight, MicX, Scale, aName, Entry.m_IsLocal);
+			float NameFontSize = 6.0f * Scale;
+			const float MinNameFontSize = 3.5f * Scale;
+			const float MaxNameWidth = std::max(0.0f, MicX - MainX - 1.0f * Scale);
+			while(NameFontSize > MinNameFontSize && TextRender()->TextWidth(NameFontSize, aName, -1, -1.0f) > MaxNameWidth)
+				NameFontSize -= 0.25f * Scale;
 
-		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		const ColorRGBA MicColor = VoiceHudThemeColor(GameClient(), ColorRGBA(0.68f, 1.0f, 0.68f, 0.85f), ForcePreview, 1.0f);
-		TextRender()->TextColor(ApplyVoiceHudAlpha(GameClient(), MicColor));
-		const float MicGlyphWidth = TextRender()->TextWidth(IconSize, FontIcon::MICROPHONE, -1, -1.0f);
-		TextRender()->Text(MicX + (IconWidth - MicGlyphWidth) * 0.5f, RowY + (RowHeight - IconSize) * 0.5f, IconSize, FontIcon::MICROPHONE, -1.0f);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			const float TextBaseline = RowY + (RowHeight - NameFontSize) * 0.5f;
+			TextRender()->TextColor(ApplyVoiceHudAlpha(GameClient(), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)));
+			CTextCursor NameCursor;
+			NameCursor.m_StartX = MainX;
+			NameCursor.m_X = MainX;
+			NameCursor.m_StartY = TextBaseline;
+			NameCursor.m_Y = TextBaseline;
+			NameCursor.m_FontSize = NameFontSize;
+			NameCursor.m_LineWidth = MaxNameWidth;
+			NameCursor.m_Flags = TEXTFLAG_RENDER | TEXTFLAG_STOP_AT_END | TEXTFLAG_DISALLOW_NEWLINE;
+			TextRender()->TextEx(&NameCursor, aName, -1);
+
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			const ColorRGBA MicColor = VoiceHudThemeColor(GameClient(), ColorRGBA(0.68f, 1.0f, 0.68f, 0.85f), ForcePreview, 1.0f);
+			TextRender()->TextColor(ApplyVoiceHudAlpha(GameClient(), MicColor));
+			const float MicGlyphWidth = TextRender()->TextWidth(IconSize, FontIcon::MICROPHONE, -1, -1.0f);
+			TextRender()->Text(MicX + (IconWidth - MicGlyphWidth) * 0.5f, RowY + (RowHeight - IconSize) * 0.5f, IconSize, FontIcon::MICROPHONE, -1.0f);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		}
+
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return;
 	}
-
-	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	return;
-}
 
 	if(vEntries.empty())
 		return;
@@ -2236,18 +2129,18 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 	const float IconSize = 4.4f * Scale;
 	const float IconWidth = 6.8f * Scale;
 	const float BoxWidth = 58.0f * Scale;
-	const int RenderCount = minimum((int)vEntries.size(), ForcePreview ? 2 : 5);
-	const float BoxHeight = RenderCount * RowHeight + maximum(0, RenderCount - 1) * RowGap;
+	const int RenderCount = std::min((int)vEntries.size(), ForcePreview ? 2 : 5);
+	const float BoxHeight = RenderCount * RowHeight + std::max(0, RenderCount - 1) * RowGap;
 	float DrawX = Layout.m_X;
 	float DrawY = Layout.m_Y;
-	DrawX = std::clamp(DrawX, 0.0f, maximum(0.0f, HudWidth - BoxWidth));
-	DrawY = std::clamp(DrawY, 0.0f, maximum(0.0f, HudHeight - BoxHeight));
+	DrawX = std::clamp(DrawX, 0.0f, std::max(0.0f, HudWidth - BoxWidth));
+	DrawY = std::clamp(DrawY, 0.0f, std::max(0.0f, HudHeight - BoxHeight));
 
 	const bool BackgroundEnabled = Layout.m_BackgroundEnabled;
 	const ColorRGBA BackgroundColor = VoiceHudThemeColor(GameClient(), color_cast<ColorRGBA>(ColorHSLA(Layout.m_BackgroundColor, true)), ForcePreview, 1.0f);
 	if(BackgroundEnabled)
 	{
-		const int Corners = VoiceHudBackgroundCorners(GameClient(), HudLayout::MODULE_VOICE_TALKERS, IGraphics::CORNER_ALL, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
+		const int Corners = VoiceHudBackgroundCorners(HudLayout::MODULE_VOICE_TALKERS, DrawX, DrawY, BoxWidth, BoxHeight, HudWidth, HudHeight);
 		Graphics()->DrawRect(DrawX, DrawY, BoxWidth, BoxHeight, ApplyVoiceHudAlpha(GameClient(), BackgroundColor.WithMultipliedAlpha(0.88f)), Corners, 3.1f * Scale);
 	}
 
@@ -2255,7 +2148,7 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 	{
 		const STalkingEntry &Entry = vEntries[Index];
 		const float RowY = DrawY + Index * (RowHeight + RowGap);
-		const int RowCorners = VoiceHudBackgroundCorners(GameClient(), HudLayout::MODULE_VOICE_TALKERS, IGraphics::CORNER_ALL, DrawX, RowY, BoxWidth, RowHeight, HudWidth, HudHeight);
+		const int RowCorners = VoiceHudBackgroundCorners(HudLayout::MODULE_VOICE_TALKERS, DrawX, RowY, BoxWidth, RowHeight, HudWidth, HudHeight);
 		Graphics()->DrawRect(DrawX, RowY, BoxWidth, RowHeight, ApplyVoiceHudAlpha(GameClient(), VoiceHudThemeColor(GameClient(), ColorRGBA(0.06f, 0.07f, 0.09f, 0.60f), ForcePreview, 1.0f)), RowCorners, 3.1f * Scale);
 
 		const float AvatarX = DrawX + RowPadding;
@@ -2271,22 +2164,38 @@ void CVoiceChat::RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool
 			str_copy(aName, ClientData.m_aName, sizeof(aName));
 			if(ClientData.m_RenderInfo.Valid())
 			{
-				CTeeRenderInfo TeeInfo = ClientData.m_RenderInfo;
+				CTeeRenderInfo TeeInfo = GameClient()->m_BestClient.TeeRenderInfoForClient(Entry.m_ClientId);
 				TeeInfo.m_Size = AvatarSize;
 				RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(AvatarX + AvatarSize * 0.5f, AvatarY + AvatarSize * 0.5f));
 			}
 		}
 		else
 		{
-			str_format(aName, sizeof(aName), "%s #%u", BCLocalize("Participant"), Entry.m_PeerId);
+			str_format(aName, sizeof(aName), "%s #%u", Localize("Participant"), Entry.m_PeerId);
 		}
 
 		if(aName[0] == '\0')
 		{
-			str_copy(aName, BCLocalize("Participant"), sizeof(aName));
+			str_copy(aName, Localize("Participant"), sizeof(aName));
 		}
 
-		RenderTalkingHudName(TextRender(), GameClient(), ForcePreview, MainX, RowY, RowHeight, MicX, Scale, aName, Entry.m_IsLocal);
+		float NameFontSize = 6.0f * Scale;
+		const float MinNameFontSize = 3.5f * Scale;
+		const float MaxNameWidth = std::max(0.0f, MicX - MainX - 1.0f * Scale);
+		while(NameFontSize > MinNameFontSize && TextRender()->TextWidth(NameFontSize, aName, -1, -1.0f) > MaxNameWidth)
+			NameFontSize -= 0.25f * Scale;
+
+		const float TextBaseline = RowY + (RowHeight - NameFontSize) * 0.5f;
+		TextRender()->TextColor(ApplyVoiceHudAlpha(GameClient(), ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)));
+		CTextCursor NameCursor;
+		NameCursor.m_StartX = MainX;
+		NameCursor.m_X = MainX;
+		NameCursor.m_StartY = TextBaseline;
+		NameCursor.m_Y = TextBaseline;
+		NameCursor.m_FontSize = NameFontSize;
+		NameCursor.m_LineWidth = MaxNameWidth;
+		NameCursor.m_Flags = TEXTFLAG_RENDER | TEXTFLAG_STOP_AT_END | TEXTFLAG_DISALLOW_NEWLINE;
+		TextRender()->TextEx(&NameCursor, aName, -1);
 
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 		const ColorRGBA MicColor = VoiceHudThemeColor(GameClient(), ColorRGBA(0.68f, 1.0f, 0.68f, ForcePreview ? 0.85f : 0.92f), ForcePreview, 1.0f);
@@ -2307,7 +2216,7 @@ CUIRect CVoiceChat::GetHudTalkingIndicatorRect(float HudWidth, float HudHeight, 
 		return CUIRect{0.0f, 0.0f, 0.0f, 0.0f};
 
 	const std::vector<STalkingEntry> &vEntries = m_vTalkingEntries;
-	const int EntryCount = ForcePreview ? 2 : minimum((int)vEntries.size(), 5);
+	const int EntryCount = ForcePreview ? 2 : std::min((int)vEntries.size(), 5);
 	if(!ForcePreview && EntryCount <= 0)
 		return CUIRect{0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -2316,91 +2225,26 @@ CUIRect CVoiceChat::GetHudTalkingIndicatorRect(float HudWidth, float HudHeight, 
 	const float RowHeight = 12.0f * Scale;
 	const float RowGap = 0.8f * Scale;
 	const float BoxWidth = 58.0f * Scale;
-	const float BoxHeight = EntryCount * RowHeight + maximum(0, EntryCount - 1) * RowGap;
-	return {std::clamp(Layout.m_X, 0.0f, maximum(0.0f, HudWidth - BoxWidth)), std::clamp(Layout.m_Y, 0.0f, maximum(0.0f, HudHeight - BoxHeight)), BoxWidth, BoxHeight};
-}
-
-void CVoiceChat::SetUiMousePos(vec2 Pos)
-{
-	const vec2 WindowSize = vec2(Graphics()->WindowWidth(), Graphics()->WindowHeight());
-	const CUIRect *pScreen = Ui()->Screen();
-	const vec2 UpdatedMousePos = Ui()->UpdatedMousePos();
-	Pos = Pos / vec2(pScreen->w, pScreen->h) * WindowSize;
-	Ui()->OnCursorMove(Pos.x - UpdatedMousePos.x, Pos.y - UpdatedMousePos.y);
-}
-
-void CVoiceChat::SetPanelActive(bool Active)
-{
-	if(m_PanelActive == Active)
-		return;
-
-	m_PanelActive = Active;
-	if(m_PanelActive)
-	{
-		if(m_SoundboardPanelActive)
-			SetSoundboardPanelActive(false);
-		m_MouseUnlocked = true;
-		m_LastMousePos = Ui()->MousePos();
-		SetUiMousePos(Ui()->Screen()->Center());
-	}
-	else if(m_MouseUnlocked && !m_SoundboardPanelActive)
-	{
-		Ui()->ClosePopupMenus();
-		m_MouseUnlocked = false;
-		if(m_LastMousePos.has_value())
-			SetUiMousePos(m_LastMousePos.value());
-		m_LastMousePos = Ui()->MousePos();
-	}
-}
-
-void CVoiceChat::SetSoundboardPanelActive(bool Active)
-{
-	if(m_SoundboardPanelActive == Active)
-		return;
-
-	m_SoundboardPanelActive = Active;
-	if(m_SoundboardPanelActive)
-	{
-		if(m_PanelActive)
-			SetPanelActive(false);
-		m_MouseUnlocked = true;
-		m_LastMousePos = Ui()->MousePos();
-		SetUiMousePos(Ui()->Screen()->Center());
-		if(m_SoundboardLoadState == 0)
-			FetchSoundboardList();
-		else if(m_SoundboardLoadState == 2)
-			ReloadLocalVoiceRecordItems();
-	}
-	else if(m_MouseUnlocked && !m_PanelActive)
-	{
-		Ui()->ClosePopupMenus();
-		m_MouseUnlocked = false;
-		if(m_LastMousePos.has_value())
-			SetUiMousePos(m_LastMousePos.value());
-		m_LastMousePos = Ui()->MousePos();
-		if(m_SoundboardDeleteConfirmIndex >= 0)
-		{
-			m_SoundboardDeleteConfirmIndex = -1;
-			if(m_SoundboardPanelRestoreAfterDeleteConfirm)
-			{
-				m_SoundboardPanelRestoreAfterDeleteConfirm = false;
-				SetSoundboardPanelActive(true);
-			}
-			if(m_DeactivateMenusAfterDeleteConfirm)
-			{
-				m_DeactivateMenusAfterDeleteConfirm = false;
-				GameClient()->m_Menus.SetActive(false);
-			}
-		}
-	}
+	const float BoxHeight = EntryCount * RowHeight + std::max(0, EntryCount - 1) * RowGap;
+	return {std::clamp(Layout.m_X, 0.0f, std::max(0.0f, HudWidth - BoxWidth)), std::clamp(Layout.m_Y, 0.0f, std::max(0.0f, HudHeight - BoxHeight)), BoxWidth, BoxHeight};
 }
 
 void CVoiceChat::StartVoice()
 {
+	const EVoiceNetOpen Net = OpenNetworking();
+	if(Net == EVoiceNetOpen::PENDING)
+	{
+		m_LastStartAttempt = 0;
+		if(m_RuntimeState != RUNTIME_RECONNECTING)
+			m_RuntimeState = RUNTIME_STARTING;
+		return;
+	}
+
 	if(m_LastStartAttempt == 0)
 		m_LastStartAttempt = time_get();
-	m_RuntimeState = m_RuntimeState == RUNTIME_RECONNECTING ? RUNTIME_RECONNECTING : RUNTIME_STARTING;
-	if(!OpenNetworking())
+	if(m_RuntimeState != RUNTIME_RECONNECTING)
+		m_RuntimeState = RUNTIME_STARTING;
+	if(Net != EVoiceNetOpen::READY)
 		return;
 	if(!OpenAudioDevices())
 	{
@@ -2430,14 +2274,53 @@ void CVoiceChat::StopVoice()
 	m_RuntimeState = RUNTIME_STOPPED;
 }
 
-bool CVoiceChat::OpenNetworking()
+bool CVoiceChat::IsHostLookupPending() const
+{
+	if(!m_pHostLookup || m_pHostLookup->Done())
+		return false;
+	const std::string ServerAddress = EffectiveServerAddress();
+	return str_comp(m_pHostLookup->Hostname(), ServerAddress.c_str()) == 0;
+}
+
+void CVoiceChat::ResetFailedHostLookup()
+{
+	if(!m_pHostLookup || !m_pHostLookup->Done())
+		return;
+	if(m_pHostLookup->State() == IJob::STATE_DONE && m_pHostLookup->Result() == 0)
+		return;
+	m_pHostLookup.reset();
+}
+
+CVoiceChat::EVoiceNetOpen CVoiceChat::OpenNetworking()
 {
 	const std::string ServerAddress = EffectiveServerAddress();
-	if(!BestClientVoice::ParseAddress(ServerAddress.c_str(), BestClientVoice::DEFAULT_PORT, m_ServerAddr))
+	NETADDR Resolved = NETADDR_ZEROED;
+	if(net_addr_from_str(&Resolved, ServerAddress.c_str()) == 0)
 	{
-		dbg_msg("voice", "invalid server address '%s'", EffectiveServerLabel());
-		return false;
+		if(Resolved.port == 0)
+			Resolved.port = BestClientVoice::DEFAULT_PORT;
 	}
+	else if(m_pHostLookup && str_comp(m_pHostLookup->Hostname(), ServerAddress.c_str()) == 0)
+	{
+		if(!m_pHostLookup->Done())
+			return EVoiceNetOpen::PENDING;
+		if(m_pHostLookup->State() != IJob::STATE_DONE || m_pHostLookup->Result() != 0)
+		{
+			dbg_msg("voice", "failed to resolve server address '%s'", EffectiveServerLabel());
+			return EVoiceNetOpen::FAILED;
+		}
+		Resolved = m_pHostLookup->Addr();
+		if(Resolved.port == 0)
+			Resolved.port = BestClientVoice::DEFAULT_PORT;
+	}
+	else
+	{
+		m_pHostLookup = std::make_shared<CHostLookup>(ServerAddress.c_str(), NETTYPE_ALL);
+		Engine()->AddJob(m_pHostLookup);
+		return EVoiceNetOpen::PENDING;
+	}
+
+	m_ServerAddr = Resolved;
 
 	NETADDR Bind = NETADDR_ZEROED;
 	Bind.type = NETTYPE_ALL;
@@ -2446,7 +2329,7 @@ bool CVoiceChat::OpenNetworking()
 	if(!m_Socket)
 	{
 		dbg_msg("voice", "failed to open UDP socket");
-		return false;
+		return EVoiceNetOpen::FAILED;
 	}
 	net_set_non_blocking(m_Socket);
 	m_HasServerAddr = true;
@@ -2462,14 +2345,17 @@ bool CVoiceChat::OpenNetworking()
 	m_SecondaryClientVoiceId = 0;
 	m_SecondarySendSequence = 0;
 	m_SecondaryHelloResetPending = false;
-	m_vOnlineServers.clear();
-	m_SelectedServerIndex = -1;
 	m_AdvertisedTeam = std::numeric_limits<int>::min();
+	m_ClientInstanceId = RandomUuid();
+	mem_zero(m_LinkToken, sizeof(m_LinkToken));
+	m_HasLinkToken = false;
+	m_OfficialRejected = false;
 	m_SecondaryAdvertisedTeam = std::numeric_limits<int>::min();
 	m_SecondaryAdvertisedRoomKey.clear();
 	m_SecondaryAdvertisedPlayerName.clear();
 	m_SecondaryAdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
-	return true;
+	m_SecondaryClientInstanceId = UUID_ZEROED;
+	return EVoiceNetOpen::READY;
 }
 
 void CVoiceChat::CloseNetworking()
@@ -2489,7 +2375,9 @@ void CVoiceChat::CloseNetworking()
 	m_AdvertisedPlayerName.clear();
 	m_AdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
 	m_AdvertisedTeam = std::numeric_limits<int>::min();
-	// Reset mod state on disconnect
+	m_ClientInstanceId = UUID_ZEROED;
+	mem_zero(m_LinkToken, sizeof(m_LinkToken));
+	m_HasLinkToken = false;
 	m_ModAuthed = false;
 	m_ModAuthFailed = false;
 	m_ModAuthPending = false;
@@ -2526,6 +2414,7 @@ bool CVoiceChat::OpenSecondaryNetworking()
 	m_SecondaryAdvertisedRoomKey.clear();
 	m_SecondaryAdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
 	m_SecondaryAdvertisedTeam = std::numeric_limits<int>::min();
+	m_SecondaryClientInstanceId = RandomUuid();
 	return true;
 }
 
@@ -2547,6 +2436,7 @@ void CVoiceChat::CloseSecondaryNetworking()
 	m_SecondaryAdvertisedPlayerName.clear();
 	m_SecondaryAdvertisedGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID - 1;
 	m_SecondaryAdvertisedTeam = std::numeric_limits<int>::min();
+	m_SecondaryClientInstanceId = UUID_ZEROED;
 }
 
 void CVoiceChat::CloseServerListPingSocket()
@@ -2599,7 +2489,6 @@ bool CVoiceChat::OpenAudioDevices()
 	}
 	else if(CaptureDeviceCount == 0)
 	{
-		// Keep voice chat usable for playback when the system has no microphone.
 		dbg_msg("voice", "no capture devices available, voice transmit disabled");
 	}
 	else
@@ -2716,7 +2605,7 @@ void CVoiceChat::TuneEncoderForNetwork()
 			continue;
 
 		LossAvg += std::clamp(Peer.m_LossEwma, 0.0f, 1.0f);
-		JitterMax = maximum(JitterMax, Peer.m_JitterMs);
+		JitterMax = std::max(JitterMax, Peer.m_JitterMs);
 		++ActivePeerCount;
 	}
 	if(ActivePeerCount > 0)
@@ -2874,32 +2763,28 @@ void CVoiceChat::UpdateAutoVoiceGroup()
 #endif
 void CVoiceChat::SendHello()
 {
-	if(!m_Socket || !m_HasServerAddr)
+	if(!m_Socket || !m_HasServerAddr || m_OfficialRejected)
 		return;
 
 	const std::string RoomKey = CurrentRoomKey();
 	const int LocalClientId = LocalGameClientId();
 	const int VoiceTeam = LocalVoiceTeam();
 	const uint64_t AuthTimestamp = CurrentHelloAuthTimestamp();
-	const uint16_t RoomKeySize = (uint16_t)minimum<size_t>(RoomKey.size(), BestClientVoice::MAX_ROOM_KEY_LENGTH);
+	const uint16_t RoomKeySize = (uint16_t)std::min<size_t>(RoomKey.size(), BestClientVoice::MAX_ROOM_KEY_LENGTH);
 
-	// Build hello body (without HMAC — server will challenge us)
 	std::vector<uint8_t> vBody;
 	vBody.reserve(20 + RoomKeySize + 2 + BestClientVoice::MAX_PLAYER_NAME_LENGTH);
-	BestClientVoice::WriteU16(vBody, BESTCLIENT_VERSIONNR);
+	BestClientVoice::WriteU16(vBody, (uint16_t)BestClientVoice::CLIENT_BUILD);
 	BestClientVoice::WriteU16(vBody, RoomKeySize);
 	vBody.insert(vBody.end(), RoomKey.begin(), RoomKey.begin() + RoomKeySize);
 	BestClientVoice::WriteS16(vBody, (int16_t)LocalClientId);
 	BestClientVoice::WriteS16(vBody, (int16_t)VoiceTeam);
 	BestClientVoice::WriteU64(vBody, AuthTimestamp);
-	// Append optional player name (new protocol extension; ignored by old servers)
+	const char *pName = nullptr;
 	if(LocalClientId >= 0 && LocalClientId < MAX_CLIENTS)
-	{
-		const char *pName = GameClient()->m_aClients[LocalClientId].m_aName;
-		WriteVoiceString(vBody, pName, BestClientVoice::MAX_PLAYER_NAME_LENGTH);
-	}
+		pName = GameClient()->m_aClients[LocalClientId].m_aName;
+	AppendHelloIdentity(vBody, LocalClientId, pName, m_ClientInstanceId, BestClientVoice::HELLO_CHANNEL_PRIMARY, nullptr);
 
-	// Save for PACKET_HELLO_RESPONSE
 	m_PendingHelloPayload = vBody;
 	m_ChallengeActive = false;
 
@@ -2922,28 +2807,27 @@ void CVoiceChat::SendHello()
 
 void CVoiceChat::SendHelloSecondary()
 {
-	if(!m_SecondarySocket || !m_HasServerAddr)
+	if(!m_SecondarySocket || !m_HasServerAddr || !m_HasLinkToken || m_OfficialRejected)
 		return;
 
 	const std::string RoomKey = CurrentRoomKey();
 	const int LocalClientId = LocalGameClientId();
 	const int VoiceTeam = LocalOwnVoiceTeam();
 	const uint64_t AuthTimestamp = CurrentHelloAuthTimestamp();
-	const uint16_t RoomKeySize = (uint16_t)minimum<size_t>(RoomKey.size(), BestClientVoice::MAX_ROOM_KEY_LENGTH);
+	const uint16_t RoomKeySize = (uint16_t)std::min<size_t>(RoomKey.size(), BestClientVoice::MAX_ROOM_KEY_LENGTH);
 
 	std::vector<uint8_t> vBody;
 	vBody.reserve(20 + RoomKeySize + 2 + BestClientVoice::MAX_PLAYER_NAME_LENGTH);
-	BestClientVoice::WriteU16(vBody, BESTCLIENT_VERSIONNR);
+	BestClientVoice::WriteU16(vBody, (uint16_t)BestClientVoice::CLIENT_BUILD);
 	BestClientVoice::WriteU16(vBody, RoomKeySize);
 	vBody.insert(vBody.end(), RoomKey.begin(), RoomKey.begin() + RoomKeySize);
 	BestClientVoice::WriteS16(vBody, (int16_t)LocalClientId);
 	BestClientVoice::WriteS16(vBody, (int16_t)VoiceTeam);
 	BestClientVoice::WriteU64(vBody, AuthTimestamp);
+	const char *pName = nullptr;
 	if(LocalClientId >= 0 && LocalClientId < MAX_CLIENTS)
-	{
-		const char *pName = GameClient()->m_aClients[LocalClientId].m_aName;
-		WriteVoiceString(vBody, pName, BestClientVoice::MAX_PLAYER_NAME_LENGTH);
-	}
+		pName = GameClient()->m_aClients[LocalClientId].m_aName;
+	AppendHelloIdentity(vBody, LocalClientId, pName, m_SecondaryClientInstanceId, BestClientVoice::HELLO_CHANNEL_SECONDARY, m_LinkToken);
 
 	m_SecondaryPendingHelloPayload = vBody;
 	m_SecondaryChallengeActive = false;
@@ -2970,9 +2854,8 @@ void CVoiceChat::SendHelloResponse(NETSOCKET Socket, const uint8_t *pNonce, cons
 	if(!Socket || !m_HasServerAddr)
 		return;
 
-	const std::string AuthKey = VoiceAuthKey();
+	const std::string &AuthKey = VoiceAuthKey();
 
-	// Build message: nonce ‖ hello_payload — HMAC input
 	std::vector<uint8_t> vHmacInput;
 	vHmacInput.reserve(BestClientVoice::CHALLENGE_NONCE_SIZE + vHelloPayload.size());
 	vHmacInput.insert(vHmacInput.end(), pNonce, pNonce + BestClientVoice::CHALLENGE_NONCE_SIZE);
@@ -2980,14 +2863,16 @@ void CVoiceChat::SendHelloResponse(NETSOCKET Socket, const uint8_t *pNonce, cons
 
 	const SHA256_DIGEST Proof = BestClientIndicator::ComputeHmacSha256(
 		AuthKey.c_str(), vHmacInput.data(), (int)vHmacInput.size());
+	const SHA256_DIGEST OfficialProof = BestClientIndicator::ComputeHmacSha256(
+		BESTCLIENT_OFFICIAL_CODE, vHmacInput.data(), (int)vHmacInput.size());
 
-	// PACKET_HELLO_RESPONSE: header + [u16 hello_payload_len] + hello_payload + [32-byte HMAC]
 	std::vector<uint8_t> vPacket;
-	vPacket.reserve(8 + 2 + vHelloPayload.size() + SHA256_DIGEST_LENGTH);
+	vPacket.reserve(8 + 2 + vHelloPayload.size() + SHA256_DIGEST_LENGTH * 2);
 	BestClientVoice::WriteHeader(vPacket, BestClientVoice::PACKET_HELLO_RESPONSE);
 	BestClientVoice::WriteU16(vPacket, (uint16_t)vHelloPayload.size());
 	vPacket.insert(vPacket.end(), vHelloPayload.begin(), vHelloPayload.end());
 	vPacket.insert(vPacket.end(), Proof.data, Proof.data + SHA256_DIGEST_LENGTH);
+	vPacket.insert(vPacket.end(), OfficialProof.data, OfficialProof.data + SHA256_DIGEST_LENGTH);
 
 	net_udp_send(Socket, &m_ServerAddr, vPacket.data(), (int)vPacket.size());
 }
@@ -3018,9 +2903,6 @@ void CVoiceChat::VoiceModAuth(const char *pKey)
 {
 	if(!m_Socket || !m_HasServerAddr || !m_Registered)
 		return;
-	// Store key locally — it is NEVER sent over the network.
-	// We send only a challenge request; the server replies with a nonce
-	// and we prove knowledge of the key via HMAC-SHA256(nonce, key).
 	m_PendingModKey = pKey;
 	m_ModAuthPending = true;
 	m_ModAuthFailed = false;
@@ -3029,13 +2911,6 @@ void CVoiceChat::VoiceModAuth(const char *pKey)
 	vPacket.reserve(6);
 	BestClientVoice::WriteHeader(vPacket, BestClientVoice::PACKET_MOD_AUTH_REQ);
 	net_udp_send(m_Socket, &m_ServerAddr, vPacket.data(), (int)vPacket.size());
-}
-
-void CVoiceChat::SendModAuthReq()
-{
-	if(!m_Socket || !m_HasServerAddr || !m_Registered)
-		return;
-	VoiceModAuth(m_ModKeyInput.GetString());
 }
 
 void CVoiceChat::SendModPlayerListReq()
@@ -3125,7 +3000,6 @@ void CVoiceChat::ProcessVoiceRelayPacket(const uint8_t *pRawData, int DataSize, 
 	{
 		if((int)m_Peers.size() >= BestClientVoice::MAX_VOICE_PEERS)
 			return;
-		// Recover quickly even if peer-list packets are delayed/lost for a while.
 		CRemotePeer &NewPeer = m_Peers[SenderId];
 		NewPeer.m_LastReceiveTick = time_get();
 		m_PeerVolumePercent.emplace(SenderId, 100);
@@ -3141,8 +3015,6 @@ void CVoiceChat::ProcessVoiceRelayPacket(const uint8_t *pRawData, int DataSize, 
 	Peer.m_Position = vec2((float)PosX, (float)PosY);
 	if(!IsVoiceTeamAudible(Team))
 	{
-		// Ignore packets from channels we are not subscribed to, but keep decoder state for
-		// the active channel to avoid breaking dual-stream team0 + own-team reception.
 		return;
 	}
 
@@ -3193,7 +3065,7 @@ void CVoiceChat::ProcessVoiceRelayPacket(const uint8_t *pRawData, int DataSize, 
 		const uint16_t Expected = (uint16_t)(Peer.m_LastSequence + 1);
 		const uint16_t MissingPackets = (uint16_t)(Sequence - Expected);
 		const int DeltaPackets = (int)MissingPackets + 1;
-		const float LossRatio = std::clamp(MissingPackets / (float)maximum(DeltaPackets, 1), 0.0f, 1.0f);
+		const float LossRatio = std::clamp(MissingPackets / (float)std::max(DeltaPackets, 1), 0.0f, 1.0f);
 		Peer.m_LossEwma = Peer.m_LossEwma <= 0.0f ? LossRatio : (0.9f * Peer.m_LossEwma + 0.1f * LossRatio);
 		if(MissingPackets > 0)
 		{
@@ -3206,7 +3078,6 @@ void CVoiceChat::ProcessVoiceRelayPacket(const uint8_t *pRawData, int DataSize, 
 			}
 			else
 			{
-				// If only one packet is missing, attempt Opus in-band FEC from the current packet.
 				if(MissingPackets == 1)
 				{
 					const int FecSamples = opus_decode(Peer.m_pDecoder, pRawData + Offset, OpusSize, aDecoded, BestClientVoice::FRAME_SIZE, 1);
@@ -3288,9 +3159,20 @@ void CVoiceChat::ProcessNetwork()
 			continue;
 		m_LastServerPacketTick = time_get();
 
+		if(Type == BestClientVoice::PACKET_AUTH_REJECT)
+		{
+			uint8_t Reason = 0;
+			if(!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Reason))
+				continue;
+			if(Reason == BestClientVoice::AUTH_REJECT_UNOFFICIAL)
+				m_OfficialRejected = true;
+			continue;
+		}
+
 		if(Type == BestClientVoice::PACKET_HELLO_CHALLENGE)
 		{
-			// Server is challenging us — read nonce and send HMAC response
+			if(m_OfficialRejected || m_PendingHelloPayload.empty())
+				continue;
 			if((int)(Offset + BestClientVoice::CHALLENGE_NONCE_SIZE) > DataSize)
 				continue;
 			mem_copy(m_ChallengeNonce, pRawData + Offset, BestClientVoice::CHALLENGE_NONCE_SIZE);
@@ -3301,9 +3183,18 @@ void CVoiceChat::ProcessNetwork()
 
 		if(Type == BestClientVoice::PACKET_HELLO_ACK)
 		{
+			if(m_PendingHelloPayload.empty())
+				continue;
 			uint16_t VoiceId = 0;
-			if(BestClientVoice::ReadU16(pRawData, DataSize, Offset, VoiceId))
+			uint16_t ServerFlags = 0;
+			if(BestClientVoice::ReadU16(pRawData, DataSize, Offset, VoiceId) && BestClientVoice::ReadU16(pRawData, DataSize, Offset, ServerFlags))
 			{
+				(void)ServerFlags;
+				if(Offset + BestClientVoice::LINK_TOKEN_SIZE <= DataSize)
+				{
+					mem_copy(m_LinkToken, pRawData + Offset, BestClientVoice::LINK_TOKEN_SIZE);
+					m_HasLinkToken = true;
+				}
 				const bool FullReset = m_HelloResetPending || !m_Registered || (m_ClientVoiceId != 0 && m_ClientVoiceId != VoiceId);
 				if(FullReset)
 				{
@@ -3378,7 +3269,6 @@ void CVoiceChat::ProcessNetwork()
 					if(It->second.m_pDecoder)
 						opus_decoder_destroy(It->second.m_pDecoder);
 					m_PeerVolumePercent.erase(It->first);
-					m_PeerVolumeSliderButtons.erase(It->first);
 					It = m_Peers.erase(It);
 				}
 				else
@@ -3432,7 +3322,6 @@ void CVoiceChat::ProcessNetwork()
 					if(It->second.m_pDecoder)
 						opus_decoder_destroy(It->second.m_pDecoder);
 					m_PeerVolumePercent.erase(It->first);
-					m_PeerVolumeSliderButtons.erase(It->first);
 					It = m_Peers.erase(It);
 				}
 				else
@@ -3444,255 +3333,8 @@ void CVoiceChat::ProcessNetwork()
 			continue;
 		}
 
-#if 0
-		if(Type == BestClientVoice::PACKET_GROUP_LIST)
-		{
-			if(!m_ServerSupportsGroups)
-				continue;
-
-			uint16_t GroupCount = 0;
-			if(!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupCount))
-				continue;
-
-			m_VoiceGroups.clear();
-			m_VoiceGroupNameToId.clear();
-			for(uint16_t i = 0; i < GroupCount; ++i)
-			{
-				uint16_t GroupId = 0;
-				uint8_t Privacy = VOICE_GROUP_PRIVATE;
-				uint16_t Members = 0;
-				std::string Name;
-				if(!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupId) ||
-					!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Privacy) ||
-					!BestClientVoice::ReadU16(pRawData, DataSize, Offset, Members) ||
-					!ReadVoiceString(pRawData, DataSize, Offset, Name))
-				{
-					m_VoiceGroups.clear();
-					m_VoiceGroupNameToId.clear();
-					break;
-				}
-
-				SVoiceGroupInfo Info;
-				Info.m_Name = Name;
-				Info.m_Private = Privacy == VOICE_GROUP_PRIVATE;
-				Info.m_Members = (int)Members;
-				m_VoiceGroups[GroupId] = Info;
-
-				const std::string Key = NormalizeVoiceGroupNameKey(Name.c_str());
-				if(!Key.empty())
-					m_VoiceGroupNameToId[Key] = GroupId;
-			}
-
-			if(m_PrintGroupListOnNext)
-			{
-				m_PrintGroupListOnNext = false;
-				GameClient()->m_Chat.Echo("Voice groups:");
-				std::vector<uint16_t> vIds;
-				vIds.reserve(m_VoiceGroups.size());
-				for(const auto &Pair : m_VoiceGroups)
-					vIds.push_back(Pair.first);
-				std::sort(vIds.begin(), vIds.end());
-				for(uint16_t GroupId : vIds)
-				{
-					const auto It = m_VoiceGroups.find(GroupId);
-					if(It == m_VoiceGroups.end())
-						continue;
-					const SVoiceGroupInfo &Info = It->second;
-					char aBuf[256];
-					str_format(aBuf, sizeof(aBuf), "  %s (%s) members=%d", Info.m_Name.c_str(), Info.m_Private ? "private" : "public", Info.m_Members);
-					GameClient()->m_Chat.Echo(aBuf);
-				}
-			}
-			continue;
-		}
-
-		if(Type == BestClientVoice::PACKET_GROUP_INVITE_EVT)
-		{
-			if(!m_ServerSupportsGroups)
-				continue;
-
-			uint16_t GroupId = 0;
-			uint8_t Privacy = VOICE_GROUP_PRIVATE;
-			std::string Name;
-			int16_t InviterGameClientId = BestClientVoice::INVALID_GAME_CLIENT_ID;
-			if(!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupId) ||
-				!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Privacy) ||
-				!ReadVoiceString(pRawData, DataSize, Offset, Name) ||
-				!BestClientVoice::ReadS16(pRawData, DataSize, Offset, InviterGameClientId))
-				continue;
-
-			m_PendingInviteGroupId = GroupId;
-			m_PendingInviteGroupName = Name;
-			char aBuf[256];
-			str_format(aBuf, sizeof(aBuf), "Вас пригласили в voicegroup \"%s\" (%s). Напишите !voicegroup join", Name.c_str(), Privacy == VOICE_GROUP_PRIVATE ? "private" : "public");
-			GameClient()->m_Chat.Echo(aBuf);
-			continue;
-		}
-
-		if(Type == BestClientVoice::PACKET_GROUP_CREATE_ACK)
-		{
-			if(!m_ServerSupportsGroups)
-				continue;
-
-			uint8_t Status = VOICE_GROUP_STATUS_INVALID;
-			uint16_t GroupId = 0;
-			uint8_t Privacy = VOICE_GROUP_PRIVATE;
-			std::string Name;
-			if(!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Status) ||
-				!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupId) ||
-				!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Privacy) ||
-				!ReadVoiceString(pRawData, DataSize, Offset, Name))
-				continue;
-
-			const std::string NameKey = NormalizeVoiceGroupNameKey(Name.c_str());
-			if(Status == VOICE_GROUP_STATUS_OK)
-			{
-				SVoiceGroupInfo Info;
-				Info.m_Name = Name;
-				Info.m_Private = Privacy == VOICE_GROUP_PRIVATE;
-				Info.m_Members = 0;
-				m_VoiceGroups[GroupId] = Info;
-				if(!NameKey.empty())
-					m_VoiceGroupNameToId[NameKey] = GroupId;
-
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "Voicegroup create: ok (%s)", Name.c_str());
-				GameClient()->m_Chat.Echo(aBuf);
-
-				if(!m_PendingCreateNameKey.empty() && m_PendingCreateNameKey == NameKey)
-				{
-					const bool Manual = m_PendingCreateManual;
-					m_PendingCreateNameKey.clear();
-					m_PendingCreateManual = false;
-					SendGroupJoinById(GroupId, Manual, false);
-				}
-			}
-			else
-			{
-				GameClient()->m_Chat.Echo(Status == VOICE_GROUP_STATUS_EXISTS ? "Voicegroup create: уже существует" : "Voicegroup create: ошибка");
-				m_PendingCreateNameKey.clear();
-				m_PendingCreateManual = false;
-			}
-			continue;
-		}
-
-		if(Type == BestClientVoice::PACKET_GROUP_JOIN_ACK)
-		{
-			if(!m_ServerSupportsGroups)
-				continue;
-
-			uint8_t Status = VOICE_GROUP_STATUS_INVALID;
-			uint16_t GroupId = 0;
-			uint8_t Privacy = VOICE_GROUP_PRIVATE;
-			std::string Name;
-			if(!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Status) ||
-				!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupId) ||
-				!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Privacy) ||
-				!ReadVoiceString(pRawData, DataSize, Offset, Name))
-				continue;
-
-			const std::string NameKey = NormalizeVoiceGroupNameKey(Name.c_str());
-			const bool PendingManual = m_PendingJoinManual;
-			const bool PendingConsumeInvite = m_PendingJoinConsumeInvite;
-			const std::string PendingJoinKey = m_PendingJoinNameKey;
-			m_PendingJoinNameKey.clear();
-			m_PendingJoinManual = false;
-			m_PendingJoinConsumeInvite = false;
-
-			if(Status == VOICE_GROUP_STATUS_OK)
-			{
-				m_CurrentVoiceGroupId = GroupId;
-				m_CurrentVoiceGroupNameKey = NameKey;
-				m_ManualGroupActive = PendingManual;
-				if(PendingConsumeInvite)
-				{
-					m_PendingInviteGroupId.reset();
-					m_PendingInviteGroupName.clear();
-					m_ManualGroupActive = true;
-				}
-
-				SVoiceGroupInfo Info;
-				Info.m_Name = Name;
-				Info.m_Private = Privacy == VOICE_GROUP_PRIVATE;
-				Info.m_Members = 0;
-				m_VoiceGroups[GroupId] = Info;
-				if(!NameKey.empty())
-					m_VoiceGroupNameToId[NameKey] = GroupId;
-
-				// Drop old peers immediately (switching groups must isolate audio right away).
-				ClearPeerState();
-				if(m_PlaybackDevice)
-					SDL_ClearQueuedAudio(m_PlaybackDevice);
-
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "Voicegroup: joined %s (%s)", Name.c_str(), Info.m_Private ? "private" : "public");
-				GameClient()->m_Chat.Echo(aBuf);
-			}
-			else
-			{
-				if(Status == VOICE_GROUP_STATUS_NOT_INVITED)
-					GameClient()->m_Chat.Echo("Voicegroup join: нужен инвайт");
-				else if(Status == VOICE_GROUP_STATUS_FORBIDDEN)
-					GameClient()->m_Chat.Echo("Voicegroup join: запрещено");
-				else if(Status == VOICE_GROUP_STATUS_NOT_FOUND)
-					GameClient()->m_Chat.Echo("Voicegroup join: не найдено");
-				else
-					GameClient()->m_Chat.Echo("Voicegroup join: ошибка");
-
-				// Auto team group: if missing, create it once.
-				if(!PendingManual && Status == VOICE_GROUP_STATUS_NOT_FOUND && !PendingJoinKey.empty())
-				{
-					if(str_startswith(PendingJoinKey.c_str(), "team") && PendingJoinKey != "team0")
-					{
-						const int64_t NowTick = time_get();
-						const bool Recently = (m_LastAutoTeamCreateTick > 0 && NowTick - m_LastAutoTeamCreateTick < time_freq() * 2 && m_LastAutoTeamCreateNameKey == PendingJoinKey);
-						if(!Recently)
-						{
-							m_LastAutoTeamCreateTick = NowTick;
-							m_LastAutoTeamCreateNameKey = PendingJoinKey;
-							m_PendingCreateNameKey = PendingJoinKey;
-							m_PendingCreateManual = false;
-							SendGroupCreate(PendingJoinKey, true);
-						}
-					}
-				}
-			}
-			continue;
-		}
-
-		if(Type == BestClientVoice::PACKET_GROUP_SET_PRIVACY_ACK)
-		{
-			if(!m_ServerSupportsGroups)
-				continue;
-
-			uint8_t Status = VOICE_GROUP_STATUS_INVALID;
-			uint16_t GroupId = 0;
-			uint8_t Privacy = VOICE_GROUP_PRIVATE;
-			if(!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Status) ||
-				!BestClientVoice::ReadU16(pRawData, DataSize, Offset, GroupId) ||
-				!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Privacy))
-				continue;
-
-			if(Status == VOICE_GROUP_STATUS_OK)
-			{
-				auto It = m_VoiceGroups.find(GroupId);
-				if(It != m_VoiceGroups.end())
-					It->second.m_Private = Privacy == VOICE_GROUP_PRIVATE;
-				GameClient()->m_Chat.Echo(Privacy == VOICE_GROUP_PRIVATE ? "Voicegroup: set private" : "Voicegroup: set public");
-			}
-			else
-			{
-				GameClient()->m_Chat.Echo("Voicegroup privacy: ошибка");
-			}
-			continue;
-		}
-
-#endif
-		// Moderator control packets
 		if(Type == BestClientVoice::PACKET_MOD_AUTH_CHALLENGE)
 		{
-			// Server sent a nonce — respond with HMAC-SHA256(nonce, mod_key)
-			// The raw key is never sent over the network
 			if(!m_ModAuthPending || m_PendingModKey.empty())
 				continue;
 			if(DataSize - Offset < BestClientVoice::MOD_NONCE_SIZE)
@@ -3701,7 +3343,7 @@ void CVoiceChat::ProcessNetwork()
 
 			const SHA256_DIGEST Proof = BestClientIndicator::ComputeHmacSha256(
 				m_PendingModKey.c_str(), pNonce, BestClientVoice::MOD_NONCE_SIZE);
-			m_PendingModKey.clear(); // key no longer needed; erase from memory
+			m_PendingModKey.clear();
 
 			std::vector<uint8_t> vResp;
 			vResp.reserve(6 + SHA256_DIGEST_LENGTH);
@@ -3722,7 +3364,7 @@ void CVoiceChat::ProcessNetwork()
 				{
 					m_ModAuthed = true;
 					m_ModAuthFailed = false;
-					m_LastModPlayerListReqTick = 0; // trigger immediate refresh
+					m_LastModPlayerListReqTick = 0;
 				}
 				else
 				{
@@ -3792,11 +3434,10 @@ void CVoiceChat::ProcessNetwork()
 		{
 			const int64_t NowTick = time_get();
 			m_IsMutedByMod = true;
-			// Show chat notification at most once every 3 seconds to avoid spam
 			if(m_MutedByModNotifyTick == 0 || NowTick - m_MutedByModNotifyTick > time_freq() * 3)
 			{
 				m_MutedByModNotifyTick = NowTick;
-				GameClient()->m_Chat.Echo(BCLocalize("You are muted. Your voice was muted by a moderator."));
+				GameClient()->m_Chat.Echo(Localize("You are muted. Your voice was muted by a moderator."));
 			}
 			continue;
 		}
@@ -3835,8 +3476,20 @@ void CVoiceChat::ProcessSecondaryNetwork()
 			continue;
 		m_SecondaryLastServerPacketTick = time_get();
 
+		if(Type == BestClientVoice::PACKET_AUTH_REJECT)
+		{
+			uint8_t Reason = 0;
+			if(!BestClientVoice::ReadU8(pRawData, DataSize, Offset, Reason))
+				continue;
+			if(Reason == BestClientVoice::AUTH_REJECT_UNOFFICIAL)
+				m_OfficialRejected = true;
+			continue;
+		}
+
 		if(Type == BestClientVoice::PACKET_HELLO_CHALLENGE)
 		{
+			if(m_OfficialRejected || m_SecondaryPendingHelloPayload.empty())
+				continue;
 			if((int)(Offset + BestClientVoice::CHALLENGE_NONCE_SIZE) > DataSize)
 				continue;
 			mem_copy(m_SecondaryChallengeNonce, pRawData + Offset, BestClientVoice::CHALLENGE_NONCE_SIZE);
@@ -3847,6 +3500,8 @@ void CVoiceChat::ProcessSecondaryNetwork()
 
 		if(Type == BestClientVoice::PACKET_HELLO_ACK)
 		{
+			if(m_SecondaryPendingHelloPayload.empty())
+				continue;
 			uint16_t VoiceId = 0;
 			if(BestClientVoice::ReadU16(pRawData, DataSize, Offset, VoiceId))
 			{
@@ -3939,14 +3594,12 @@ void CVoiceChat::ProcessCapture()
 		m_LastProcessCaptureTick = time_get();
 		m_WasTransmitActive = false;
 		m_AutoActivationUntilTick = 0;
-		m_VadSpeechScore = 0.0f;
-		m_VadLastActivationLevel = 0.0f;
 		m_AutoNsNoiseFloor = 0.0f;
 		m_AutoNsGate = 1.0f;
 		m_AutoHpfPrevIn = 0.0f;
 		m_AutoHpfPrevOut = 0.0f;
 		m_AutoCompEnv = 0.0f;
-		m_MicLevel = mix(m_MicLevel, 0.0f, 0.25f);
+		m_MicLevelTarget = mix(m_MicLevelTarget, 0.0f, 0.25f);
 		m_CapturePcm.Clear();
 		m_MicMonitorPcm.Clear();
 		if(SDL_GetQueuedAudioSize(m_CaptureDevice) > 0)
@@ -3958,13 +3611,12 @@ void CVoiceChat::ProcessCapture()
 		m_LastProcessCaptureTick = time_get();
 		m_WasTransmitActive = false;
 		m_AutoActivationUntilTick = 0;
-		m_VadSpeechScore = 0.0f;
 		m_AutoNsNoiseFloor = 0.0f;
 		m_AutoNsGate = 1.0f;
 		m_AutoHpfPrevIn = 0.0f;
 		m_AutoHpfPrevOut = 0.0f;
 		m_AutoCompEnv = 0.0f;
-		m_MicLevel = mix(m_MicLevel, 0.0f, 0.25f);
+		m_MicLevelTarget = mix(m_MicLevelTarget, 0.0f, 0.25f);
 		if(SDL_GetQueuedAudioSize(m_CaptureDevice) > 0)
 			SDL_ClearQueuedAudio(m_CaptureDevice);
 		return;
@@ -4010,6 +3662,8 @@ void CVoiceChat::ProcessCapture()
 			{
 				dbg_msg("voice", "capture stalled, restarting voice pipeline");
 				StopVoice();
+				m_LastStartAttempt = 0;
+				ResetFailedHostLookup();
 				m_RuntimeState = RUNTIME_RECONNECTING;
 				StartVoice();
 				m_LastProcessCaptureTick = Now;
@@ -4021,7 +3675,7 @@ void CVoiceChat::ProcessCapture()
 			m_LastProcessCaptureTick = Now;
 		}
 
-		m_MicLevel = mix(m_MicLevel, 0.0f, 0.08f);
+		m_MicLevelTarget = mix(m_MicLevelTarget, 0.0f, 0.08f);
 	}
 
 	while(m_CapturePcm.Size() >= (size_t)BestClientVoice::FRAME_SIZE)
@@ -4038,10 +3692,10 @@ void CVoiceChat::ProcessCapture()
 		{
 			const int Scaled = (aFrameRaw[i] * MicGainPercent) / 100;
 			aScaled[i] = Scaled;
-			PeakBeforeLimiter = maximum(PeakBeforeLimiter, absolute(Scaled));
+			PeakBeforeLimiter = std::max(PeakBeforeLimiter, absolute(Scaled));
 		}
 		const int TargetPeak = 30000;
-		const float RequiredLimiterScale = (PeakBeforeLimiter > TargetPeak && PeakBeforeLimiter > 0) ? (TargetPeak / (float)PeakBeforeLimiter) : 1.0f;
+		const float RequiredLimiterScale = PeakBeforeLimiter > TargetPeak ? (TargetPeak / (float)PeakBeforeLimiter) : 1.0f;
 		if(RequiredLimiterScale < m_MicLimiterGain)
 			m_MicLimiterGain = mix(m_MicLimiterGain, RequiredLimiterScale, 0.45f);
 		else
@@ -4053,13 +3707,12 @@ void CVoiceChat::ProcessCapture()
 		{
 			const int Out = round_to_int(aScaled[i] * m_MicLimiterGain);
 			aFrame[i] = (int16_t)std::clamp(Out, (int)std::numeric_limits<int16_t>::min(), (int)std::numeric_limits<int16_t>::max());
-			Peak = maximum(Peak, absolute(Out));
+			Peak = std::max(Peak, absolute(Out));
 		}
 
 		const bool AutoMode = g_Config.m_BcVoiceChatActivationMode == 0;
 		if(AutoMode)
 		{
-			// Rushie auto chain before VAD decision: noise suppressor + HPF/compressor.
 			ApplyAutoNoiseSuppressorSimple(aFrame, BestClientVoice::FRAME_SIZE, 0.50f, m_AutoNsNoiseFloor, m_AutoNsGate);
 			ApplyAutoHpfCompressor(aFrame, BestClientVoice::FRAME_SIZE, m_AutoHpfPrevIn, m_AutoHpfPrevOut, m_AutoCompEnv);
 
@@ -4077,21 +3730,36 @@ void CVoiceChat::ProcessCapture()
 		}
 
 		int64_t AvgLevel = 0;
-		for(int i = 0; i < BestClientVoice::FRAME_SIZE; ++i)
-			AvgLevel += absolute(aFrame[i]);
+		for(const int16_t Sample : aFrame)
+			AvgLevel += absolute(Sample);
 		AvgLevel /= BestClientVoice::FRAME_SIZE;
 		const float LevelLinear = std::clamp((float)AvgLevel / 32767.0f, 0.0f, 1.0f);
 		const float PeakLinear = std::clamp((float)Peak / 32767.0f, 0.0f, 1.0f);
-		const float MicLevelScale = 2.0f;
+		const float MicLevelScale = 4.0f;
 		const float LevelLinearScaled = std::clamp(LevelLinear * MicLevelScale, 0.0f, 1.0f);
-		m_MicLevel = mix(m_MicLevel, LevelLinearScaled, 0.2f);
+		m_MicLevelTarget = LevelLinearScaled;
 
 		if(g_Config.m_BcVoiceChatMicCheck)
 			m_MicMonitorPcm.PushBack(aFrame, BestClientVoice::FRAME_SIZE);
 
 		if(!ShouldTransmit())
 		{
-			m_WasTransmitActive = false;
+			if(m_OfficialRejected)
+			{
+				bool Attempt = false;
+				if(g_Config.m_BcVoiceChatActivationMode == 1)
+					Attempt = m_PushToTalkPressed;
+				else
+				{
+					const float VadThreshold = std::clamp(g_Config.m_BcVoiceChatVadThreshold / 100.0f, 0.0f, 1.0f);
+					Attempt = VadThreshold <= 0.0f || PeakLinear >= VadThreshold;
+				}
+				if(Attempt && !m_WasTransmitActive)
+					NotifyUnofficialTalkAttempt();
+				m_WasTransmitActive = Attempt;
+			}
+			else
+				m_WasTransmitActive = false;
 			m_AutoActivationUntilTick = 0;
 			m_VadSpeechScore = 0.0f;
 			m_AutoNsNoiseFloor = 0.0f;
@@ -4114,14 +3782,14 @@ void CVoiceChat::ProcessCapture()
 			// Rushie-style VAD: simple peak threshold + release delay.
 			const float VadThreshold = std::clamp(g_Config.m_BcVoiceChatVadThreshold / 100.0f, 0.0f, 1.0f);
 			const int VadReleaseMs = std::clamp(g_Config.m_BcVoiceChatVadReleaseDelayMs, 0, 1000);
-			const int64_t VadReleaseTicks = (int64_t)time_freq() * VadReleaseMs / 1000;
+			const int64_t VadReleaseTicks = time_freq() * VadReleaseMs / 1000;
 			const bool Trigger = VadThreshold <= 0.0f || PeakLinear >= VadThreshold;
 
 			m_VadLastActivationLevel = PeakLinear;
 			if(Trigger)
 			{
 				Active = true;
-				m_AutoActivationUntilTick = VadReleaseTicks > 0 ? NowTick + VadReleaseTicks : 0;
+				m_AutoActivationUntilTick = NowTick + std::max<int64_t>(VadReleaseTicks, 1);
 			}
 			else if(VadReleaseTicks > 0 && m_AutoActivationUntilTick > 0 && NowTick <= m_AutoActivationUntilTick)
 			{
@@ -4144,8 +3812,6 @@ void CVoiceChat::ProcessCapture()
 			opus_encoder_ctl(m_pEncoder, OPUS_RESET_STATE);
 			m_WasTransmitActive = true;
 		}
-
-		AppendVoiceRecordSamples(LocalGameClientId(), aFrame, BestClientVoice::FRAME_SIZE);
 
 		uint8_t aEncoded[BestClientVoice::MAX_OPUS_PACKET_SIZE];
 		const int EncodedSize = opus_encode(m_pEncoder, aFrame, BestClientVoice::FRAME_SIZE, aEncoded, (int)sizeof(aEncoded));
@@ -4204,12 +3870,13 @@ void CVoiceChat::ProcessPlayback()
 		int aMix[BestClientVoice::FRAME_SIZE * 2];
 		mem_zero(aMix, sizeof(aMix));
 
+		bool MixedAnySamples = false;
 		const float MicCheckGain = g_Config.m_BcVoiceChatMicCheck ? 0.75f * MasterVolume : 0.0f;
 		if(MicCheckGain <= 0.0f)
 		{
-			m_MicMonitorPcm.DiscardFront(minimum(m_MicMonitorPcm.Size(), (size_t)BestClientVoice::FRAME_SIZE));
+			m_MicMonitorPcm.DiscardFront(std::min(m_MicMonitorPcm.Size(), (size_t)BestClientVoice::FRAME_SIZE));
 		}
-		else
+		else if(m_MicMonitorPcm.Size() >= (size_t)BestClientVoice::FRAME_SIZE)
 		{
 			int16_t aMicFrame[BestClientVoice::FRAME_SIZE] = {};
 			const size_t MicSamples = m_MicMonitorPcm.PopFront(aMicFrame, BestClientVoice::FRAME_SIZE);
@@ -4219,6 +3886,7 @@ void CVoiceChat::ProcessPlayback()
 				aMix[i * 2u] += Mixed;
 				aMix[i * 2u + 1] += Mixed;
 			}
+			MixedAnySamples = true;
 		}
 
 		for(auto &PeerPair : m_Peers)
@@ -4249,32 +3917,18 @@ void CVoiceChat::ProcessPlayback()
 				aMix[i * 2u] += Mixed;
 				aMix[i * 2u + 1] += Mixed;
 			}
+			if(PeerSamples > 0)
+				MixedAnySamples = true;
 		}
 
-		for(size_t i = 0; i < (size_t)BestClientVoice::FRAME_SIZE; ++i)
-		{
-			int32_t SoundboardSample = 0;
-			for(auto &Play : m_vSoundboardPlayInstances)
-			{
-				if(Play.m_LocalPlayQueued >= Play.m_vPcm.size())
-					continue;
-				SoundboardSample += Play.m_vPcm[Play.m_LocalPlayQueued];
-				Play.m_LocalPlayQueued++;
-			}
-			if(SoundboardSample != 0)
-			{
-				const int Mixed = (int)(SoundboardSample * MasterVolume);
-				aMix[i * 2u] += Mixed;
-				aMix[i * 2u + 1] += Mixed;
-			}
-		}
+		if(!MixedAnySamples)
+			break;
 
 		int64_t Peak = 0;
-		for(int i = 0; i < BestClientVoice::FRAME_SIZE * 2; ++i)
+		for(const int64_t Sample : aMix)
 		{
-			const int64_t Sample = aMix[i];
 			const int64_t Abs = Sample < 0 ? -Sample : Sample;
-			Peak = maximum<int64_t>(Peak, Abs);
+			Peak = std::max<int64_t>(Peak, Abs);
 		}
 
 		const float ClipScale = Peak > (int)std::numeric_limits<int16_t>::max() ? ((float)std::numeric_limits<int16_t>::max() / (float)Peak) : 1.0f;
@@ -4323,10 +3977,38 @@ void CVoiceChat::CleanupPeers()
 
 void CVoiceChat::BeginReconnect()
 {
+	SendGoodbye();
+	SendGoodbyeSecondary();
+	DrainUdp(m_Socket);
+	DrainUdp(m_SecondarySocket);
 	m_RuntimeState = RUNTIME_RECONNECTING;
-	StopVoice();
-	m_RuntimeState = RUNTIME_RECONNECTING;
-	StartVoice();
+	m_Registered = false;
+	m_ClientVoiceId = 0;
+	m_LastHelloTick = time_get();
+	m_LastHeartbeatTick = m_LastHelloTick;
+	m_LastServerPacketTick = 0;
+	m_HelloResetPending = true;
+	m_ChallengeActive = false;
+	m_PendingHelloPayload.clear();
+	m_SecondaryRegistered = false;
+	m_SecondaryClientVoiceId = 0;
+	m_SecondaryLastHelloTick = m_LastHelloTick;
+	m_SecondaryLastHeartbeatTick = m_LastHelloTick;
+	m_SecondaryLastServerPacketTick = 0;
+	m_SecondaryHelloResetPending = true;
+	m_SecondaryChallengeActive = false;
+	m_SecondaryPendingHelloPayload.clear();
+	mem_zero(m_LinkToken, sizeof(m_LinkToken));
+	m_HasLinkToken = false;
+	m_ModAuthed = false;
+	m_ModAuthFailed = false;
+	m_ModAuthPending = false;
+	m_PendingModKey.clear();
+	m_vModPlayers.clear();
+	m_LastModPlayerListReqTick = 0;
+	ClearPeerState();
+	if(m_PlaybackDevice)
+		SDL_ClearQueuedAudio(m_PlaybackDevice);
 }
 
 void CVoiceChat::InvalidatePeerCaches(bool MappingDirty, bool TalkingDirty)
@@ -4444,6 +4126,17 @@ void CVoiceChat::RefreshTalkingCache()
 	m_TalkingStateDirty = false;
 }
 
+void CVoiceChat::NotifyUnofficialTalkAttempt()
+{
+	if(!m_OfficialRejected || g_Config.m_BcVoiceChatEnable == 0 || g_Config.m_BcVoiceChatMicMuted || IsInGameOnlyBlocked())
+		return;
+	const int64_t Now = time_get();
+	if(m_LastUnofficialNoticeTick != 0 && Now - m_LastUnofficialNoticeTick < time_freq())
+		return;
+	m_LastUnofficialNoticeTick = Now;
+	GameClient()->m_Chat.Echo(Localize("Voice chat is only for the original BestClient. Your client was detected as fake."));
+}
+
 bool CVoiceChat::ShouldTransmit() const
 {
 	if(!m_Registered)
@@ -4472,33 +4165,9 @@ bool CVoiceChat::HasPendingPlaybackAudio() const
 {
 	if(g_Config.m_BcVoiceChatMicCheck && m_MicMonitorPcm.Size() > 0)
 		return true;
-	for(const auto &PeerPair : m_Peers)
-	{
-		if(PeerPair.second.m_DecodedPcm.Size() > 0)
-			return true;
-	}
-	for(const auto &Play : m_vSoundboardPlayInstances)
-	{
-		if(Play.m_LocalPlayQueued < Play.m_vPcm.size())
-			return true;
-	}
-	return false;
-}
-
-bool CVoiceChat::HasRecentVoiceActivity(int64_t Now) const
-{
-	if(m_PushToTalkPressed)
-		return true;
-	if(g_Config.m_BcVoiceChatActivationMode == 0 && m_AutoActivationUntilTick > 0 && Now <= m_AutoActivationUntilTick)
-		return true;
-	if(HasPendingPlaybackAudio())
-		return true;
-	for(const auto &PeerPair : m_Peers)
-	{
-		if(PeerPair.second.m_LastVoiceTick > 0 && Now - PeerPair.second.m_LastVoiceTick <= VOICE_IDLE_SHUTDOWN_SECONDS * time_freq())
-			return true;
-	}
-	return false;
+	return std::ranges::any_of(m_Peers, [](const auto &PeerPair) {
+		return PeerPair.second.m_DecodedPcm.Size() > 0;
+	});
 }
 
 bool CVoiceChat::ShouldKeepVoicePipelineActive() const
@@ -4532,7 +4201,7 @@ int CVoiceChat::LocalVoiceTeam() const
 
 int CVoiceChat::LocalOwnVoiceTeam() const
 {
-	return maximum(LocalTeam(), 0);
+	return std::max(LocalTeam(), 0);
 }
 
 bool CVoiceChat::IsUseTeam0Mode() const
@@ -4570,7 +4239,7 @@ bool CVoiceChat::IsUcIncludeOwnTeamMode() const
 
 bool CVoiceChat::IsVoiceTeamAudible(int Team) const
 {
-	const int NormalizedTeam = maximum(Team, 0);
+	const int NormalizedTeam = std::max(Team, 0);
 	const int OwnTeam = LocalOwnVoiceTeam();
 
 	if(IsUcTeamOverrideMode())
@@ -4711,30 +4380,12 @@ bool CVoiceChat::IsClientTalking(int ClientId) const
 	// Local speaking state should not depend on peer mapping.
 	if(IsLocalClient)
 	{
-		// Soundboard playback that is injected into voice should also show local talking.
-		if(m_Registered && !IsInGameOnlyBlocked())
-		{
-			const int64_t NowTick = time_get();
-			for(const auto &Play : m_vSoundboardPlayInstances)
-			{
-				if(!Play.m_SendToVoice)
-					continue;
-				const int64_t Elapsed = NowTick - Play.m_StartTick;
-				const int64_t TimeDoneSamples = Elapsed > 0 ? (Elapsed * BestClientVoice::SAMPLE_RATE / time_freq()) : 0;
-				const bool TimeDone = (size_t)TimeDoneSamples >= Play.m_vPcm.size() + (size_t)BestClientVoice::FRAME_SIZE;
-				if(!TimeDone && Play.m_VoiceInjectPos < Play.m_vPcm.size())
-					return true;
-			}
-		}
-
 		if(g_Config.m_BcVoiceChatMicMuted)
 			return false;
 
-		// Light up while push-to-talk is held.
 		if(g_Config.m_BcVoiceChatActivationMode == 1)
 			return m_PushToTalkPressed;
 
-		// Automatic activation: light up while VAD is active (incl. hangover).
 		const int64_t NowTick = time_get();
 		return m_AutoActivationUntilTick > 0 && NowTick <= m_AutoActivationUntilTick;
 	}
@@ -4746,13 +4397,28 @@ bool CVoiceChat::IsClientTalking(int ClientId) const
 	if(!NameKey.empty() && m_MutedNameKeys.find(NameKey) != m_MutedNameKeys.end())
 		return false;
 
-	for(const STalkingEntry &Entry : m_vTalkingEntries)
-	{
-		if(!Entry.m_IsLocal && Entry.m_ClientId == ClientId)
-			return true;
-	}
+	return std::ranges::any_of(m_vTalkingEntries, [ClientId](const STalkingEntry &Entry) {
+		return !Entry.m_IsLocal && Entry.m_ClientId == ClientId;
+	});
+}
 
-	return false;
+bool CVoiceChat::IsNameMuted(const char *pName) const
+{
+	const std::string Key = NormalizeVoiceNameKey(pName);
+	if(Key.empty())
+		return false;
+	return m_MutedNameKeys.find(Key) != m_MutedNameKeys.end();
+}
+
+int CVoiceChat::GetNameVolumePercent(const char *pName) const
+{
+	const std::string Key = NormalizeVoiceNameKey(pName);
+	if(Key.empty())
+		return 100;
+	const auto It = m_NameVolumePercent.find(Key);
+	if(It == m_NameVolumePercent.end())
+		return 100;
+	return std::clamp(It->second, 1, 100);
 }
 
 std::optional<int> CVoiceChat::GetClientVolumePercent(int ClientId) const
@@ -5679,7 +5345,7 @@ void CVoiceChat::FetchServerList()
 	m_pServerListTask->Timeout(CTimeout{10000, 0, 500, 5});
 	m_pServerListTask->LogProgress(HTTPLOG::NONE);
 	m_pServerListTask->IpResolve(IPRESOLVE::V4);
-	m_pServerListTask->VerifyPeer(false); // allow self-signed/local TLS endpoint
+	m_pServerListTask->VerifyPeer(false);
 	Http()->Run(m_pServerListTask);
 }
 
@@ -5751,10 +5417,6 @@ void CVoiceChat::FinishServerList()
 			}
 		}
 		StartServerListPings();
-	}
-	else
-	{
-		m_SelectedServerIndex = -1;
 	}
 }
 
@@ -6035,6 +5697,8 @@ void CVoiceChat::ConVoiceConnect(IConsole::IResult *pResult, void *pUserData)
 	if(pSelf->Client()->State() != IClient::STATE_ONLINE)
 		return;
 	pSelf->StopVoice();
+	pSelf->m_LastStartAttempt = 0;
+	pSelf->ResetFailedHostLookup();
 	pSelf->m_RuntimeState = RUNTIME_RECONNECTING;
 	pSelf->StartVoice();
 	str_copy(pSelf->m_aLastServerAddr, pSelf->EffectiveServerAddress().c_str(), sizeof(pSelf->m_aLastServerAddr));
@@ -6056,46 +5720,24 @@ void CVoiceChat::ConVoiceStatus(IConsole::IResult *pResult, void *pUserData)
 {
 	(void)pResult;
 	CVoiceChat *pSelf = static_cast<CVoiceChat *>(pUserData);
-	char aMsg[512];
-#if defined(CONF_DEBUG) || defined(CONF_UCLIENT_DEV_BUILD)
-	str_format(aMsg, sizeof(aMsg),
-		"enabled=%d connected=%d participants=%d server='%s' ptt=%d radius=%d radius_tiles=%d uc_id=%d uc_team=%d uc_include_own=%d",
+	dbg_msg("voice", "enabled=%d connected=%d participants=%d server='%s' ptt=%d radius=%d radius_tiles=%d",
 		g_Config.m_BcVoiceChatEnable ? 1 : 0,
 		pSelf->m_Registered ? 1 : 0,
 		(int)pSelf->m_vVisibleMemberPeerIds.size(),
 		pSelf->EffectiveServerLabel(),
 		pSelf->m_PushToTalkPressed ? 1 : 0,
 		g_Config.m_BcVoiceChatRadiusEnabled ? 1 : 0,
-		std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500),
-		g_Config.m_UcVoiceId,
-		g_Config.m_UcVoiceTeam,
-		g_Config.m_UcVoiceTeamIncludeOwn ? 1 : 0);
-#else
-	str_format(aMsg, sizeof(aMsg),
-		"enabled=%d connected=%d participants=%d server='%s' ptt=%d radius=%d radius_tiles=%d uc_include_own=%d",
-		g_Config.m_BcVoiceChatEnable ? 1 : 0,
-		pSelf->m_Registered ? 1 : 0,
-		(int)pSelf->m_vVisibleMemberPeerIds.size(),
-		pSelf->EffectiveServerLabel(),
-		pSelf->m_PushToTalkPressed ? 1 : 0,
-		g_Config.m_BcVoiceChatRadiusEnabled ? 1 : 0,
-		std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500),
-		g_Config.m_UcVoiceTeamIncludeOwn ? 1 : 0);
-#endif
-	dbg_msg("voice", "%s", aMsg);
-}
-
-void CVoiceChat::ConToggleVoicePanel(IConsole::IResult *pResult, void *pUserData)
-{
-	(void)pResult;
-	CVoiceChat *pSelf = static_cast<CVoiceChat *>(pUserData);
-	pSelf->SetPanelActive(!pSelf->m_PanelActive);
+		std::clamp(g_Config.m_BcVoiceChatRadiusTiles, 1, 500));
 }
 
 void CVoiceChat::ConKeyVoiceTalk(IConsole::IResult *pResult, void *pUserData)
 {
 	CVoiceChat *pSelf = static_cast<CVoiceChat *>(pUserData);
-	pSelf->m_PushToTalkPressed = pResult->GetInteger(0) != 0;
+	const bool Pressed = pResult->GetInteger(0) != 0;
+	const bool Started = Pressed && !pSelf->m_PushToTalkPressed;
+	pSelf->m_PushToTalkPressed = Pressed;
+	if(Started && g_Config.m_BcVoiceChatActivationMode == 1)
+		pSelf->NotifyUnofficialTalkAttempt();
 }
 
 void CVoiceChat::ConToggleVoiceMicMute(IConsole::IResult *pResult, void *pUserData)
@@ -6110,1179 +5752,4 @@ void CVoiceChat::ConToggleVoiceHeadphonesMute(IConsole::IResult *pResult, void *
 	(void)pResult;
 	(void)pUserData;
 	ToggleVoiceHeadphonesMute();
-}
-
-void CVoiceChat::ConToggleVoiceSoundboardPanel(IConsole::IResult *pResult, void *pUserData)
-{
-	(void)pResult;
-	CVoiceChat *pSelf = static_cast<CVoiceChat *>(pUserData);
-	pSelf->SetSoundboardPanelActive(!pSelf->m_SoundboardPanelActive);
-}
-
-// -----------------------------------------------------------------------
-// Soundboard
-// -----------------------------------------------------------------------
-
-#if defined(_WIN32)
-// Implemented in soundboard_file_dialog.cpp to avoid IStorage conflict.
-bool OpenSoundboardFileDialog(char *pOutPath, int OutPathSize);
-#endif
-
-void CVoiceChat::RenderSoundboardPanel(const CUIRect &Screen)
-{
-	const float PanelW = minimum(Screen.w * 0.62f, 720.0f);
-	const float PanelH = minimum(Screen.h * 0.70f, 620.0f);
-	CUIRect Panel = {Screen.x + (Screen.w - PanelW) / 2.0f, Screen.y + (Screen.h - PanelH) / 2.0f + 15.0f, PanelW, PanelH};
-	const ColorRGBA Bg = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_BcAdminPanelBgColor, true));
-	Panel.Draw(Bg, IGraphics::CORNER_ALL, 8.0f);
-
-	CUIRect Header, Body;
-	Panel.HSplitTop(PANEL_HEADER_HEIGHT, &Header, &Body);
-
-	CUIRect HeaderInner = Header;
-	HeaderInner.Margin(8.0f, &HeaderInner);
-	CUIRect HeaderLabel, HeaderClose;
-	HeaderInner.VSplitRight(PANEL_HEADER_HEIGHT - 4.0f, &HeaderLabel, &HeaderClose);
-	Ui()->DoLabel(&HeaderLabel, Localize("Voice soundboard"), 13.0f, TEXTALIGN_ML);
-	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-	const bool Close = GameClient()->m_Menus.DoButton_Menu(&m_SoundboardClosePanelButton, FontIcon::XMARK, 0, &HeaderClose);
-	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	if(Close)
-		SetSoundboardPanelActive(false);
-
-	Body.Margin(8.0f, &Body);
-	CUIRect ListArea, UploadArea;
-	const float UploadAreaHeight = minimum(158.0f, maximum(132.0f, Body.h * 0.30f));
-	Body.HSplitBottom(UploadAreaHeight, &ListArea, &UploadArea);
-
-	CUIRect ListRefreshRow;
-	ListArea.HSplitBottom(22.0f, &ListArea, &ListRefreshRow);
-
-	CUIRect StatusRow;
-	ListArea.HSplitTop(18.0f, &StatusRow, &ListArea);
-	if(m_SoundboardLoadState == 1)
-		Ui()->DoLabel(&StatusRow, Localize("Loading soundboard…"), 10.0f, TEXTALIGN_ML);
-	else if(m_SoundboardLoadState == 3)
-		Ui()->DoLabel(&StatusRow, Localize("Failed to load soundboard list."), 10.0f, TEXTALIGN_ML);
-	else if(m_SoundboardLoadState == 0)
-	{
-		Ui()->DoLabel(&StatusRow, Localize("Opening soundboard…"), 10.0f, TEXTALIGN_ML);
-		FetchSoundboardList();
-	}
-
-	ListArea.HSplitTop(6.0f, nullptr, &ListArea);
-
-	const int Count = (int)m_vSoundboardItems.size();
-	if((int)m_vSoundboardItemButtons.size() < Count)
-		m_vSoundboardItemButtons.resize((size_t)Count);
-	if((int)m_vSoundboardItemDeleteButtons.size() < Count)
-		m_vSoundboardItemDeleteButtons.resize((size_t)Count);
-
-	constexpr int Columns = 3;
-	const float TileGap = 6.0f;
-	const float TileHeight = 38.0f;
-
-	static CScrollRegion s_SoundboardListScrollRegion;
-	static vec2 s_SoundboardListScrollOffset(0.0f, 0.0f);
-	CScrollRegionParams ScrollParams;
-	ScrollParams.m_ScrollUnit = TileHeight + 8.0f;
-	ScrollParams.m_Flags = CScrollRegionParams::FLAG_CONTENT_STATIC_WIDTH;
-	s_SoundboardListScrollRegion.Begin(&ListArea, &s_SoundboardListScrollOffset, &ScrollParams);
-	CUIRect ScrollBody = ListArea;
-	ScrollBody.y += s_SoundboardListScrollOffset.y;
-	const float TileWidth = (ScrollBody.w - TileGap * (Columns - 1)) / Columns;
-
-	struct SSoundboardRenderGroup
-	{
-		std::string m_Key;
-		std::string m_Title;
-		bool m_Default = false;
-		std::vector<int> m_vItemIndexes;
-	};
-
-	std::vector<SSoundboardRenderGroup> vGroups;
-	std::unordered_map<std::string, int> GroupToIndex;
-	auto GetOrAddGroup = [&](const std::string &Key, const std::string &Title, bool IsDefault) {
-		auto It = GroupToIndex.find(Key);
-		if(It != GroupToIndex.end())
-			return It->second;
-		SSoundboardRenderGroup Group;
-		Group.m_Key = Key;
-		Group.m_Title = Title;
-		Group.m_Default = IsDefault;
-		const int GroupIndex = (int)vGroups.size();
-		vGroups.push_back(std::move(Group));
-		GroupToIndex[Key] = GroupIndex;
-		return GroupIndex;
-	};
-
-	std::string LocalPlayerName;
-	const int LocalClientId = LocalGameClientId();
-	if(LocalClientId >= 0 && LocalClientId < MAX_CLIENTS && GameClient()->m_aClients[LocalClientId].m_Active)
-		LocalPlayerName = GameClient()->m_aClients[LocalClientId].m_aName;
-
-	for(int ItemIndex = 0; ItemIndex < Count; ++ItemIndex)
-	{
-		const SSoundboardItem &Item = m_vSoundboardItems[(size_t)ItemIndex];
-		const bool IsLocalVoiceRecord = Item.m_Source == ESoundboardItemSource::LOCAL_VOICE_RECORD;
-		const bool IsDefault = !IsLocalVoiceRecord && str_comp_nocase(Item.m_Scope.c_str(), "default") == 0;
-		std::string GroupKey, GroupTitle;
-		if(IsLocalVoiceRecord)
-		{
-			GroupKey = "soundboard:voice_record";
-			GroupTitle = "Voice Record";
-		}
-		else if(IsDefault)
-		{
-			GroupKey = "soundboard:default";
-			GroupTitle = "UClient Sound";
-		}
-		else
-		{
-			GroupTitle = Item.m_OwnerName;
-			if(GroupTitle.empty())
-				GroupTitle = !LocalPlayerName.empty() ? LocalPlayerName : Localize("Personal");
-			GroupKey = std::string("soundboard:player:") + GroupTitle;
-		}
-		const int GroupIndex = GetOrAddGroup(GroupKey, GroupTitle, IsDefault);
-		vGroups[(size_t)GroupIndex].m_vItemIndexes.push_back(ItemIndex);
-	}
-
-	auto RenderGroupItems = [&](const std::vector<int> &vIndexes) {
-		for(int RowStart = 0; RowStart < (int)vIndexes.size(); RowStart += Columns)
-		{
-			CUIRect Row;
-			ScrollBody.HSplitTop(TileHeight, &Row, &ScrollBody);
-			ScrollBody.HSplitTop(4.0f, nullptr, &ScrollBody);
-			if(!s_SoundboardListScrollRegion.AddRect(Row))
-				continue;
-			for(int Column = 0; Column < Columns; ++Column)
-			{
-				const int GroupOffset = RowStart + Column;
-				if(GroupOffset >= (int)vIndexes.size())
-					break;
-				const int Index = vIndexes[(size_t)GroupOffset];
-				CUIRect Tile;
-				Tile.x = Row.x + Column * (TileWidth + TileGap);
-				Tile.y = Row.y;
-				Tile.w = TileWidth;
-				Tile.h = Row.h;
-
-				const SSoundboardItem &Item = m_vSoundboardItems[(size_t)Index];
-				const auto It = m_SoundboardAudioCache.find(Index);
-				const bool IsLoading = It != m_SoundboardAudioCache.end() && It->second.m_Loading;
-				const bool IsLoaded = It != m_SoundboardAudioCache.end() && It->second.m_Loaded;
-				const bool IsPlaying = IsSoundboardItemPlaying(Index);
-				const bool IsLocalVoiceRecord = Item.m_Source == ESoundboardItemSource::LOCAL_VOICE_RECORD;
-				const bool IsPersonal = !IsLocalVoiceRecord && str_comp_nocase(Item.m_Scope.c_str(), "default") != 0;
-				const bool IsDeletable = IsPersonal || IsLocalVoiceRecord;
-
-				CUIRect DelBtn;
-				DelBtn.x = Tile.x + Tile.w - 3.0f - 14.0f;
-				DelBtn.y = Tile.y + 3.0f;
-				DelBtn.w = 14.0f;
-				DelBtn.h = 14.0f;
-
-				CButtonContainer &Button = m_vSoundboardItemButtons[(size_t)Index];
-				const int TileClicked = Ui()->DoButtonLogic(&Button, 0, &Tile, BUTTONFLAG_LEFT, CUi::EButtonSoundType::BUTTON);
-				const bool IsHot = Ui()->HotItem() == &Button;
-
-				int DelClicked = 0;
-				bool DelHot = false;
-				if(IsDeletable)
-				{
-					CButtonContainer &DelButton = m_vSoundboardItemDeleteButtons[(size_t)Index];
-					DelClicked = Ui()->DoButtonLogic(&DelButton, 0, &DelBtn, BUTTONFLAG_LEFT, CUi::EButtonSoundType::BUTTON);
-					DelHot = Ui()->HotItem() == &DelButton;
-				}
-
-				const int Clicked = DelHot || DelClicked ? 0 : TileClicked;
-				if(Clicked)
-				{
-					if(!IsLoaded)
-					{
-						StopSoundboard();
-						for(auto &CachePair : m_SoundboardAudioCache)
-						{
-							CachePair.second.m_PendingPlayToVoice = 0;
-							CachePair.second.m_PendingPlayLocal = 0;
-						}
-						auto &Cache = m_SoundboardAudioCache[Index];
-						Cache.m_PendingPlayToVoice = 1;
-						Cache.m_PendingPlayLocal = 0;
-						if(!Cache.m_Loading)
-							StartSoundboardItemDownload(Index);
-					}
-					else
-					{
-						PlaySoundboardItem(Index, true);
-					}
-				}
-
-				const ColorRGBA BorderColor = IsPlaying ? ColorRGBA(0.23f, 0.93f, 0.62f, 0.95f) :
-					(IsHot ? ColorRGBA(0.42f, 0.50f, 0.64f, 0.85f) : ColorRGBA(0.28f, 0.33f, 0.43f, 0.58f));
-				Tile.Draw(BorderColor, IGraphics::CORNER_ALL, 6.0f);
-				CUIRect Inner = Tile;
-				Inner.Margin(1.5f, &Inner);
-				Inner.Draw(ColorRGBA(0.10f, 0.12f, 0.16f, IsHot ? 0.95f : 0.90f), IGraphics::CORNER_ALL, 5.0f);
-				CUIRect TitleRow = Inner;
-				TitleRow.Margin(6.0f, &TitleRow);
-				Ui()->DoLabel(&TitleRow, Item.m_Title.c_str(), 11.0f, TEXTALIGN_MC, {.m_MaxWidth = TitleRow.w});
-				if(IsLoading)
-				{
-					CUIRect LoadingRow = Inner;
-					LoadingRow.Margin(6.0f, &LoadingRow);
-					LoadingRow.HSplitTop(16.0f, nullptr, &LoadingRow);
-					Ui()->DoLabel(&LoadingRow, Localize("Loading..."), 8.0f, TEXTALIGN_MC, {.m_MaxWidth = LoadingRow.w});
-				}
-				if(IsDeletable)
-				{
-					CButtonContainer &DelButton = m_vSoundboardItemDeleteButtons[(size_t)Index];
-					(void)DelButton;
-					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-					TextRender()->TextColor(DelHot ? ColorRGBA(1.0f, 0.25f, 0.25f, 1.0f) : ColorRGBA(0.70f, 0.70f, 0.70f, 0.75f));
-					Ui()->DoLabel(&DelBtn, FontIcon::XMARK, 8.0f, TEXTALIGN_MC);
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-					if(DelClicked)
-						RequestSoundboardDeleteConfirm(Index);
-				}
-			}
-		}
-	};
-
-	const auto RenderGroup = [&](const SSoundboardRenderGroup &Group) {
-		CUIRect GroupRow;
-		ScrollBody.HSplitTop(30.0f, &GroupRow, &ScrollBody);
-		const bool GroupVisible = s_SoundboardListScrollRegion.AddRect(GroupRow);
-		CButtonContainer &GroupButton = m_SoundboardGroupButtons[Group.m_Key];
-		auto GroupExpandedIt = m_SoundboardGroupExpanded.find(Group.m_Key);
-		if(GroupExpandedIt == m_SoundboardGroupExpanded.end())
-			GroupExpandedIt = m_SoundboardGroupExpanded.emplace(Group.m_Key, true).first;
-		bool &Expanded = GroupExpandedIt->second;
-
-		if(GroupVisible)
-		{
-			const int Clicked = Ui()->DoButtonLogic(&GroupButton, 0, &GroupRow, BUTTONFLAG_LEFT, CUi::EButtonSoundType::BUTTON);
-			const bool IsHot = Ui()->HotItem() == &GroupButton;
-			if(Clicked) Expanded = !Expanded;
-
-			const ColorRGBA FrameColor = Expanded ? ColorRGBA(0.30f, 0.62f, 0.94f, IsHot ? 0.80f : 0.58f) :
-				(IsHot ? ColorRGBA(0.36f, 0.40f, 0.49f, 0.72f) : ColorRGBA(0.24f, 0.28f, 0.35f, 0.56f));
-			GroupRow.Draw(FrameColor, IGraphics::CORNER_ALL, 6.0f);
-			CUIRect Inner;
-			GroupRow.Margin(1.5f, &Inner);
-			Inner.Draw(Expanded ? ColorRGBA(0.10f, 0.14f, 0.20f, 0.94f) : ColorRGBA(0.09f, 0.11f, 0.15f, IsHot ? 0.93f : 0.90f), IGraphics::CORNER_ALL, 5.0f);
-
-			CUIRect ArrowWrap, RightBadge, TitleRect;
-			Inner.VSplitLeft(24.0f, &ArrowWrap, &TitleRect);
-			TitleRect.VSplitRight(42.0f, &TitleRect, &RightBadge);
-
-			CUIRect ArrowIcon = ArrowWrap;
-			ArrowIcon.Margin(2.0f, &ArrowIcon);
-			ArrowIcon.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, Expanded ? 0.14f : 0.08f), IGraphics::CORNER_ALL, 3.0f);
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			Ui()->DoLabel(&ArrowIcon, Expanded ? FontIcon::CHEVRON_DOWN : FontIcon::CHEVRON_RIGHT, 8.5f, TEXTALIGN_MC);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-
-			TitleRect.VSplitLeft(4.0f, nullptr, &TitleRect);
-			Ui()->DoLabel(&TitleRect, Group.m_Title.c_str(), 11.5f, TEXTALIGN_ML, {.m_MaxWidth = TitleRect.w});
-
-			char aCount[16];
-			str_format(aCount, sizeof(aCount), "%d", (int)Group.m_vItemIndexes.size());
-			CUIRect BadgeInner = RightBadge;
-			BadgeInner.Margin(4.0f, &BadgeInner);
-			BadgeInner.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, Expanded ? 0.16f : 0.10f), IGraphics::CORNER_ALL, 4.0f);
-			Ui()->DoLabel(&BadgeInner, aCount, 10.0f, TEXTALIGN_MC);
-		}
-
-		ScrollBody.HSplitTop(4.0f, nullptr, &ScrollBody);
-		if(Expanded)
-		{
-			RenderGroupItems(Group.m_vItemIndexes);
-			ScrollBody.HSplitTop(4.0f, nullptr, &ScrollBody);
-		}
-	};
-
-	const SSoundboardRenderGroup *pDefaultGroup = nullptr;
-	const SSoundboardRenderGroup *pVoiceRecordGroup = nullptr;
-	for(const auto &Group : vGroups)
-	{
-		if(Group.m_Key == "soundboard:voice_record")
-		{
-			pVoiceRecordGroup = &Group;
-			continue;
-		}
-		if(Group.m_Default) { pDefaultGroup = &Group; continue; }
-		RenderGroup(Group);
-	}
-	if(pDefaultGroup)
-		RenderGroup(*pDefaultGroup);
-	if(pVoiceRecordGroup)
-		RenderGroup(*pVoiceRecordGroup);
-
-	if(Count == 0 && m_SoundboardLoadState == 2)
-	{
-		CUIRect Empty;
-		ScrollBody.HSplitTop(30.0f, &Empty, &ScrollBody);
-		if(s_SoundboardListScrollRegion.AddRect(Empty))
-			Ui()->DoLabel(&Empty, Localize("No soundboard items found."), 11.0f, TEXTALIGN_MC);
-	}
-	s_SoundboardListScrollRegion.End();
-
-	if(Ui()->MouseInside(&ListArea))
-	{
-		if(Input()->KeyPress(KEY_MOUSE_WHEEL_UP))
-			s_SoundboardListScrollRegion.ScrollRelative(CScrollRegion::SCROLLRELATIVE_UP);
-		else if(Input()->KeyPress(KEY_MOUSE_WHEEL_DOWN))
-			s_SoundboardListScrollRegion.ScrollRelative(CScrollRegion::SCROLLRELATIVE_DOWN);
-	}
-
-	{
-		CUIRect RefreshBtn;
-		ListRefreshRow.HSplitTop(2.0f, nullptr, &ListRefreshRow);
-		ListRefreshRow.VSplitRight(60.0f, nullptr, &RefreshBtn);
-		if(GameClient()->m_Menus.DoButton_Menu(&m_SoundboardUploadRefreshButton, Localize("Refresh"), 0, &RefreshBtn))
-		{
-			m_SoundboardLoadState = 0;
-			m_vSoundboardItems.clear();
-			m_SoundboardAudioCache.clear();
-			if(m_pSoundboardListTask)
-			{
-				m_pSoundboardListTask->Abort();
-				m_pSoundboardListTask = nullptr;
-			}
-		}
-	}
-
-	const bool ShowUploadStateText = m_SoundboardUpload.m_State == ESoundboardUploadState::ERROR || m_SoundboardUpload.m_State == ESoundboardUploadState::DONE;
-	const float UploadContentHeight = ShowUploadStateText ? 128.0f : 110.0f;
-	CUIRect UploadBody;
-	UploadArea.HSplitBottom(minimum(UploadContentHeight, UploadArea.h), nullptr, &UploadBody);
-
-	CUIRect UploadSep;
-	UploadBody.HSplitTop(1.0f, &UploadSep, &UploadBody);
-	UploadSep.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.07f), IGraphics::CORNER_ALL, 0.0f);
-	UploadBody.HSplitTop(8.0f, nullptr, &UploadBody);
-
-	CUIRect UploadHeader;
-	UploadBody.HSplitTop(16.0f, &UploadHeader, &UploadBody);
-	Ui()->DoLabel(&UploadHeader, Localize("Upload personal sound"), 11.0f, TEXTALIGN_ML);
-	UploadBody.HSplitTop(4.0f, nullptr, &UploadBody);
-
-	CUIRect TitleRow;
-	UploadBody.HSplitTop(22.0f, &TitleRow, &UploadBody);
-	CUIRect TitleLabel, TitleInput;
-	TitleRow.VSplitLeft(60.0f, &TitleLabel, &TitleInput);
-	Ui()->DoLabel(&TitleLabel, Localize("Title:"), 11.0f, TEXTALIGN_ML);
-	static CLineInput s_TitleInput;
-	s_TitleInput.SetBuffer(m_SoundboardUpload.m_aTitleBuf, sizeof(m_SoundboardUpload.m_aTitleBuf));
-	Ui()->DoEditBox(&s_TitleInput, &TitleInput, 11.0f);
-	UploadBody.HSplitTop(4.0f, nullptr, &UploadBody);
-
-	CUIRect PathRow;
-	UploadBody.HSplitTop(22.0f, &PathRow, &UploadBody);
-	CUIRect PathLabel, PathMain;
-	PathRow.VSplitLeft(60.0f, &PathLabel, &PathMain);
-	CUIRect PathInput, PathBrowseButton;
-	PathMain.VSplitRight(88.0f, &PathInput, &PathBrowseButton);
-	PathInput.VSplitRight(6.0f, &PathInput, nullptr);
-	Ui()->DoLabel(&PathLabel, Localize("File:"), 11.0f, TEXTALIGN_ML);
-	static CLineInput s_PathInput;
-	s_PathInput.SetBuffer(m_SoundboardUpload.m_aPathBuf, sizeof(m_SoundboardUpload.m_aPathBuf));
-	Ui()->DoEditBox(&s_PathInput, &PathInput, 11.0f);
-
-	if(GameClient()->m_Menus.DoButton_Menu(&m_SoundboardBrowseFileButton, Localize("Browse"), 0, &PathBrowseButton))
-	{
-#if defined(_WIN32)
-		if(OpenSoundboardFileDialog(m_SoundboardUpload.m_aPathBuf, (int)sizeof(m_SoundboardUpload.m_aPathBuf)))
-		{
-			char aFileNameNoExt[sizeof(m_SoundboardUpload.m_aTitleBuf)] = {};
-			fs_split_file_extension(fs_filename(m_SoundboardUpload.m_aPathBuf), aFileNameNoExt, sizeof(aFileNameNoExt));
-			if(aFileNameNoExt[0] != '\0')
-				str_copy(m_SoundboardUpload.m_aTitleBuf, aFileNameNoExt, sizeof(m_SoundboardUpload.m_aTitleBuf));
-		}
-#else
-		str_copy(m_SoundboardUpload.m_aError, Localize("File picker is not available on this platform."), sizeof(m_SoundboardUpload.m_aError));
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-#endif
-	}
-	UploadBody.HSplitTop(6.0f, nullptr, &UploadBody);
-
-	CUIRect BtnRow;
-	UploadBody.HSplitTop(24.0f, &BtnRow, &UploadBody);
-	CUIRect UploadBtn, StatusArea;
-	BtnRow.VSplitLeft(90.0f, &UploadBtn, &StatusArea);
-	StatusArea.VSplitLeft(6.0f, nullptr, &StatusArea);
-	const bool Uploading = m_SoundboardUpload.m_State == ESoundboardUploadState::UPLOADING;
-	const char *pUploadLabel = Uploading ? Localize("Uploading…") : Localize("Upload");
-	if(!Uploading && GameClient()->m_Menus.DoButton_Menu(&m_SoundboardUploadButton, pUploadLabel, 0, &UploadBtn))
-		StartSoundboardUpload();
-
-	if(m_SoundboardUpload.m_State == ESoundboardUploadState::ERROR && m_SoundboardUpload.m_aError[0])
-	{
-		CUIRect ErrRow;
-		UploadBody.HSplitTop(16.0f, &ErrRow, &UploadBody);
-		Ui()->DoLabel(&ErrRow, m_SoundboardUpload.m_aError, 10.0f, TEXTALIGN_ML, {.m_MaxWidth = ErrRow.w});
-	}
-	else if(m_SoundboardUpload.m_State == ESoundboardUploadState::DONE)
-	{
-		CUIRect OkRow;
-		UploadBody.HSplitTop(16.0f, &OkRow, &UploadBody);
-		Ui()->DoLabel(&OkRow, Localize("Upload successful! Press Refresh to update the list."), 10.0f, TEXTALIGN_ML, {.m_MaxWidth = OkRow.w});
-	}
-}
-
-void CVoiceChat::FetchSoundboardList()
-{
-	if(m_pSoundboardListTask && !m_pSoundboardListTask->Done())
-		return;
-	if(m_SoundboardLoadState == 2)
-		return;
-
-	const char *pInstallId = g_Config.m_UcInstallUuid[0] ? g_Config.m_UcInstallUuid : "anonymous";
-	char aUrl[512];
-	str_copy(aUrl, g_Config.m_UcSoundboardApiBaseUrl, sizeof(aUrl));
-	char aInstallParam[96];
-	str_format(aInstallParam, sizeof(aInstallParam), "?install_id=%s", pInstallId);
-	str_append(aUrl, aInstallParam, sizeof(aUrl));
-
-	m_pSoundboardListTask = HttpGet(aUrl);
-	m_pSoundboardListTask->LogProgress(HTTPLOG::FAILURE);
-	m_pSoundboardListTask->Timeout(CTimeout{10000, 0, 500, 5});
-	char aInstallHeader[128];
-	str_format(aInstallHeader, sizeof(aInstallHeader), "x-uclient-install-id: %s", pInstallId);
-	m_pSoundboardListTask->Header(aInstallHeader);
-	Http()->Run(m_pSoundboardListTask);
-	m_SoundboardLoadState = 1;
-}
-
-void CVoiceChat::FinishSoundboardList()
-{
-	if(!m_pSoundboardListTask)
-		return;
-
-	if(m_pSoundboardListTask->State() == EHttpState::DONE)
-	{
-		json_value *pJson = m_pSoundboardListTask->ResultJson();
-		if(pJson)
-		{
-			m_vSoundboardItems.clear();
-			m_SoundboardAudioCache.clear();
-
-			auto ParseArray = [&](const json_value *pArr) {
-				if(!pArr || pArr->type != json_array)
-					return;
-				for(unsigned i = 0; i < pArr->u.array.length; ++i)
-				{
-					const json_value *pObj = pArr->u.array.values[i];
-					if(!pObj || pObj->type != json_object)
-						continue;
-					const json_value *pId = json_object_get(pObj, "id");
-					const json_value *pTitle = json_object_get(pObj, "title");
-					const json_value *pUrl = json_object_get(pObj, "url");
-					const json_value *pOwnerId = json_object_get(pObj, "ownerId");
-					const json_value *pOwnerName = json_object_get(pObj, "ownerName");
-					const json_value *pPlayerName = json_object_get(pObj, "playerName");
-					const json_value *pScope = json_object_get(pObj, "scope");
-					const json_value *pDurationMs = json_object_get(pObj, "durationMs");
-					if(!pId || pId->type != json_string || !pTitle || pTitle->type != json_string || !pUrl || pUrl->type != json_string)
-						continue;
-					SSoundboardItem Item;
-					Item.m_Id = pId->u.string.ptr;
-					Item.m_Title = pTitle->u.string.ptr;
-					Item.m_Url = pUrl->u.string.ptr;
-					Item.m_OwnerId = (pOwnerId && pOwnerId->type == json_string) ? pOwnerId->u.string.ptr : "";
-					if(pOwnerName && pOwnerName->type == json_string)
-						Item.m_OwnerName = pOwnerName->u.string.ptr;
-					else if(pPlayerName && pPlayerName->type == json_string)
-						Item.m_OwnerName = pPlayerName->u.string.ptr;
-					Item.m_Scope = (pScope && pScope->type == json_string) ? pScope->u.string.ptr : "default";
-					Item.m_DurationMs = (pDurationMs && pDurationMs->type == json_integer) ? (int)pDurationMs->u.integer : 0;
-					m_vSoundboardItems.push_back(std::move(Item));
-				}
-			};
-
-			if(pJson->type == json_object)
-			{
-				ParseArray(json_object_get(pJson, "defaults"));
-				ParseArray(json_object_get(pJson, "personal"));
-			}
-			else if(pJson->type == json_array)
-			{
-				ParseArray(pJson);
-			}
-			json_value_free(pJson);
-			m_SoundboardLoadState = 2;
-			ReloadLocalVoiceRecordItems();
-		}
-		else
-		{
-			m_SoundboardLoadState = 3;
-		}
-	}
-	else
-	{
-		m_SoundboardLoadState = 3;
-	}
-
-	m_pSoundboardListTask->Abort();
-	m_pSoundboardListTask = nullptr;
-}
-
-void CVoiceChat::StartSoundboardItemDownload(int Index)
-{
-	if(Index < 0 || Index >= (int)m_vSoundboardItems.size())
-		return;
-	auto &Cache = m_SoundboardAudioCache[Index];
-	if(Cache.m_Loaded || Cache.m_Loading)
-		return;
-
-	const SSoundboardItem &Item = m_vSoundboardItems[(size_t)Index];
-	if(Item.m_Source == ESoundboardItemSource::LOCAL_VOICE_RECORD)
-	{
-		Cache.m_Loading = true;
-		Cache.m_Error = false;
-		void *pData = nullptr;
-		unsigned DataSize = 0;
-		const bool ReadOk = Item.m_aLocalPath[0] != '\0' &&
-			Storage()->ReadFile(Item.m_aLocalPath, IStorage::TYPE_SAVE, &pData, &DataSize);
-		if(ReadOk && TryDecodeWav((const uint8_t *)pData, (int)DataSize, 0, 0, Cache.m_vPcm))
-		{
-			Cache.m_Loaded = true;
-			const int PendingToVoice = Cache.m_PendingPlayToVoice;
-			const int PendingLocal = Cache.m_PendingPlayLocal;
-			Cache.m_PendingPlayToVoice = 0;
-			Cache.m_PendingPlayLocal = 0;
-			for(int i = 0; i < PendingToVoice; ++i)
-				PlaySoundboardItem(Index, true);
-			for(int i = 0; i < PendingLocal; ++i)
-				PlaySoundboardItem(Index, false);
-		}
-		else
-		{
-			Cache.m_Error = true;
-		}
-		if(pData)
-			free(pData);
-		Cache.m_Loading = false;
-		return;
-	}
-
-	const std::string &Url = m_vSoundboardItems[(size_t)Index].m_Url;
-	Cache.m_Loading = true;
-	Cache.m_Error = false;
-	Cache.m_pTask = HttpGet(Url.c_str());
-	Cache.m_pTask->LogProgress(HTTPLOG::FAILURE);
-	Cache.m_pTask->Timeout(CTimeout{30000, 0, 1000, 5});
-	Http()->Run(Cache.m_pTask);
-}
-
-bool CVoiceChat::TryDecodeWav(const uint8_t *pData, int DataSize, int NativeSampleRate, int NativeChannels, std::vector<int16_t> &vPcmOut)
-{
-	SDL_RWops *pRw = SDL_RWFromConstMem(pData, DataSize);
-	if(!pRw)
-		return false;
-
-	SDL_AudioSpec WavSpec = {};
-	Uint8 *pWavBuf = nullptr;
-	Uint32 WavLen = 0;
-	const SDL_AudioSpec *pLoaded = SDL_LoadWAV_RW(pRw, 1, &WavSpec, &pWavBuf, &WavLen);
-	if(!pLoaded || !pWavBuf || WavLen == 0)
-	{
-		if(pWavBuf) SDL_FreeWAV(pWavBuf);
-		return false;
-	}
-
-	SDL_AudioCVT Cvt;
-	if(SDL_BuildAudioCVT(&Cvt, WavSpec.format, WavSpec.channels, WavSpec.freq,
-		AUDIO_S16SYS, 1, BestClientVoice::SAMPLE_RATE) < 0)
-	{
-		SDL_FreeWAV(pWavBuf);
-		return false;
-	}
-
-	if(Cvt.needed)
-	{
-		Cvt.len = (int)WavLen;
-		std::vector<uint8_t> vConvBuf((size_t)((int)(WavLen * Cvt.len_mult) + 16));
-		mem_copy(vConvBuf.data(), pWavBuf, WavLen);
-		Cvt.buf = vConvBuf.data();
-		if(SDL_ConvertAudio(&Cvt) < 0)
-		{
-			SDL_FreeWAV(pWavBuf);
-			return false;
-		}
-		const int OutSamples = Cvt.len_cvt / (int)sizeof(int16_t);
-		vPcmOut.resize((size_t)OutSamples);
-		mem_copy(vPcmOut.data(), vConvBuf.data(), (size_t)Cvt.len_cvt);
-	}
-	else
-	{
-		const int OutSamples = (int)WavLen / (int)sizeof(int16_t);
-		vPcmOut.resize((size_t)OutSamples);
-		mem_copy(vPcmOut.data(), pWavBuf, WavLen);
-	}
-
-	SDL_FreeWAV(pWavBuf);
-	(void)NativeSampleRate;
-	(void)NativeChannels;
-	return true;
-}
-
-#ifdef VOICE_HAS_FFMPEG
-static bool TryDecodeAudioFfmpeg(const uint8_t *pData, int DataSize, std::vector<int16_t> &vPcmOut)
-{
-	constexpr int AVIO_BUF_SIZE = 4096;
-	unsigned char *pAvioCtxBuf = (unsigned char *)av_malloc(AVIO_BUF_SIZE);
-	if(!pAvioCtxBuf)
-		return false;
-
-	struct FfReader
-	{
-		const uint8_t *pData;
-		int Size;
-		int Pos;
-	};
-	auto *pReader = new FfReader{pData, DataSize, 0};
-
-	AVIOContext *pAvioCtx = avio_alloc_context(
-		pAvioCtxBuf, AVIO_BUF_SIZE, 0, pReader,
-		[](void *pOp, uint8_t *pBuf, int BufSize) -> int {
-			auto *r = (FfReader *)pOp;
-			int N = std::min(BufSize, r->Size - r->Pos);
-			if(N <= 0)
-				return AVERROR_EOF;
-			mem_copy(pBuf, r->pData + r->Pos, N);
-			r->Pos += N;
-			return N;
-		},
-		nullptr,
-		[](void *pOp, int64_t Offset, int Whence) -> int64_t {
-			auto *r = (FfReader *)pOp;
-			if(Whence == AVSEEK_SIZE)
-				return r->Size;
-			int64_t Base = (Whence == SEEK_SET) ? 0 : (Whence == SEEK_END) ? r->Size : r->Pos;
-			r->Pos = (int)std::max<int64_t>(0, std::min<int64_t>(r->Size, Base + Offset));
-			return r->Pos;
-		});
-	if(!pAvioCtx)
-	{
-		av_free(pAvioCtxBuf);
-		delete pReader;
-		return false;
-	}
-
-	AVFormatContext *pFmtCtx = avformat_alloc_context();
-	pFmtCtx->pb = pAvioCtx;
-
-	bool bOk = false;
-	AVCodecContext *pDecCtx = nullptr;
-	SwrContext *pSwr = nullptr;
-	AVFrame *pFrame = av_frame_alloc();
-	AVPacket *pPkt = av_packet_alloc();
-
-	if(avformat_open_input(&pFmtCtx, nullptr, nullptr, nullptr) != 0)
-		goto cleanup;
-	if(avformat_find_stream_info(pFmtCtx, nullptr) < 0)
-		goto cleanup;
-
-	{
-		int StreamIdx = av_find_best_stream(pFmtCtx, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
-		if(StreamIdx < 0)
-			goto cleanup;
-
-		const AVCodec *pCodec = avcodec_find_decoder(pFmtCtx->streams[StreamIdx]->codecpar->codec_id);
-		if(!pCodec)
-			goto cleanup;
-		pDecCtx = avcodec_alloc_context3(pCodec);
-		if(!pDecCtx)
-			goto cleanup;
-		avcodec_parameters_to_context(pDecCtx, pFmtCtx->streams[StreamIdx]->codecpar);
-		if(avcodec_open2(pDecCtx, pCodec, nullptr) < 0)
-			goto cleanup;
-
-		pSwr = swr_alloc();
-		av_opt_set_chlayout(pSwr, "in_chlayout", &pDecCtx->ch_layout, 0);
-		{
-			AVChannelLayout ChLayoutMono = AV_CHANNEL_LAYOUT_MONO;
-			av_opt_set_chlayout(pSwr, "out_chlayout", &ChLayoutMono, 0);
-		}
-		av_opt_set_int(pSwr, "in_sample_rate", pDecCtx->sample_rate, 0);
-		av_opt_set_int(pSwr, "out_sample_rate", BestClientVoice::SAMPLE_RATE, 0);
-		av_opt_set_sample_fmt(pSwr, "in_sample_fmt", pDecCtx->sample_fmt, 0);
-		av_opt_set_sample_fmt(pSwr, "out_sample_fmt", AV_SAMPLE_FMT_S16, 0);
-		if(swr_init(pSwr) < 0)
-			goto cleanup;
-
-		while(av_read_frame(pFmtCtx, pPkt) >= 0)
-		{
-			if(pPkt->stream_index != StreamIdx)
-			{
-				av_packet_unref(pPkt);
-				continue;
-			}
-			if(avcodec_send_packet(pDecCtx, pPkt) < 0)
-			{
-				av_packet_unref(pPkt);
-				continue;
-			}
-			av_packet_unref(pPkt);
-			while(avcodec_receive_frame(pDecCtx, pFrame) == 0)
-			{
-				const int64_t OutSamples = swr_get_delay(pSwr, pDecCtx->sample_rate) + pFrame->nb_samples;
-				const int MaxOut = (int)av_rescale_rnd(OutSamples, BestClientVoice::SAMPLE_RATE, pDecCtx->sample_rate, AV_ROUND_UP);
-				const size_t OldSize = vPcmOut.size();
-				vPcmOut.resize(OldSize + MaxOut);
-				uint8_t *pOutPtr = (uint8_t *)(vPcmOut.data() + OldSize);
-				int Converted = swr_convert(pSwr, &pOutPtr, MaxOut, (const uint8_t **)pFrame->data, pFrame->nb_samples);
-				if(Converted < MaxOut)
-					vPcmOut.resize(OldSize + Converted);
-				av_frame_unref(pFrame);
-			}
-		}
-		avcodec_send_packet(pDecCtx, nullptr);
-		while(avcodec_receive_frame(pDecCtx, pFrame) == 0)
-		{
-			const int MaxOut = 4096;
-			const size_t OldSize = vPcmOut.size();
-			vPcmOut.resize(OldSize + MaxOut);
-			uint8_t *pOutPtr = (uint8_t *)(vPcmOut.data() + OldSize);
-			int Converted = swr_convert(pSwr, &pOutPtr, MaxOut, nullptr, 0);
-			vPcmOut.resize(OldSize + (Converted > 0 ? Converted : 0));
-			av_frame_unref(pFrame);
-		}
-		{
-			const size_t OldSize = vPcmOut.size();
-			vPcmOut.resize(OldSize + 4096);
-			uint8_t *pOutPtr = (uint8_t *)(vPcmOut.data() + OldSize);
-			int Converted = swr_convert(pSwr, &pOutPtr, 4096, nullptr, 0);
-			vPcmOut.resize(OldSize + (Converted > 0 ? Converted : 0));
-		}
-		bOk = !vPcmOut.empty();
-	}
-
-cleanup:
-	if(pSwr)
-		swr_free(&pSwr);
-	if(pDecCtx)
-		avcodec_free_context(&pDecCtx);
-	if(pFmtCtx)
-		avformat_close_input(&pFmtCtx);
-	if(pAvioCtx)
-	{
-		av_freep(&pAvioCtx->buffer);
-		avio_context_free(&pAvioCtx);
-	}
-	if(pFrame)
-		av_frame_free(&pFrame);
-	if(pPkt)
-		av_packet_free(&pPkt);
-	delete pReader;
-	return bOk;
-}
-#endif
-
-void CVoiceChat::TickSoundboard()
-{
-	if(m_pSoundboardListTask && m_pSoundboardListTask->Done())
-		FinishSoundboardList();
-
-	TickSoundboardUpload();
-	TickSoundboardDelete();
-
-	for(auto &Pair : m_SoundboardAudioCache)
-	{
-		SSoundboardCachedAudio &Cache = Pair.second;
-		if(!Cache.m_Loading || !Cache.m_pTask)
-			continue;
-		if(!Cache.m_pTask->Done())
-			continue;
-
-		const int Index = Pair.first;
-		if(Cache.m_pTask->State() == EHttpState::DONE)
-		{
-			unsigned char *pRaw = nullptr;
-			size_t RawSize = 0;
-			Cache.m_pTask->Result(&pRaw, &RawSize);
-			std::vector<int16_t> vPcm;
-			bool bDecoded = false;
-#ifdef VOICE_HAS_FFMPEG
-			if(pRaw && RawSize > 0)
-				bDecoded = TryDecodeAudioFfmpeg(pRaw, (int)RawSize, vPcm);
-#endif
-			if(!bDecoded && pRaw && RawSize > 0)
-				bDecoded = TryDecodeWav(pRaw, (int)RawSize, 0, 0, vPcm);
-			if(bDecoded)
-			{
-				Cache.m_vPcm = std::move(vPcm);
-				Cache.m_Loaded = true;
-				const int PendingToVoice = Cache.m_PendingPlayToVoice;
-				const int PendingLocal = Cache.m_PendingPlayLocal;
-				Cache.m_PendingPlayToVoice = 0;
-				Cache.m_PendingPlayLocal = 0;
-				for(int i = 0; i < PendingToVoice; ++i)
-					PlaySoundboardItem(Index, true);
-				for(int i = 0; i < PendingLocal; ++i)
-					PlaySoundboardItem(Index, false);
-			}
-			else
-			{
-				Cache.m_Error = true;
-			}
-		}
-		else
-		{
-			Cache.m_Error = true;
-		}
-		Cache.m_Loading = false;
-		Cache.m_pTask->Abort();
-		Cache.m_pTask = nullptr;
-	}
-
-	if(!m_vSoundboardPlayInstances.empty())
-	{
-		const int64_t Now = time_get();
-		std::erase_if(m_vSoundboardPlayInstances, [Now](const SSoundboardPlayInstance &Play) {
-			const int64_t Elapsed = Now - Play.m_StartTick;
-			const int64_t TimeDoneSamples = Elapsed > 0 ? (Elapsed * BestClientVoice::SAMPLE_RATE / time_freq()) : 0;
-			const bool TimeDone = (size_t)TimeDoneSamples >= Play.m_vPcm.size() + (size_t)BestClientVoice::FRAME_SIZE;
-			const bool LocalDone = Play.m_LocalPlayQueued >= Play.m_vPcm.size() || TimeDone;
-			const bool VoiceDone = !Play.m_SendToVoice || Play.m_VoiceInjectPos >= Play.m_vPcm.size() || TimeDone;
-			return LocalDone && VoiceDone;
-		});
-	}
-}
-
-void CVoiceChat::PlaySoundboardItem(int Index, bool SendToVoice)
-{
-	if(Index < 0 || Index >= (int)m_vSoundboardItems.size())
-		return;
-	const auto It = m_SoundboardAudioCache.find(Index);
-	if(It == m_SoundboardAudioCache.end() || !It->second.m_Loaded)
-		return;
-
-	StopSoundboard();
-
-	SSoundboardPlayInstance Play;
-	Play.m_vPcm = It->second.m_vPcm;
-	Play.m_SendToVoice = SendToVoice;
-	Play.m_ItemIndex = Index;
-	Play.m_StartTick = time_get();
-	m_vSoundboardPlayInstances.push_back(std::move(Play));
-}
-
-void CVoiceChat::StopSoundboard()
-{
-	m_vSoundboardPlayInstances.clear();
-}
-
-void CVoiceChat::ProcessSoundboardVoiceInject()
-{
-	if(m_vSoundboardPlayInstances.empty())
-		return;
-	if(!m_Registered || !m_pEncoder)
-		return;
-	if(IsInGameOnlyBlocked())
-		return;
-
-	const int64_t Now = time_get();
-	constexpr int MaxVoiceFramesPerTick = 3;
-	int SentFrames = 0;
-	while(SentFrames < MaxVoiceFramesPerTick)
-	{
-		bool HasFrameToSend = false;
-		for(const auto &Play : m_vSoundboardPlayInstances)
-		{
-			if(!Play.m_SendToVoice || Play.m_vPcm.empty()) continue;
-			const int64_t Elapsed = Now - Play.m_StartTick;
-			if(Elapsed <= 0) continue;
-			const int64_t SamplesTarget = Elapsed * BestClientVoice::SAMPLE_RATE / time_freq();
-			if((int64_t)Play.m_VoiceInjectPos + BestClientVoice::FRAME_SIZE <= SamplesTarget &&
-				Play.m_VoiceInjectPos + (size_t)BestClientVoice::FRAME_SIZE <= Play.m_vPcm.size())
-			{
-				HasFrameToSend = true;
-				break;
-			}
-		}
-		if(!HasFrameToSend)
-			break;
-
-		int32_t aMixedFrame[BestClientVoice::FRAME_SIZE] = {};
-		for(auto &Play : m_vSoundboardPlayInstances)
-		{
-			if(!Play.m_SendToVoice || Play.m_vPcm.empty()) continue;
-			const int64_t Elapsed = Now - Play.m_StartTick;
-			if(Elapsed <= 0) continue;
-			const int64_t SamplesTarget = Elapsed * BestClientVoice::SAMPLE_RATE / time_freq();
-			if((int64_t)Play.m_VoiceInjectPos + BestClientVoice::FRAME_SIZE > SamplesTarget)
-				continue;
-			if(Play.m_VoiceInjectPos + (size_t)BestClientVoice::FRAME_SIZE > Play.m_vPcm.size())
-				continue;
-			const int16_t *pFrame = Play.m_vPcm.data() + Play.m_VoiceInjectPos;
-			for(int i = 0; i < BestClientVoice::FRAME_SIZE; ++i)
-				aMixedFrame[i] += pFrame[i];
-			Play.m_VoiceInjectPos += (size_t)BestClientVoice::FRAME_SIZE;
-		}
-
-		int16_t aFrame16[BestClientVoice::FRAME_SIZE];
-		for(int i = 0; i < BestClientVoice::FRAME_SIZE; ++i)
-			aFrame16[i] = (int16_t)std::clamp(aMixedFrame[i], (int32_t)std::numeric_limits<int16_t>::min(), (int32_t)std::numeric_limits<int16_t>::max());
-
-		uint8_t aEncoded[BestClientVoice::MAX_OPUS_PACKET_SIZE];
-		const int EncodedSize = opus_encode(m_pEncoder, aFrame16, BestClientVoice::FRAME_SIZE, aEncoded, (int)sizeof(aEncoded));
-		if(EncodedSize > 0)
-		{
-			const vec2 Pos = LocalPosition();
-			const int Team = LocalVoiceTeam();
-			SendVoiceFrame(aEncoded, EncodedSize, Team, Pos);
-			if(ShouldUseSecondaryTeamConnection())
-				SendVoiceFrameSecondary(aEncoded, EncodedSize, LocalOwnVoiceTeam(), Pos);
-			++SentFrames;
-		}
-	}
-}
-
-bool CVoiceChat::IsSoundboardItemPlaying(int ItemIndex) const
-{
-	const int64_t Now = time_get();
-	for(const auto &Play : m_vSoundboardPlayInstances)
-	{
-		if(Play.m_ItemIndex != ItemIndex) continue;
-		const int64_t Elapsed = Now - Play.m_StartTick;
-		const int64_t TimeDoneSamples = Elapsed > 0 ? (Elapsed * BestClientVoice::SAMPLE_RATE / time_freq()) : 0;
-		const bool TimeDone = (size_t)TimeDoneSamples >= Play.m_vPcm.size() + (size_t)BestClientVoice::FRAME_SIZE;
-		const bool LocalActive = Play.m_LocalPlayQueued < Play.m_vPcm.size() && !TimeDone;
-		const bool VoiceActive = Play.m_SendToVoice && Play.m_VoiceInjectPos < Play.m_vPcm.size() && !TimeDone;
-		if(LocalActive || VoiceActive)
-			return true;
-	}
-	return false;
-}
-
-void CVoiceChat::StartSoundboardUpload()
-{
-	if(m_SoundboardUpload.m_State == ESoundboardUploadState::UPLOADING)
-		return;
-
-	const char *pPath = m_SoundboardUpload.m_aPathBuf;
-	if(pPath[0] == '\0')
-	{
-		str_copy(m_SoundboardUpload.m_aError, "Please enter a file path.", sizeof(m_SoundboardUpload.m_aError));
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	IOHANDLE File = io_open(pPath, IOFLAG_READ);
-	if(!File)
-	{
-		str_format(m_SoundboardUpload.m_aError, sizeof(m_SoundboardUpload.m_aError), "Cannot open file: %s", pPath);
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	const int64_t FileSize = io_length(File);
-	const int MaxBytes = g_Config.m_UcSoundboardMaxUploadBytes > 0 ? g_Config.m_UcSoundboardMaxUploadBytes : 5 * 1024 * 1024;
-	if(FileSize <= 0 || FileSize > MaxBytes)
-	{
-		io_close(File);
-		str_format(m_SoundboardUpload.m_aError, sizeof(m_SoundboardUpload.m_aError), "File too large or empty (max %d bytes).", MaxBytes);
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	std::vector<unsigned char> vData((size_t)FileSize);
-	const unsigned int BytesRead = io_read(File, vData.data(), (unsigned int)FileSize);
-	io_close(File);
-	if((int64_t)BytesRead != FileSize)
-	{
-		str_copy(m_SoundboardUpload.m_aError, "Failed to read file.", sizeof(m_SoundboardUpload.m_aError));
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	const char *pDot = str_rchr(pPath, '.');
-	const char *pContentType = "audio/wav";
-	if(pDot)
-	{
-		if(str_comp_nocase(pDot, ".mp3") == 0)
-			pContentType = "audio/mpeg";
-		else if(str_comp_nocase(pDot, ".ogg") == 0)
-			pContentType = "audio/ogg";
-	}
-
-	const char *pUploadUrl = g_Config.m_UcSoundboardUploadUrl;
-	if(pUploadUrl[0] == '\0')
-	{
-		str_copy(m_SoundboardUpload.m_aError, "Upload URL not configured (uc_soundboard_upload_url).", sizeof(m_SoundboardUpload.m_aError));
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	auto pTask = HttpPost(pUploadUrl, vData.data(), vData.size());
-	char aContentTypeHeader[128];
-	str_format(aContentTypeHeader, sizeof(aContentTypeHeader), "Content-Type: %s", pContentType);
-	pTask->Header(aContentTypeHeader);
-	pTask->Header("Accept: application/json");
-	const char *pInstallId = g_Config.m_UcInstallUuid[0] ? g_Config.m_UcInstallUuid : "anonymous";
-	char aInstallHeader[128];
-	str_format(aInstallHeader, sizeof(aInstallHeader), "x-uclient-install-id: %s", pInstallId);
-	pTask->Header(aInstallHeader);
-	if(m_SoundboardUpload.m_aTitleBuf[0])
-	{
-		char aTitleHeader[256];
-		str_format(aTitleHeader, sizeof(aTitleHeader), "x-sound-title: %s", m_SoundboardUpload.m_aTitleBuf);
-		pTask->Header(aTitleHeader);
-	}
-	pTask->FailOnErrorStatus(false);
-	pTask->MaxResponseSize(64 * 1024);
-	pTask->LogProgress(HTTPLOG::FAILURE);
-	m_SoundboardUpload.m_State = ESoundboardUploadState::UPLOADING;
-	m_SoundboardUpload.m_aError[0] = '\0';
-	m_SoundboardUpload.m_pTask = std::move(pTask);
-	Http()->Run(m_SoundboardUpload.m_pTask);
-}
-
-void CVoiceChat::RequestSoundboardDeleteConfirm(int Index)
-{
-	if(Index < 0 || Index >= (int)m_vSoundboardItems.size())
-		return;
-
-	m_SoundboardDeleteConfirmIndex = Index;
-	m_SoundboardDeleteIsLocal = m_vSoundboardItems[(size_t)Index].m_Source == ESoundboardItemSource::LOCAL_VOICE_RECORD;
-	m_SoundboardPanelRestoreAfterDeleteConfirm = m_SoundboardPanelActive;
-	if(m_SoundboardPanelActive)
-		SetSoundboardPanelActive(false);
-	const bool WasActive = GameClient()->m_Menus.IsActive();
-	m_DeactivateMenusAfterDeleteConfirm = !WasActive;
-	GameClient()->m_Menus.OpenSoundboardDeletePopup(m_SoundboardDeleteIsLocal);
-	if(!WasActive)
-		GameClient()->m_Menus.SetActive(true);
-}
-
-void CVoiceChat::ConfirmSoundboardDelete()
-{
-	if(m_SoundboardDeleteConfirmIndex >= 0)
-		StartSoundboardItemDelete(m_SoundboardDeleteConfirmIndex);
-	m_SoundboardDeleteConfirmIndex = -1;
-	m_SoundboardDeleteIsLocal = false;
-	if(m_DeactivateMenusAfterDeleteConfirm)
-		GameClient()->m_Menus.SetActive(false);
-	m_DeactivateMenusAfterDeleteConfirm = false;
-	if(m_SoundboardPanelRestoreAfterDeleteConfirm)
-	{
-		SetSoundboardPanelActive(true);
-		m_SoundboardPanelRestoreAfterDeleteConfirm = false;
-	}
-}
-
-void CVoiceChat::CancelSoundboardDelete()
-{
-	m_SoundboardDeleteConfirmIndex = -1;
-	m_SoundboardDeleteIsLocal = false;
-	if(m_DeactivateMenusAfterDeleteConfirm)
-		GameClient()->m_Menus.SetActive(false);
-	m_DeactivateMenusAfterDeleteConfirm = false;
-	if(m_SoundboardPanelRestoreAfterDeleteConfirm)
-	{
-		SetSoundboardPanelActive(true);
-		m_SoundboardPanelRestoreAfterDeleteConfirm = false;
-	}
-}
-
-void CVoiceChat::StartSoundboardItemDelete(int Index)
-{
-	if(m_pSoundboardDeleteTask && !m_pSoundboardDeleteTask->Done())
-		return;
-	if(Index < 0 || Index >= (int)m_vSoundboardItems.size())
-		return;
-
-	const SSoundboardItem &Item = m_vSoundboardItems[(size_t)Index];
-	if(Item.m_Source == ESoundboardItemSource::LOCAL_VOICE_RECORD)
-	{
-		DeleteLocalVoiceRecordItem(Index);
-		return;
-	}
-
-	const std::string &ItemId = Item.m_Id;
-	char aUrl[512];
-	str_copy(aUrl, g_Config.m_UcSoundboardApiBaseUrl, sizeof(aUrl));
-	str_append(aUrl, "/", sizeof(aUrl));
-	str_append(aUrl, ItemId.c_str(), sizeof(aUrl));
-
-	auto pTask = HttpDeleteReq(aUrl);
-	pTask->LogProgress(HTTPLOG::FAILURE);
-	const char *pInstallId = g_Config.m_UcInstallUuid[0] ? g_Config.m_UcInstallUuid : "anonymous";
-	char aInstallHeader[128];
-	str_format(aInstallHeader, sizeof(aInstallHeader), "x-uclient-install-id: %s", pInstallId);
-	pTask->Header(aInstallHeader);
-	m_pSoundboardDeleteTask = std::move(pTask);
-	Http()->Run(m_pSoundboardDeleteTask);
-	m_SoundboardDeleteTaskIndex = Index;
-}
-
-void CVoiceChat::TickSoundboardDelete()
-{
-	if(!m_pSoundboardDeleteTask || !m_pSoundboardDeleteTask->Done())
-		return;
-
-	const EHttpState State = m_pSoundboardDeleteTask->State();
-	m_pSoundboardDeleteTask->Abort();
-	m_pSoundboardDeleteTask = nullptr;
-	m_SoundboardDeleteTaskIndex = -1;
-
-	if(State == EHttpState::DONE)
-	{
-		m_SoundboardLoadState = 0;
-		m_vSoundboardItems.clear();
-		m_SoundboardAudioCache.clear();
-		m_vSoundboardItemButtons.clear();
-		m_vSoundboardItemDeleteButtons.clear();
-		if(m_pSoundboardListTask)
-		{
-			m_pSoundboardListTask->Abort();
-			m_pSoundboardListTask = nullptr;
-		}
-	}
-}
-
-void CVoiceChat::TickSoundboardUpload()
-{
-	if(!m_SoundboardUpload.m_pTask || !m_SoundboardUpload.m_pTask->Done())
-		return;
-
-	auto pTask = m_SoundboardUpload.m_pTask;
-	m_SoundboardUpload.m_pTask = nullptr;
-
-	if(pTask->State() != EHttpState::DONE)
-	{
-		str_copy(m_SoundboardUpload.m_aError, "Upload request failed.", sizeof(m_SoundboardUpload.m_aError));
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	const int StatusCode = pTask->StatusCode();
-	if(StatusCode < 200 || StatusCode >= 300)
-	{
-		json_value *pJson = pTask->ResultJson();
-		if(pJson)
-		{
-			const json_value *pError = json_object_get(pJson, "error");
-			if(pError && pError->type == json_string)
-				str_copy(m_SoundboardUpload.m_aError, pError->u.string.ptr, sizeof(m_SoundboardUpload.m_aError));
-			else
-				str_format(m_SoundboardUpload.m_aError, sizeof(m_SoundboardUpload.m_aError), "Upload failed (HTTP %d).", StatusCode);
-			json_value_free(pJson);
-		}
-		else
-		{
-			str_format(m_SoundboardUpload.m_aError, sizeof(m_SoundboardUpload.m_aError), "Upload failed (HTTP %d).", StatusCode);
-		}
-		m_SoundboardUpload.m_State = ESoundboardUploadState::ERROR;
-		return;
-	}
-
-	m_SoundboardUpload.m_State = ESoundboardUploadState::DONE;
-	m_SoundboardUpload.m_aTitleBuf[0] = '\0';
-	m_SoundboardUpload.m_aPathBuf[0] = '\0';
 }

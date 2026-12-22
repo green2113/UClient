@@ -6,11 +6,12 @@
 #include "controls.h"
 
 #include <base/log.h>
-#include <base/math.h>
 #include <base/vmath.h>
 
 #include <engine/shared/config.h>
 
+#include <game/client/components/bestclient/camera_demos.h> // bestclient
+#include <game/client/components/bestclient/camera_extras.h> // bestclient
 #include <game/client/gameclient.h>
 #include <game/collision.h>
 #include <game/localization.h>
@@ -43,13 +44,6 @@ CCamera::CCamera()
 	m_DyncamTargetCameraOffset = vec2(0, 0);
 	std::fill(std::begin(m_aDyncamCurrentCameraOffset), std::end(m_aDyncamCurrentCameraOffset), vec2(0.0f, 0.0f));
 	m_DyncamSmoothingSpeedBias = 0.5f;
-	m_DemoCameraDriftTargetOffset = vec2(0.0f, 0.0f);
-	m_DemoCameraDriftCurrentOffset = vec2(0.0f, 0.0f);
-	m_DemoDynamicFovTarget = 1.0f;
-	m_DemoDynamicFovCurrent = 1.0f;
-	m_DemoDynamicFovAppliedFactor = 1.0f;
-	m_CinematicCameraSmoothing = false;
-	m_CinematicCameraPosition = vec2(0, 0);
 
 	m_AutoSpecCamera = true;
 	m_AutoSpecCameraZooming = false;
@@ -70,21 +64,13 @@ float CCamera::ZoomProgress(float CurrentTime) const
 	return (CurrentTime - m_ZoomSmoothingStart) / (m_ZoomSmoothingEnd - m_ZoomSmoothingStart);
 }
 
-void CCamera::RemoveDemoDynamicFov()
-{
-	if(m_DemoDynamicFovAppliedFactor == 1.0f)
-		return;
-
-	m_Zoom /= m_DemoDynamicFovAppliedFactor;
-	m_DemoDynamicFovAppliedFactor = 1.0f;
-}
-
 void CCamera::ScaleZoom(float Factor)
 {
-	RemoveDemoDynamicFov();
-
+	// bestclient
+	CCameraDemos::RemoveDynamicFov(m_Zoom);
+	// bestclient
 	float CurrentTarget = m_Zooming ? m_ZoomSmoothingTarget : m_Zoom;
-	ChangeZoom(CurrentTarget * Factor, GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_MultiViewActivated ? g_Config.m_ClMultiViewZoomSmoothness : g_Config.m_ClSmoothZoomTime, true);
+	ChangeZoom(CurrentTarget * Factor, GameClient()->ViewSpecInfo().m_Active && GameClient()->m_MultiViewActivated ? g_Config.m_ClMultiViewZoomSmoothness : g_Config.m_ClSmoothZoomTime, true); // bestclient
 
 	m_AutoSpecCamera = false;
 }
@@ -101,8 +87,9 @@ float CCamera::MinZoomLevel()
 
 void CCamera::ChangeZoom(float Target, int Smoothness, bool IsUser)
 {
-	RemoveDemoDynamicFov();
-
+	// bestclient
+	CCameraDemos::RemoveDynamicFov(m_Zoom);
+	// bestclient
 	if(Target > MaxZoomLevel() || Target < MinZoomLevel())
 	{
 		return;
@@ -136,8 +123,9 @@ void CCamera::ResetAutoSpecCamera()
 
 void CCamera::UpdateCamera()
 {
-	RemoveDemoDynamicFov();
-
+	// bestclient
+	CCameraDemos::RemoveDynamicFov(m_Zoom);
+	// bestclient
 	// use hardcoded smooth camera for spectating unless player explicitly turn it off
 	bool CanUseCameraInfo = !GameClient()->m_MultiViewActivated;
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
@@ -147,21 +135,21 @@ void CCamera::UpdateCamera()
 	}
 	else
 	{
-		CanUseCameraInfo = CanUseCameraInfo && GameClient()->m_Snap.m_SpecInfo.m_Active &&
-				   GameClient()->m_Snap.m_SpecInfo.m_SpectatorId >= 0 &&
-				   GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[0] &&
-				   (!GameClient()->Client()->DummyConnected() || GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[1]);
+		CanUseCameraInfo = CanUseCameraInfo && GameClient()->ViewSpecInfo().m_Active && // bestclient
+				   GameClient()->ViewSpecInfo().m_SpectatorId >= 0 && // bestclient
+				   GameClient()->ViewSpecInfo().m_SpectatorId != GameClient()->m_aLocalIds[0] && // bestclient
+				   (!GameClient()->Client()->DummyConnected() || GameClient()->ViewSpecInfo().m_SpectatorId != GameClient()->m_aLocalIds[1]); // bestclient
 	}
 
 	bool UsingAutoSpecCamera = m_AutoSpecCamera && CanUseAutoSpecCamera();
 	float CurrentZoom = m_Zooming ? m_ZoomSmoothingTarget : m_Zoom;
 	bool ZoomChanged = false;
-	if(CanUseCameraInfo && UsingAutoSpecCamera && CurrentZoom != GameClient()->m_Snap.m_SpecInfo.m_Zoom)
+	if(CanUseCameraInfo && UsingAutoSpecCamera && CurrentZoom != GameClient()->ViewSpecInfo().m_Zoom) // bestclient
 	{
 		// start spectating player / turn on auto spec camera
-		bool ChangeTarget = m_PrevSpecId != GameClient()->m_Snap.m_SpecInfo.m_SpectatorId;
+		bool ChangeTarget = m_PrevSpecId != GameClient()->ViewSpecInfo().m_SpectatorId; // bestclient
 		float SmoothTime = ChangeTarget ? g_Config.m_ClSmoothSpectatingTime : 250;
-		ChangeZoom(GameClient()->m_Snap.m_SpecInfo.m_Zoom, SmoothTime, false);
+		ChangeZoom(GameClient()->ViewSpecInfo().m_Zoom, SmoothTime, false); // bestclient
 
 		// it is auto spec camera zooming if only the zoom is changed during activation, not at the start of the activation
 		m_AutoSpecCameraZooming = !ChangeTarget && CanUseCameraInfo && m_UsingAutoSpecCamera;
@@ -187,7 +175,7 @@ void CCamera::UpdateCamera()
 	}
 
 	// snap zoom when going in and out of spectating
-	if(ZoomChanged && m_WasSpectating != GameClient()->m_Snap.m_SpecInfo.m_Active)
+	if(ZoomChanged && m_WasSpectating != GameClient()->ViewSpecInfo().m_Active) // bestclient
 	{
 		m_Zoom = m_ZoomSmoothingTarget;
 		m_Zooming = false;
@@ -229,14 +217,14 @@ void CCamera::UpdateCamera()
 		OnReset();
 	}
 
-	const float DeltaTime = Client()->RenderFrameTime();
-
-	if(GameClient()->m_Snap.m_SpecInfo.m_Active && !GameClient()->m_Snap.m_SpecInfo.m_UsePosition)
+	if(GameClient()->ViewSpecInfo().m_Active && !GameClient()->ViewSpecInfo().m_UsePosition) // bestclient
 	{
 		m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] = vec2(0, 0);
 		m_CanUseCameraInfo = CanUseCameraInfo;
 		m_UsingAutoSpecCamera = UsingAutoSpecCamera;
-		UpdateDemoCameraEffects(DeltaTime);
+		// bestclient
+		CCameraDemos::UpdateEffects(GameClient(), Client()->RenderFrameTime(), m_Zoom, MinZoomLevel(), MaxZoomLevel());
+		// bestclient
 		return;
 	}
 
@@ -244,6 +232,8 @@ void CCamera::UpdateCamera()
 	int Smoothness = CanUseCameraInfo ? 50 : g_Config.m_ClDyncamSmoothness;
 	int Stabilizing = CanUseCameraInfo ? 50 : g_Config.m_ClDyncamStabilizing;
 	bool IsDyncam = CanUseCameraInfo ? true : g_Config.m_ClDyncam;
+
+	float DeltaTime = Client()->RenderFrameTime();
 
 	if(Smoothness > 0)
 	{
@@ -258,7 +248,7 @@ void CCamera::UpdateCamera()
 		}
 		else
 		{
-			m_DyncamSmoothingSpeedBias = maximum(5.0f, CameraSpeed); // make sure toggle back is fast
+			m_DyncamSmoothingSpeedBias = std::max(5.0f, CameraSpeed); // make sure toggle back is fast
 		}
 	}
 
@@ -272,8 +262,8 @@ void CCamera::UpdateCamera()
 		// use provided camera setting from server
 		if(CanUseCameraInfo)
 		{
-			CurrentDeadzone = GameClient()->m_Snap.m_SpecInfo.m_Deadzone;
-			CurrentFollowFactor = GameClient()->m_Snap.m_SpecInfo.m_FollowFactor;
+			CurrentDeadzone = GameClient()->ViewSpecInfo().m_Deadzone; // bestclient
+			CurrentFollowFactor = GameClient()->ViewSpecInfo().m_FollowFactor; // bestclient
 
 			if(!UsingAutoSpecCamera)
 			{
@@ -283,11 +273,11 @@ void CCamera::UpdateCamera()
 			}
 		}
 
-		float OffsetAmount = maximum(l - CurrentDeadzone, 0.0f) * (CurrentFollowFactor / 100.0f);
+		float OffsetAmount = std::max(l - CurrentDeadzone, 0.0f) * (CurrentFollowFactor / 100.0f);
 
 		if(CanUseCameraInfo)
 		{
-			OffsetAmount = minimum(OffsetAmount, 350.0f * m_Zoom);
+			OffsetAmount = std::min(OffsetAmount, 350.0f * m_Zoom);
 		}
 
 		m_DyncamTargetCameraOffset = normalize_pre_length(TargetPos, l) * OffsetAmount;
@@ -297,7 +287,7 @@ void CCamera::UpdateCamera()
 	vec2 CurrentCameraOffset = m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy];
 	float SpeedBias = m_CameraSmoothing ? 50.0f : m_DyncamSmoothingSpeedBias;
 	if(Smoothness > 0)
-		CurrentCameraOffset += (m_DyncamTargetCameraOffset - CurrentCameraOffset) * minimum(DeltaTime * SpeedBias, 1.0f);
+		CurrentCameraOffset += (m_DyncamTargetCameraOffset - CurrentCameraOffset) * std::min(DeltaTime * SpeedBias, 1.0f);
 	else
 		CurrentCameraOffset = m_DyncamTargetCameraOffset;
 
@@ -310,102 +300,16 @@ void CCamera::UpdateCamera()
 	m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] = CurrentCameraOffset;
 	m_CanUseCameraInfo = CanUseCameraInfo;
 	m_UsingAutoSpecCamera = UsingAutoSpecCamera;
-
-	UpdateDemoCameraEffects(DeltaTime);
-}
-
-void CCamera::UpdateDemoCameraEffects(float DeltaTime)
-{
-	const CNetObj_Character *pTrackedCharacter = nullptr;
-	const CNetObj_Character *pPrevTrackedCharacter = nullptr;
-
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && !GameClient()->m_MultiViewActivated)
-	{
-		int TrackedClientId = -1;
-		if(GameClient()->m_Snap.m_SpecInfo.m_Active)
-		{
-			const int SpectatorId = GameClient()->m_Snap.m_SpecInfo.m_SpectatorId;
-			if(in_range(SpectatorId, 0, MAX_CLIENTS - 1) && GameClient()->m_Snap.m_aCharacters[SpectatorId].m_Active)
-				TrackedClientId = SpectatorId;
-		}
-		else if(in_range(GameClient()->m_Snap.m_LocalClientId, 0, MAX_CLIENTS - 1) && GameClient()->m_Snap.m_aCharacters[GameClient()->m_Snap.m_LocalClientId].m_Active)
-		{
-			TrackedClientId = GameClient()->m_Snap.m_LocalClientId;
-		}
-
-		if(TrackedClientId >= 0)
-		{
-			pTrackedCharacter = &GameClient()->m_Snap.m_aCharacters[TrackedClientId].m_Cur;
-			pPrevTrackedCharacter = &GameClient()->m_Snap.m_aCharacters[TrackedClientId].m_Prev;
-		}
-	}
-
-	if(pTrackedCharacter == nullptr)
-	{
-		m_DemoCameraDriftTargetOffset = vec2(0.0f, 0.0f);
-		m_DemoCameraDriftCurrentOffset = vec2(0.0f, 0.0f);
-		m_DemoDynamicFovTarget = 1.0f;
-		m_DemoDynamicFovCurrent = 1.0f;
-		return;
-	}
-
-	const float IntraTick = Client()->IntraGameTick(g_Config.m_ClDummy);
-
-	if(g_Config.m_BcCameraDrift)
-	{
-		const float CurrentVelocity = pTrackedCharacter->m_VelX / 256.0f;
-		const float PreviousVelocity = pPrevTrackedCharacter->m_VelX / 256.0f;
-		const float HorizontalVelocity = mix(PreviousVelocity, CurrentVelocity, IntraTick);
-		const float VelocityFactor = absolute(HorizontalVelocity);
-		float DriftDirection = HorizontalVelocity < 0.0f ? -1.0f : HorizontalVelocity > 0.0f ? 1.0f : 0.0f;
-		if(g_Config.m_BcCameraDriftReverse)
-			DriftDirection *= -1.0f;
-
-		const float DriftMultiplier = 1.0f + VelocityFactor / 10.0f;
-		const float DriftAmount = VelocityFactor * (g_Config.m_BcCameraDriftAmount / 50.0f) * DriftMultiplier;
-		m_DemoCameraDriftTargetOffset = vec2(DriftDirection * DriftAmount, 0.0f);
-
-		const float SmoothFactor = (1.0f - g_Config.m_BcCameraDriftSmoothness / 100.0f) * 10.0f;
-		m_DemoCameraDriftCurrentOffset += (m_DemoCameraDriftTargetOffset - m_DemoCameraDriftCurrentOffset) * minimum(DeltaTime * SmoothFactor, 1.0f);
-	}
-	else
-	{
-		m_DemoCameraDriftTargetOffset = vec2(0.0f, 0.0f);
-		m_DemoCameraDriftCurrentOffset = vec2(0.0f, 0.0f);
-	}
-
-	m_DemoDynamicFovTarget = 1.0f;
-	if(g_Config.m_BcDynamicFov)
-	{
-		const vec2 CurrentVelocity = vec2(pTrackedCharacter->m_VelX, pTrackedCharacter->m_VelY) / 256.0f;
-		const vec2 PreviousVelocity = vec2(pPrevTrackedCharacter->m_VelX, pPrevTrackedCharacter->m_VelY) / 256.0f;
-		const float VelocityFactor = length(mix(PreviousVelocity, CurrentVelocity, IntraTick));
-		const float DynamicFovMultiplier = 1.0f + VelocityFactor / 10.0f;
-		const float DynamicFovAmount = VelocityFactor * (g_Config.m_BcDynamicFovAmount / 50.0f) * DynamicFovMultiplier;
-		m_DemoDynamicFovTarget = std::clamp(1.0f + DynamicFovAmount / 500.0f, 1.0f, 5.0f);
-	}
-
-	if(g_Config.m_BcDynamicFov && g_Config.m_BcDynamicFovSmoothness > 0)
-	{
-		const float SmoothFactor = (1.0f - g_Config.m_BcDynamicFovSmoothness / 100.0f) * 15.0f + 0.5f;
-		m_DemoDynamicFovCurrent += (m_DemoDynamicFovTarget - m_DemoDynamicFovCurrent) * minimum(DeltaTime * SmoothFactor, 1.0f);
-	}
-	else
-	{
-		m_DemoDynamicFovCurrent = m_DemoDynamicFovTarget;
-	}
-
-	m_DemoDynamicFovCurrent = maximum(1.0f, m_DemoDynamicFovCurrent);
-	const float BaseZoom = m_Zoom;
-	m_Zoom = std::clamp(BaseZoom * m_DemoDynamicFovCurrent, MinZoomLevel(), MaxZoomLevel());
-	m_DemoDynamicFovAppliedFactor = m_Zoom / BaseZoom;
+	// bestclient
+	CCameraDemos::UpdateEffects(GameClient(), DeltaTime, m_Zoom, MinZoomLevel(), MaxZoomLevel());
+	// bestclient
 }
 
 void CCamera::OnRender()
 {
 	if(m_CameraSmoothing)
 	{
-		if(!GameClient()->m_Snap.m_SpecInfo.m_Active)
+		if(!GameClient()->ViewSpecInfo().m_Active) // bestclient
 		{
 			m_Center = m_CameraSmoothingTarget;
 			m_CameraSmoothing = false;
@@ -430,10 +334,8 @@ void CCamera::OnRender()
 		}
 	}
 
-	const vec2 DemoCameraDriftOffset = Client()->State() == IClient::STATE_DEMOPLAYBACK ? m_DemoCameraDriftCurrentOffset : vec2(0.0f, 0.0f);
-
 	// update camera center
-	if(GameClient()->m_Snap.m_SpecInfo.m_Active && !GameClient()->m_Snap.m_SpecInfo.m_UsePosition)
+	if(GameClient()->ViewSpecInfo().m_Active && !GameClient()->ViewSpecInfo().m_UsePosition) // bestclient
 	{
 		if(m_CamType != CAMTYPE_SPEC)
 		{
@@ -443,27 +345,22 @@ void CCamera::OnRender()
 			GameClient()->m_Controls.ClampMousePos();
 			m_CamType = CAMTYPE_SPEC;
 		}
+		// bestclient
 		const vec2 TargetCenter = GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy];
 		if(g_Config.m_BcCinematicCamera)
-		{
-			if(!m_CinematicCameraSmoothing)
-			{
-				m_CinematicCameraPosition = m_Center;
-				m_CinematicCameraSmoothing = true;
-			}
-			const float FollowSpeed = 8.0f;
-			m_CinematicCameraPosition += (TargetCenter - m_CinematicCameraPosition) * minimum(Client()->RenderFrameTime() * FollowSpeed, 1.0f);
-			m_Center = m_CinematicCameraPosition;
-		}
+			CCameraExtras::ApplyCinematicFreeview(m_Center, TargetCenter, m_CinematicCameraSmoothing, m_CinematicCameraPosition, g_Config.m_BcCinematicCameraStrength, Client()->RenderFrameTime());
 		else
 		{
 			m_Center = TargetCenter;
-			m_CinematicCameraSmoothing = false;
+			CCameraExtras::ResetCinematic(m_CinematicCameraSmoothing);
 		}
+		// bestclient
 	}
 	else
 	{
-		m_CinematicCameraSmoothing = false;
+		// bestclient
+		CCameraExtras::ResetCinematic(m_CinematicCameraSmoothing);
+		// bestclient
 		if(m_CamType != CAMTYPE_PLAYER)
 		{
 			GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy] = m_aLastPos[g_Config.m_ClDummy];
@@ -472,11 +369,19 @@ void CCamera::OnRender()
 			m_CamType = CAMTYPE_PLAYER;
 		}
 
-		if(GameClient()->m_Snap.m_SpecInfo.m_Active)
-			m_Center = GameClient()->m_Snap.m_SpecInfo.m_Position + m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] + DemoCameraDriftOffset;
+		// bestclient
+		const vec2 DemoCameraDriftOffset = CCameraDemos::DriftOffset(Client()->State() == IClient::STATE_DEMOPLAYBACK);
+		if(GameClient()->ViewSpecInfo().m_Active) // bestclient
+			m_Center = GameClient()->ViewSpecInfo().m_Position + m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] + DemoCameraDriftOffset; // bestclient
 		else
 			m_Center = GameClient()->m_LocalCharacterPos + m_aDyncamCurrentCameraOffset[g_Config.m_ClDummy] + DemoCameraDriftOffset;
+		// bestclient
 	}
+
+	// bestclient
+	if(m_CamType == CAMTYPE_SPEC)
+		CCameraDemos::ApplyFreeviewNumpad(Input(), Client()->RenderFrameTime(), m_ForceFreeview, m_ForceFreeviewPos, m_Center);
+	// bestclient
 
 	if(m_ForceFreeview && m_CamType == CAMTYPE_SPEC)
 	{
@@ -485,15 +390,17 @@ void CCamera::OnRender()
 		m_ForceFreeview = false;
 	}
 	else
+	{
 		m_ForceFreeviewPos = m_Center;
+	}
 
-	const int SpecId = GameClient()->m_Snap.m_SpecInfo.m_SpectatorId;
+	const int SpecId = GameClient()->ViewSpecInfo().m_SpectatorId; // bestclient
 
 	// start smoothing from the current position when the target changes
 	if(m_CameraSmoothing && SpecId != m_PrevSpecId)
 		m_CameraSmoothing = false;
 
-	if(GameClient()->m_Snap.m_SpecInfo.m_Active &&
+	if(GameClient()->ViewSpecInfo().m_Active && // bestclient
 		(SpecId != m_PrevSpecId ||
 			(m_CameraSmoothing && m_CameraSmoothingTarget != m_Center)) && // the target is moving during camera smoothing
 		!(!m_WasSpectating && m_Center != m_PrevCenter) && // dont smooth when starting to spectate
@@ -535,10 +442,11 @@ void CCamera::OnRender()
 	m_PrevSpecId = SpecId;
 
 	// demo always count as spectating
-	m_WasSpectating = GameClient()->m_Snap.m_SpecInfo.m_Active;
-
-	if(GameClient()->m_DrawMode.IsActive())
-		m_Center = GameClient()->m_DrawMode.CameraCenter();
+	m_WasSpectating = GameClient()->ViewSpecInfo().m_Active; // bestclient
+	// bestclient
+	GameClient()->m_WeaponVfx.ApplyCameraShake(m_Center);
+	GameClient()->m_Lightning.ApplyCameraShake(m_Center);
+	// bestclient
 }
 
 void CCamera::OnConsoleInit()
@@ -550,7 +458,6 @@ void CCamera::OnConsoleInit()
 	Console()->Register("set_view_relative", "i[x]i[y]", CFGFLAG_CLIENT, ConSetViewRelative, this, "Set camera position relative to current view in the map");
 	Console()->Register("goto_switch", "i[number]?i[offset]", CFGFLAG_CLIENT, ConGotoSwitch, this, "View switch found (at offset) with given number");
 	Console()->Register("goto_tele", "i[number]?i[offset]", CFGFLAG_CLIENT, ConGotoTele, this, "View tele found (at offset) with given number");
-	Console()->Register("BC_cinematic_camera_toggle", "", CFGFLAG_CLIENT, ConToggleCinematicCamera, this, "Toggle cinematic spectator camera");
 }
 
 void CCamera::OnReset()
@@ -561,11 +468,9 @@ void CCamera::OnReset()
 	m_Zooming = false;
 	m_AutoSpecCameraZooming = false;
 	m_UserZoomTarget = CCamera::ZoomStepsToValue(g_Config.m_ClDefaultZoom - 10);
-	m_DemoCameraDriftTargetOffset = vec2(0.0f, 0.0f);
-	m_DemoCameraDriftCurrentOffset = vec2(0.0f, 0.0f);
-	m_DemoDynamicFovTarget = 1.0f;
-	m_DemoDynamicFovCurrent = 1.0f;
-	m_DemoDynamicFovAppliedFactor = 1.0f;
+	// bestclient
+	CCameraDemos::Reset();
+	// bestclient
 }
 
 void CCamera::ConZoomPlus(IConsole::IResult *pResult, void *pUserData)
@@ -574,31 +479,24 @@ void CCamera::ConZoomPlus(IConsole::IResult *pResult, void *pUserData)
 	if(!pSelf->ZoomAllowed())
 		return;
 
-	const float DefaultStep = g_Config.m_BcExtendZoom ? 0.5f : 1.0f;
-	float ZoomAmount = pResult->NumArguments() ? pResult->GetFloat(0) : DefaultStep;
+	// bestclient
+	float ZoomAmount = pResult->NumArguments() ? pResult->GetFloat(0) : CCameraExtras::DefaultZoomStep(g_Config.m_BcExtendZoom != 0);
+	// bestclient
 
 	pSelf->ScaleZoom(CCamera::ZoomStepsToValue(ZoomAmount));
 
 	if(pSelf->GameClient()->m_MultiViewActivated)
 		pSelf->GameClient()->m_MultiViewPersonalZoom += ZoomAmount;
 }
-
-void CCamera::ConToggleCinematicCamera(IConsole::IResult *pResult, void *pUserData)
-{
-	(void)pResult;
-	CCamera *pSelf = static_cast<CCamera *>(pUserData);
-	g_Config.m_BcCinematicCamera = !g_Config.m_BcCinematicCamera;
-	pSelf->GameClient()->Echo(g_Config.m_BcCinematicCamera ? "[[green]] Cinematic camera on" : "[[red]] Cinematic camera off");
-}
-
 void CCamera::ConZoomMinus(IConsole::IResult *pResult, void *pUserData)
 {
 	CCamera *pSelf = (CCamera *)pUserData;
 	if(!pSelf->ZoomAllowed())
 		return;
 
-	const float DefaultStep = g_Config.m_BcExtendZoom ? 0.5f : 1.0f;
-	float ZoomAmount = pResult->NumArguments() ? pResult->GetFloat(0) : DefaultStep;
+	// bestclient
+	float ZoomAmount = pResult->NumArguments() ? pResult->GetFloat(0) : CCameraExtras::DefaultZoomStep(g_Config.m_BcExtendZoom != 0);
+	// bestclient
 	ZoomAmount *= -1.0f;
 
 	pSelf->ScaleZoom(CCamera::ZoomStepsToValue(ZoomAmount));
@@ -617,13 +515,13 @@ void CCamera::ConZoom(IConsole::IResult *pResult, void *pUserData)
 	float TargetLevel = !IsReset ? pResult->GetFloat(0) : g_Config.m_ClDefaultZoom;
 
 	if(!pSelf->CanUseAutoSpecCamera() || !pSelf->m_CanUseCameraInfo)
-		pSelf->ChangeZoom(CCamera::ZoomStepsToValue(TargetLevel - 10.0f), pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active && pSelf->GameClient()->m_MultiViewActivated ? g_Config.m_ClMultiViewZoomSmoothness : g_Config.m_ClSmoothZoomTime, true);
+		pSelf->ChangeZoom(CCamera::ZoomStepsToValue(TargetLevel - 10.0f), pSelf->GameClient()->ViewSpecInfo().m_Active && pSelf->GameClient()->m_MultiViewActivated ? g_Config.m_ClMultiViewZoomSmoothness : g_Config.m_ClSmoothZoomTime, true); // bestclient
 	else
 		pSelf->m_UserZoomTarget = CCamera::ZoomStepsToValue(TargetLevel - 10.0f);
 
 	pSelf->m_AutoSpecCamera = IsReset;
 
-	if(pSelf->GameClient()->m_MultiViewActivated && pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active)
+	if(pSelf->GameClient()->m_MultiViewActivated && pSelf->GameClient()->ViewSpecInfo().m_Active) // bestclient
 		pSelf->GameClient()->m_MultiViewPersonalZoom = TargetLevel - 10.0f;
 }
 void CCamera::ConSetView(IConsole::IResult *pResult, void *pUserData)
@@ -773,10 +671,9 @@ void CCamera::SetZoom(float Target, int Smoothness, bool IsUser)
 
 bool CCamera::ZoomAllowed() const
 {
-	return GameClient()->m_Snap.m_SpecInfo.m_Active ||
+	return GameClient()->ViewSpecInfo().m_Active || // bestclient
 	       GameClient()->m_GameInfo.m_AllowZoom ||
-	       Client()->State() == IClient::STATE_DEMOPLAYBACK ||
-	       GameClient()->m_DrawMode.IsActive();
+	       Client()->State() == IClient::STATE_DEMOPLAYBACK;
 }
 
 int CCamera::Deadzone() const
@@ -794,12 +691,12 @@ bool CCamera::CanUseAutoSpecCamera() const
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		// only follow mode has the correct camera info
-		return GameClient()->m_Snap.m_SpecInfo.m_HasCameraInfo && GameClient()->m_DemoSpecId == SPEC_FOLLOW;
+		return GameClient()->ViewSpecInfo().m_HasCameraInfo && GameClient()->m_DemoSpecId == SPEC_FOLLOW; // bestclient
 	}
 
-	return g_Config.m_ClSpecAutoSync && GameClient()->m_Snap.m_SpecInfo.m_HasCameraInfo &&
-	       GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[0] &&
-	       (!GameClient()->Client()->DummyConnected() || GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != GameClient()->m_aLocalIds[1]);
+	return g_Config.m_ClSpecAutoSync && GameClient()->ViewSpecInfo().m_HasCameraInfo && // bestclient
+	       GameClient()->ViewSpecInfo().m_SpectatorId != GameClient()->m_aLocalIds[0] && // bestclient
+	       (!GameClient()->Client()->DummyConnected() || GameClient()->ViewSpecInfo().m_SpectatorId != GameClient()->m_aLocalIds[1]); // bestclient
 }
 
 void CCamera::ToggleAutoSpecCamera()

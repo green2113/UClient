@@ -75,7 +75,11 @@ int64_t time_get();
  *
  * @return The frequency of the high resolution timer.
  */
-int64_t time_freq();
+constexpr int64_t time_freq()
+{
+	using namespace std::chrono_literals;
+	return std::chrono::nanoseconds(1s).count();
+}
 
 /**
  * Retrieves the current time as a UNIX timestamp.
@@ -208,6 +212,34 @@ enum class ETimeFormat
 	MINS_CENTISECS,
 	SECS_CENTISECS,
 };
+
+/**
+ * Returns the number of milliseconds from a time float.
+ *
+ * Takes care to not introduce more rounding issues, which is what a naive
+ * `std::roundf(seconds * 1000.0)` would do.
+ *
+ * @ingroup Timestamp
+ *
+ * @param seconds Time in seconds.
+ *
+ * @return Number of milliseconds.
+ */
+int64_t time_milliseconds_from_seconds(float seconds);
+
+/**
+ * Returns the number of even centiseconds from a time float.
+ *
+ * It takes care of rounding, and rounds to the nearest time in ticks.
+ * Size the server runs at 50Hz, each tick is 0.02 seconds, so the centisecond time must be even
+ *
+ * @ingroup Timestamp
+ *
+ * @param seconds Time in seconds.
+ *
+ * @return Number of centiseconds.
+ */
+int64_t time_even_centiseconds_from_seconds(float seconds);
 
 /**
  * Formats a time string.

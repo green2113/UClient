@@ -2,164 +2,166 @@
 #ifndef GAME_CLIENT_COMPONENTS_BESTCLIENT_BESTCLIENT_H
 #define GAME_CLIENT_COMPONENTS_BESTCLIENT_BESTCLIENT_H
 
-#include <engine/shared/console.h>
+#include "animated_skin.h"
+#include "changelog.h"
+#include "menu_media_background.h"
+#include "shared_gunpacks.h"
+
+#include <base/color.h>
+#include <base/vmath.h>
+
+#include <engine/client.h>
+#include <engine/client/enums.h>
+#include <engine/graphics.h>
 
 #include <game/client/component.h>
+#include <game/client/components/menu_background.h>
+#include <game/teamscore.h>
 
-#include <array>
-#include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+class IHttpRequest;
+class IConfigManager;
+class IStorage;
+
+class CManagedTeeRenderInfo;
+class CTeeRenderInfo;
+
+constexpr float BESTCLIENT_LOCAL_HAMMER_HIT_RADIUS = 120.0f;
+
+bool BestClientShouldMuteOthersHookSound(int SoundId, bool MuteEnabled, bool LocalJustGrabbed);
+bool BestClientShouldMuteOthersHammerHitSound(bool MuteEnabled, bool IsOtherPlayer);
+bool BestClientShouldMuteOthersHammerWorldSound(int SoundId, bool MuteEnabled, bool IsOtherPlayer);
+bool BestClientShouldMuteOthersAirJumpSound(bool MuteEnabled, bool IsOtherPlayer);
+bool BestClientIsLocalHammerHitEvent(vec2 HitPos, bool LocalJustFired, vec2 LocalPos, float Radius = BESTCLIENT_LOCAL_HAMMER_HIT_RADIUS);
+
+class CGameClient;
+class CUIRect;
+struct SUIAnimator;
+class IGraphics;
+struct CDataSprite;
+bool BestClientShouldEnchant(const CGameClient *pGameClient, int ClientId, bool Weapon = false);
+void BestClientDrawGlint(IGraphics *pGraphics, vec2 Center, vec2 Size, float Angle, float Time, float Alpha, int Flip = 0, const CDataSprite *pSprite = nullptr, bool Weapon = false, bool Preview = false);
+void BestClientSetSkinPreview(CTeeRenderInfo &Info, float Time);
+
+void BestClientPlayAirJump(CGameClient *pGameClient, int ClientId, vec2 Pos, float Alpha, float Volume);
+void BestClientPlayHammerHit(CGameClient *pGameClient, vec2 Pos, float Alpha, float Volume, int ClientId);
+
 class CBestClient : public CComponent
 {
-	class SHookComboPopup
-	{
-	public:
-		int m_Sequence = 1;
-		float m_Age = 0.0f;
-	};
+	CMenuMediaBackground m_MenuMediaBackground;
+	std::optional<CMenuBackground> m_SeasonalMenuBackground;
+	IGraphics::CTextureHandle m_SeasonalButtonsTexture;
+	CChangelog m_Changelog;
+	CSharedGunpacks m_SharedGunpacks;
+	CAnimatedSkin m_AnimatedSkin;
+	std::vector<std::string> m_vChatMuteParts;
+	bool m_GoresHeavyWeapon = false;
+	bool m_AbsoluteMenuCursor = false;
+#if !defined(CONF_PLATFORM_ANDROID) && !defined(CONF_PLATFORM_IOS)
+	int m_PreviousMenuCursorVisibility = 0;
+#endif
 
-	std::array<int, 7> m_aHookComboSoundIds{};
-	std::vector<SHookComboPopup> m_vHookComboPopups;
-	int m_HookComboCounter = 0;
-	float m_HookComboLastHookTime = -1.0f;
-	int m_HookComboTrackedClientId = -1;
-	int m_HookComboLastHookedPlayer = -1;
-	int m_HookComboLastProcessedGameTick = -1;
-	bool m_HookComboSoundErrorShown = false;
-
-	float m_SpecMovedNotifyTime = -999.0f;
-	int m_SpecMovedLastTick = -1;
+	int m_aAutoTeamLockLastTeam[NUM_DUMMIES] = {TEAM_FLOCK, TEAM_FLOCK};
+	int64_t m_aAutoTeamLockDeadlineTick[NUM_DUMMIES] = {};
+	bool m_aAutoTeamLockPending[NUM_DUMMIES] = {};
 	int m_SpecMovedActiveTick = -1;
+	int m_SpecMovedLastTick = -1;
+	float m_SpecMovedNotifyTime = -999.0f;
+	bool m_SavesNotifySchedule = false;
+	int64_t m_SavesNotifyDeadline = 0;
 
-	void UpdateSpecMoved();
+	std::shared_ptr<IHttpRequest> m_pFindHoursTask;
+	char m_aFindHoursPlayer[MAX_NAME_LENGTH]{};
 
-	void LoadHookComboSounds(bool LogErrors = true);
-	void UnloadHookComboSounds();
-	void ResetHookComboState();
-	void UpdateHookCombo();
-	void TriggerHookComboStep();
-	bool HasHookComboWork() const;
-	void SaveRollback();
+	float m_HudMaxFpsWindow = 0.0f;
+	float m_HudMaxFpsShortest = 1.0f;
+	int m_HudMaxFps = 1;
+	int m_DynamicCameraClientId = -1;
+	float m_DynamicCameraAngle = 0.0f;
+	SScreenRotation m_DynamicCameraRotation;
 
-	static void ConToggle45Degrees(IConsole::IResult *pResult, void *pUserData);
-	static void ConToggleSmallSens(IConsole::IResult *pResult, void *pUserData);
-	static void ConToggleDeepfly(IConsole::IResult *pResult, void *pUserData);
-	static void ConToggleCinematicCamera(IConsole::IResult *pResult, void *pUserData);
-	static void ConSaveRollback(IConsole::IResult *pResult, void *pUserData);
-
-	int m_45degreestoggle = 0;
-	int m_45degreestogglelastinput = 0;
-	int m_45degreesEnabled = 0;
-	int m_Smallsenstoggle = 0;
-	int m_Smallsenstogglelastinput = 0;
-	int m_SmallsensEnabled = 0;
-	char m_Oldmouse1Bind[128] = {};
-	bool m_StreamerWordsLoaded = false;
-	std::vector<std::string> m_vStreamerBlockedWords;
-
-	void EnsureStreamerWordsLoaded();
-	void SaveStreamerWords() const;
+	void UpdateFindHours();
+	void ResetFindHours();
+	void UnloadSeasonalDecorations();
+	void DrawSeasonalButtonDecoration(const CUIRect &Rect, const CUIRect &TextureRect);
+	static void SaveUiThemeFileCallback(IConfigManager *pConfigManager, void *pUserData);
+	static void SaveChatMutePartsCallback(IConfigManager *pConfigManager, void *pUserData);
 
 public:
-	enum EStreamerFlags
-	{
-		STREAMER_HIDE_SERVER_IP = 1 << 0,
-		STREAMER_HIDE_CHAT = 1 << 1,
-		STREAMER_HIDE_FRIEND_WHISPER = 1 << 2,
-		STREAMER_HIDE_OWN_NAME = 1 << 3,
-		STREAMER_HIDE_OTHER_NAMES = 1 << 4,
-		STREAMER_HIDE_TAB_NAMES = 1 << 5,
-		STREAMER_HIDE_LOGIN = 1 << 6,
-	};
-
-	enum EBestClientComponent
-	{
-		COMPONENT_VISUALS_MUSIC_PLAYER = 0,
-		COMPONENT_VISUALS_LEGACY_RESERVED_2,
-		COMPONENT_VISUALS_LEGACY_RESERVED_1,
-		COMPONENT_VISUALS_MEDIA_BACKGROUND,
-		COMPONENT_VISUALS_OPTIMIZER,
-		COMPONENT_VISUALS_ANIMATIONS,
-		COMPONENT_VISUALS_LEGACY_RESERVED_3,
-		COMPONENT_VISUALS_CRYSTAL_LASER,
-		COMPONENT_VISUALS_FOCUS_MODE,
-		COMPONENT_VISUALS_LEGACY_RESERVED_4,
-		COMPONENT_VISUALS_3D_PARTICLES,
-		COMPONENT_VISUALS_ASPECT_RATIO,
-		COMPONENT_GAMEPLAY_INPUT,
-		COMPONENT_GAMEPLAY_FAST_ACTIONS,
-		COMPONENT_GAMEPLAY_SPEEDRUN_TIMER,
-		COMPONENT_GAMEPLAY_FINISH_PREDICTION,
-		COMPONENT_GAMEPLAY_AUTO_TEAM_LOCK,
-		COMPONENT_GAMEPLAY_GORES_MODE,
-		COMPONENT_GAMEPLAY_HOOK_COMBO,
-		COMPONENT_OTHERS_CLIENT_INDICATOR,
-		COMPONENT_TCLIENT_SETTINGS_TAB,
-		COMPONENT_TCLIENT_BIND_WHEEL_TAB,
-		COMPONENT_TCLIENT_WAR_LIST_TAB,
-		COMPONENT_TCLIENT_CHAT_BINDS_TAB,
-		COMPONENT_TCLIENT_STATUS_BAR_TAB,
-		COMPONENT_TCLIENT_INFO_TAB,
-		COMPONENT_TCLIENT_PROFILES_PAGE,
-		COMPONENT_TCLIENT_CONFIGS_PAGE,
-		COMPONENT_TCLIENT_SETTINGS_VISUAL,
-		COMPONENT_TCLIENT_SETTINGS_ANTI_LATENCY,
-		COMPONENT_TCLIENT_SETTINGS_ANTI_PING_SMOOTHING,
-		COMPONENT_TCLIENT_SETTINGS_AUTO_EXECUTE,
-		COMPONENT_TCLIENT_SETTINGS_VOTING,
-		COMPONENT_TCLIENT_SETTINGS_AUTO_REPLY,
-		COMPONENT_TCLIENT_SETTINGS_PLAYER_INDICATOR,
-		COMPONENT_TCLIENT_SETTINGS_PET,
-		COMPONENT_TCLIENT_SETTINGS_HUD,
-		COMPONENT_TCLIENT_SETTINGS_FROZEN_TEE_DISPLAY,
-		COMPONENT_TCLIENT_SETTINGS_TILE_OUTLINES,
-		COMPONENT_TCLIENT_SETTINGS_GHOST_TOOLS,
-		COMPONENT_TCLIENT_SETTINGS_RAINBOW,
-		COMPONENT_TCLIENT_SETTINGS_TEE_TRAILS,
-		COMPONENT_TCLIENT_SETTINGS_BACKGROUND_DRAW,
-		COMPONENT_TCLIENT_SETTINGS_FINISH_NAME,
-		COMPONENT_OTHERS_MISC,
-		COMPONENT_OTHERS_CHAT_MEDIA,
-		COMPONENT_OTHERS_VOICE_SETTINGS,
-		COMPONENT_OTHERS_VOICE_BINDS,
-		COMPONENT_OTHERS_STREAMER,
-		COMPONENT_VISUALS_JELLY_TEE,
-		COMPONENT_VISUALS_PLAYER_TRAIL,
-		COMPONENT_VISUALS_MOTION_BLUR,
-		COMPONENT_VISUALS_FLYING_NAMEPLATES,
-		COMPONENT_VISUALS_KEYSTROKES,
-		COMPONENT_VISUALS_EYE_COMFORT,
-		COMPONENT_GAMEPLAY_AUTO_LOGIN,
-		NUM_COMPONENTS_EDITOR_COMPONENTS,
-	};
-
-	CBestClient();
 	int Sizeof() const override { return sizeof(*this); }
+
 	void OnInit() override;
 	void OnShutdown() override;
 	void OnReset() override;
+	void OnMapLoad() override;
+	void OnUpdate() override;
+	void OnNewSnapshot() override;
 	void OnStateChange(int NewState, int OldState) override;
-	void OnRender() override;
-	bool OnInput(const IInput::CEvent &Event) override;
 	void OnConsoleInit() override;
-	bool IsStreamerModeEnabled() const;
-	bool HasStreamerFlag(int Flag) const;
-	const char *MaskServerAddress(const char *pAddress, char *pOutput, size_t OutputSize) const;
-	bool IsLocalClientId(int ClientId) const;
-	bool ShouldHidePlayerName(int ClientId, bool InScoreboard) const;
-	void AddStreamerBlockedWord(const char *pWord);
-	void RemoveStreamerBlockedWord(int Index);
-	const std::vector<std::string> &StreamerBlockedWords();
-	int StreamerBlockedWordCount();
-	bool SanitizeSensitiveCommand(const char *pInput, char *pOutput, size_t OutputSize) const;
-	void SanitizeText(const char *pInput, char *pOutput, size_t OutputSize);
-	void SanitizePlayerName(const char *pInput, char *pOutput, size_t OutputSize, int ClientId, bool InScoreboard = false);
-	bool IsComponentDisabled(EBestClientComponent Component) const;
-	static bool IsComponentDisabledByMask(int Component, int MaskLo, int MaskHi);
-	void RenderHookCombo(bool ForcePreview = false);
-	void RenderSpecMoved();
+
+	CMenuMediaBackground &MenuMediaBackground() { return m_MenuMediaBackground; }
+	const CMenuMediaBackground &MenuMediaBackground() const { return m_MenuMediaBackground; }
+	bool IsSeasonalMenuBackgroundLoading() const;
+	bool RenderSeasonalMenuBackground(IClient::EClientState State);
+	void RenderSeasonalButtonSnow(const CUIRect &Button);
+	void RenderSeasonalBestClientTabOrnament(const CUIRect &Button, const SUIAnimator *pAnimator = nullptr);
+	CChangelog &Changelog() { return m_Changelog; }
+	void OnGunpackLoaded(const char *pPath);
+	IGraphics::CTextureHandle HeldWeaponTexture(int ClientId, int Weapon, bool Ghost);
+	CSharedGunpacks::SHookTextures HookTextures(int ClientId);
+	CAnimatedSkin &AnimatedSkin() { return m_AnimatedSkin; }
+	IGraphics::CTextureHandle SpectatedCursorTexture(int ClientId, int Weapon);
+
+	int ClientSideSkinSlot(int ClientId) const;
+	void ApplyClientSideSkinForSlot(CTeeRenderInfo &RenderInfo, int Slot);
+	CTeeRenderInfo TeeRenderInfoForClient(int ClientId);
+	CTeeRenderInfo TeeRenderInfoForEvent(const CManagedTeeRenderInfo &Info);
+	bool ApplyFrozenSkin(CTeeRenderInfo &RenderInfo, bool Frozen);
+
+	void EnsureAudioDefaultPack();
+
+	void UpdateAbsoluteMenuCursor(bool MenuActive);
+	bool AbsoluteMenuCursorActive() const { return m_AbsoluteMenuCursor; }
+
+	void UpdateGoresMode();
+	void OnGoresFireInput(int Pressed);
+
+	void UpdateAutoTeamLock();
+	void UpdateSpecMovedNotify();
+	void RenderSpecMovedNotify();
+	void UpdateDynamicCamera();
+	void PrepareDynamicCamera(const CComponent *pComponent);
+	vec2 DynamicCameraCursorPosition(const CScreenRect &Screen, vec2 Target) const;
+	const SScreenRotation &DynamicCameraRotation() const { return m_DynamicCameraRotation; }
+
+	void OnClientNameChanged(int ClientId, const char *pNewName, const char *pNewClan);
+	bool IsChatMutedByNamePart(int ClientId, int Team) const;
+	bool SetChatMutePart(const char *pPart, bool Muted);
+
+	int HudFramesPerSecond(float FrameTimeAverage);
+
+	void CopyPlayerSkin(int ClientId);
+	bool CanCopyGunpack(int ClientId) const;
+	void CopyGunpack(int ClientId);
+	void FetchFindHours(const char *pName);
 };
+
+float BestClientScoreboardPlayerPopupHeight(const class CGameClient *pGameClient, bool IsLocal, bool IsSpectatorRow, int ClientId, bool ShowCopyGunpack);
+
+float BestClientTeeRenderSize(const class CGameClient *pGameClient, int ClientId);
+void BestClientRenderRealHitbox(class IGraphics *pGraphics, class CGameClient *pGameClient, int ClientId, vec2 Position);
+void BestClientRenderVotePercentages(class CUi *pUi, class ITextRender *pTextRender, const class CUIRect &Bars, int Yes, int No, int Total);
+void BestClientRenderIndicatorIcon(class IGraphics *pGraphics, const class CUIRect &Rect, bool Developer = false, bool Fake = false, bool Light = false, ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+void BestClientRenderIndicatorImage(class IGraphics *pGraphics, const class CUIRect &Rect, int ImageId, ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+void BestClientRenderRushieIcon(class IGraphics *pGraphics, const class CUIRect &Rect);
+
+constexpr const char *BESTCLIENT_BETTER_FONT_FACE = "ActayWide Bold";
+void BestClientApplyMenuFont(class ITextRender *pTextRender);
+void BestClientRefreshMenuFont(class CGameClient *pGameClient);
+bool BestClientOpenDemoInNewClient(IStorage *pStorage, const char *pAbsoluteDemoPath);
 
 #endif

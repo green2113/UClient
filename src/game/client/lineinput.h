@@ -12,6 +12,8 @@
 
 #include <game/client/ui_rect.h>
 
+#include <string>
+
 enum class EInputPriority
 {
 	NONE = 0,
@@ -54,8 +56,6 @@ private:
 	static vec2 ms_CompositionWindowPosition;
 	static float ms_CompositionLineHeight;
 
-	static char ms_aStars[128];
-
 	char *m_pStr = nullptr; // explicitly set to nullptr outside of constructor, so SetBuffer works in this case
 	size_t m_MaxSize;
 	size_t m_MaxChars;
@@ -73,8 +73,10 @@ private:
 	size_t m_LastCompositionCursorPos;
 
 	bool m_Hidden;
+	// bestclient
 	bool m_HideCursor;
-	bool m_AllowNewline;
+	// bestclient
+	std::string m_StarsBuffer;
 	const char *m_pEmptyText;
 	FClipboardLineCallback m_pfnClipboardLineCallback;
 	FClipboardImagePasteCallback m_pfnClipboardImagePasteCallback;
@@ -169,12 +171,10 @@ public:
 
 	bool IsHidden() const { return m_Hidden; }
 	void SetHidden(bool Hidden) { m_Hidden = Hidden; }
-	bool AllowNewline() const { return m_AllowNewline; }
-	void SetAllowNewline(bool Allow) { m_AllowNewline = Allow; }
 
-	// when set, the blinking cursor quad is not drawn (m_CaretPosition is still updated),
-	// letting the caller render its own animated cursor instead
+	// bestclient
 	void SetHideCursor(bool Hide) { m_HideCursor = Hide; }
+	// bestclient
 
 	const char *GetEmptyText() const { return m_pEmptyText; }
 	void SetEmptyText(const char *pText) { m_pEmptyText = pText; }
@@ -204,6 +204,9 @@ public:
 	const void *GetClearButtonId() const { return &m_ClearButtonId; }
 
 	bool IsActive() const { return GetActiveInput() == this; }
+	// bestclient
+	static EInputPriority GetActiveInputPriority() { return ms_ActiveInputPriority; }
+	// bestclient
 	void Activate(EInputPriority Priority);
 	void Deactivate() const;
 };

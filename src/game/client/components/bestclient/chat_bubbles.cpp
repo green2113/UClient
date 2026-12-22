@@ -2,17 +2,20 @@
 #include "chat_bubbles.h"
 
 #include <base/color.h>
-#include <base/system.h>
+#include <base/str.h>
+#include <base/time.h>
 #include <base/vmath.h>
 
 #include <engine/client.h>
+#include <engine/graphics.h>
 #include <engine/shared/config.h>
 #include <engine/shared/protocol.h>
 #include <engine/textrender.h>
 
+#include <generated/protocol.h>
+
 #include <game/client/components/chat.h>
 #include <game/client/gameclient.h>
-#include <generated/protocol.h>
 
 #include <algorithm>
 
@@ -60,6 +63,8 @@ void CChatBubbles::OnMessage(int MsgType, void *pRawMsg)
 		return;
 	if(!g_Config.m_BcChatBubbles)
 		return;
+	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && !g_Config.m_BcChatBubblesDemo)
+		return;
 
 	if(MsgType == NETMSGTYPE_SV_CHAT)
 	{
@@ -94,9 +99,11 @@ void CChatBubbles::UpdateBubbleOffsets(int ClientId, float InputBubbleHeight)
 			Bubble.m_Cursor.m_FontSize = FontSize;
 		}
 
-		const STextBoundingBox BoundingBox = TextRender()->GetBoundingBoxTextContainer(Bubble.m_TextContainerIndex);
+		float TextH = 0.0f;
+		if(Bubble.m_TextContainerIndex.Valid())
+			TextH = TextRender()->GetBoundingBoxTextContainer(Bubble.m_TextContainerIndex).m_H;
 		Bubble.m_TargetOffsetY = Offset;
-		Offset += BoundingBox.m_H + FontSize + BcChatBubbleMarginBetween;
+		Offset += TextH + FontSize + BcChatBubbleMarginBetween;
 	}
 }
 
@@ -108,7 +115,7 @@ void CChatBubbles::AddBubble(int ClientId, int Team, const char *pText)
 		return;
 	if(GameClient()->m_aClients[ClientId].m_aName[0] == '\0')
 		return;
-	if(GameClient()->m_aClients[ClientId].m_ChatIgnore)
+	if(GameClient()->m_aClients[ClientId].m_ChatIgnore || GameClient()->m_BestClient.IsChatMutedByNamePart(ClientId, Team))
 		return;
 	if(GameClient()->m_Snap.m_LocalClientId != ClientId)
 	{
@@ -120,11 +127,14 @@ void CChatBubbles::AddBubble(int ClientId, int Team, const char *pText)
 			return;
 	}
 
+	const bool Highlighted = LineHighlighted(ClientId, pText);
+	if(g_Config.m_BcChatOnlyTagsAndWhispers && !Highlighted && Team < 2)
+		return;
+
 	const int FontSize = g_Config.m_BcChatBubbleSize;
 	CTextCursor Cursor;
 
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
 	Graphics()->MapScreenToInterface(GameClient()->m_Camera.m_Center.x, GameClient()->m_Camera.m_Center.y);
 
 	Cursor.SetPosition(vec2(0, 0));
@@ -133,7 +143,7 @@ void CChatBubbles::AddBubble(int ClientId, int Team, const char *pText)
 	Cursor.m_LineWidth = 500.0f - FontSize * 2.0f;
 
 	ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-	if(LineHighlighted(ClientId, pText))
+	if(Highlighted)
 		Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageHighlightColor));
 	else if(Team == 1)
 		Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageTeamColor));
@@ -145,19 +155,25 @@ void CChatBubbles::AddBubble(int ClientId, int Team, const char *pText)
 		ClientId = GameClient()->m_Snap.m_LocalClientId;
 		if(ClientId < 0 || ClientId >= MAX_CLIENTS)
 		{
-			Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+			Graphics()->MapScreen(ScreenRect);
 			return;
 		}
 	}
 	else
 		Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageColor));
 
+	if(!g_Config.m_BcChatBubblesSelf && ClientId == GameClient()->m_Snap.m_LocalClientId)
+	{
+		Graphics()->MapScreen(ScreenRect);
+		return;
+	}
+
 	CBcChatBubble Bubble(pText, Cursor, time_get(), Color);
 	TextRender()->CreateOrAppendTextContainer(Bubble.m_TextContainerIndex, &Cursor, pText);
 
 	m_aChatBubbles[ClientId].insert(m_aChatBubbles[ClientId].begin(), Bubble);
 	UpdateBubbleOffsets(ClientId);
-	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+	Graphics()->MapScreen(ScreenRect);
 }
 
 void CChatBubbles::RenderCurInput(float Y)
@@ -178,11 +194,12 @@ void CChatBubbles::RenderCurInput(float Y)
 		return;
 
 	vec2 Position = GameClient()->m_aClients[LocalId].m_RenderPos;
+	if(g_Config.m_BcFlyingNamePlates)
+		Position.x = GameClient()->m_FlyingNamePlates.GetRenderPos(LocalId, Position).x;
 	CTextCursor Cursor;
 	STextContainerIndex TextContainerIndex;
 
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
 	Graphics()->MapScreenToInterface(GameClient()->m_Camera.m_Center.x, GameClient()->m_Camera.m_Center.y);
 
 	Cursor.SetPosition(vec2(0, 0));
@@ -190,7 +207,7 @@ void CChatBubbles::RenderCurInput(float Y)
 	Cursor.m_Flags = TEXTFLAG_RENDER;
 	Cursor.m_LineWidth = 500.0f - FontSize * 2.0f;
 	TextRender()->CreateOrAppendTextContainer(TextContainerIndex, &Cursor, pText);
-	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+	Graphics()->MapScreen(ScreenRect);
 
 	if(TextContainerIndex.Valid())
 	{
@@ -223,26 +240,9 @@ void CChatBubbles::RenderCurInput(float Y)
 	TextRender()->DeleteTextContainer(TextContainerIndex);
 }
 
-void CChatBubbles::RenderChatBubbles(int ClientId)
+void CChatBubbles::ExpireBubbles(int ClientId)
 {
-	if(!GameClient()->m_Snap.m_aCharacters[ClientId].m_Active)
-		return;
-	if(!g_Config.m_BcChatBubblesSelf && ClientId == GameClient()->m_Snap.m_LocalClientId)
-		return;
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && !g_Config.m_BcChatBubblesDemo)
-		return;
-
 	const float ShowTime = g_Config.m_BcChatBubbleShowTime / 100.0f;
-	const int FontSize = g_Config.m_BcChatBubbleSize;
-	const vec2 Position = GameClient()->m_aClients[ClientId].m_RenderPos;
-	if(!GameClient()->OptimizerAllowRenderPos(Position))
-		return;
-
-	float BaseY = Position.y - GetOffset(ClientId) - BcChatBubbleNameplateOffset;
-
-	if(ClientId == GameClient()->m_Snap.m_LocalClientId)
-		RenderCurInput(BaseY);
-
 	bool RemovedAny = false;
 	for(auto It = m_aChatBubbles[ClientId].begin(); It != m_aChatBubbles[ClientId].end();)
 	{
@@ -260,6 +260,37 @@ void CChatBubbles::RenderChatBubbles(int ClientId)
 
 	if(RemovedAny)
 		UpdateBubbleOffsets(ClientId);
+}
+
+void CChatBubbles::RenderChatBubbles(int ClientId)
+{
+	if(!GameClient()->ViewCharacter(ClientId).m_Active)
+		return;
+	if(!g_Config.m_BcChatBubblesSelf && ClientId == GameClient()->m_Snap.m_LocalClientId)
+		return;
+	if(Client()->State() == IClient::STATE_DEMOPLAYBACK && !g_Config.m_BcChatBubblesDemo)
+		return;
+
+	const int FontSize = g_Config.m_BcChatBubbleSize;
+	const vec2 TeePos = GameClient()->m_aClients[ClientId].m_RenderPos;
+	if(!GameClient()->OptimizerAllowRenderPos(TeePos))
+		return;
+
+	vec2 Position = TeePos;
+	float BaseY;
+	if(g_Config.m_BcFlyingNamePlates)
+	{
+		const vec2 PlatePos = GameClient()->m_FlyingNamePlates.GetRenderPos(ClientId, TeePos);
+		Position.x = PlatePos.x;
+		BaseY = PlatePos.y - GetOffset(ClientId) - BcChatBubbleNameplateOffset;
+	}
+	else
+	{
+		BaseY = Position.y - GetOffset(ClientId) - BcChatBubbleNameplateOffset;
+	}
+
+	if(ClientId == GameClient()->m_Snap.m_LocalClientId)
+		RenderCurInput(BaseY);
 
 	const float Rounding = BubbleRounding();
 	for(CBcChatBubble &Bubble : m_aChatBubbles[ClientId])
@@ -289,6 +320,7 @@ void CChatBubbles::RenderChatBubbles(int ClientId)
 			Cursor.m_FontSize = FontSize;
 			Cursor.m_Flags = TEXTFLAG_RENDER;
 			Cursor.m_LineWidth = 500.0f - FontSize * 2.0f;
+
 			TextRender()->CreateOrAppendTextContainer(Bubble.m_TextContainerIndex, &Cursor, Bubble.m_aText);
 			Bubble.m_Cursor.m_FontSize = FontSize;
 		}
@@ -303,18 +335,19 @@ void CChatBubbles::RenderChatBubbles(int ClientId)
 			OutlineColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_BcChatBubbleOutlineColor, true)).WithMultipliedAlpha(Alpha);
 		}
 
-		if(Bubble.m_TextContainerIndex.Valid())
-		{
-			const STextBoundingBox BoundingBox = TextRender()->GetBoundingBoxTextContainer(Bubble.m_TextContainerIndex);
-			const float X = Position.x - (BoundingBox.m_W / 2.0f + g_Config.m_BcChatBubbleSize / 15.0f);
-			const float Y = BaseY - Bubble.m_OffsetY - BoundingBox.m_H - FontSize;
+		if(!Bubble.m_TextContainerIndex.Valid())
+			continue;
 
-			Graphics()->DrawRect(X - FontSize / 2.0f, Y - FontSize / 2.0f,
-				BoundingBox.m_W + FontSize * 1.20f, BoundingBox.m_H + FontSize,
-				BgColor, IGraphics::CORNER_ALL, Rounding);
+		const STextBoundingBox BoundingBox = TextRender()->GetBoundingBoxTextContainer(Bubble.m_TextContainerIndex);
+		const float X = Position.x - (BoundingBox.m_W / 2.0f + g_Config.m_BcChatBubbleSize / 15.0f);
+		const float Y = BaseY - Bubble.m_OffsetY - BoundingBox.m_H - FontSize;
 
+		Graphics()->DrawRect(X - FontSize / 2.0f, Y - FontSize / 2.0f,
+			BoundingBox.m_W + FontSize * 1.20f, BoundingBox.m_H + FontSize,
+			BgColor, IGraphics::CORNER_ALL, Rounding);
+
+		if(BoundingBox.m_W > 0.0f)
 			TextRender()->RenderTextContainer(Bubble.m_TextContainerIndex, TextColor, OutlineColor, X, Y);
-		}
 	}
 }
 
@@ -346,18 +379,18 @@ void CChatBubbles::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
 
-	float aPoints[4];
-	Graphics()->MapScreenToWorld(
+	const CScreenRect WorldScreen = Graphics()->MapScreenToWorld(
 		GameClient()->m_Camera.m_Center.x, GameClient()->m_Camera.m_Center.y,
 		100.0f, 100.0f, 100.0f, 0, 0,
-		Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom, aPoints);
-	Graphics()->MapScreen(aPoints[0], aPoints[1], aPoints[2], aPoints[3]);
+		Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
+	Graphics()->MapScreen(WorldScreen);
 
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ++ClientId)
 	{
+		ExpireBubbles(ClientId);
+
 		if(!GameClient()->m_Snap.m_apPlayerInfos[ClientId])
 			continue;
 		const CGameClient::CClientData &ClientData = GameClient()->m_aClients[ClientId];
@@ -366,20 +399,20 @@ void CChatBubbles::OnRender()
 		RenderChatBubbles(ClientId);
 	}
 
-	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+	Graphics()->MapScreen(ScreenRect);
 }
 
 void CChatBubbles::Reset()
 {
-	for(int ClientId = 0; ClientId < MAX_CLIENTS; ++ClientId)
+	for(auto &vBubbles : m_aChatBubbles)
 	{
-		for(CBcChatBubble &Bubble : m_aChatBubbles[ClientId])
+		for(CBcChatBubble &Bubble : vBubbles)
 		{
 			if(Bubble.m_TextContainerIndex.Valid())
 				TextRender()->DeleteTextContainer(Bubble.m_TextContainerIndex);
 			Bubble.m_Cursor.m_FontSize = 0;
 		}
-		m_aChatBubbles[ClientId].clear();
+		vBubbles.clear();
 	}
 }
 

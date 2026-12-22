@@ -81,7 +81,12 @@ public:
 		m_Size = 1.0f;
 		m_GotAirJump = true;
 		m_TeeRenderFlags = 0;
+		m_EnchantmentTime = -1.0f; // bestclient
+		m_EnchantmentPreview = false; // bestclient
 		m_FeetFlipped = false;
+		m_pAnimatedSkinMask.reset(); // bestclient
+		m_AnimatedSkinTexture.Invalidate();
+		m_AnimatedSkinHideEyes = false; // bestclient
 
 		for(auto &Sixup : m_aSixup)
 			Sixup.Reset();
@@ -93,6 +98,7 @@ public:
 		m_ColorableRenderSkin = pSkin->m_ColorableSkin;
 		m_BloodColor = pSkin->m_BloodColor;
 		m_SkinMetrics = pSkin->m_Metrics;
+		m_pAnimatedSkinMask = pSkin->m_pAnimatedSkinMask; // bestclient
 	}
 
 	void ApplySkin(const CTeeRenderInfo &TeeRenderInfo)
@@ -101,6 +107,7 @@ public:
 		m_ColorableRenderSkin = TeeRenderInfo.m_ColorableRenderSkin;
 		m_BloodColor = TeeRenderInfo.m_BloodColor;
 		m_SkinMetrics = TeeRenderInfo.m_SkinMetrics;
+		m_pAnimatedSkinMask = TeeRenderInfo.m_pAnimatedSkinMask; // bestclient
 	}
 
 	void ApplyColors(bool CustomColoredSkin, int ColorBody, int ColorFeet)
@@ -131,7 +138,12 @@ public:
 	float m_Size;
 	bool m_GotAirJump;
 	int m_TeeRenderFlags;
+	float m_EnchantmentTime; // bestclient
+	bool m_EnchantmentPreview; // bestclient
 	bool m_FeetFlipped;
+	std::shared_ptr<const SAnimatedSkinMask> m_pAnimatedSkinMask; // bestclient
+	IGraphics::CTextureHandle m_AnimatedSkinTexture;
+	bool m_AnimatedSkinHideEyes; // bestclient
 
 	bool Valid() const
 	{
@@ -158,6 +170,7 @@ public:
 			m_BotTexture.Invalidate();
 			m_HatSpriteIndex = 0;
 			m_BotColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f);
+			m_pAnimatedSkinMask.reset(); // bestclient
 		}
 
 		IGraphics::CTextureHandle m_aOriginalTextures[protocol7::NUM_SKINPARTS];
@@ -169,6 +182,7 @@ public:
 		IGraphics::CTextureHandle m_BotTexture;
 		int m_HatSpriteIndex;
 		ColorRGBA m_BotColor;
+		std::shared_ptr<const SAnimatedSkinMask> m_pAnimatedSkinMask; // bestclient
 
 		const IGraphics::CTextureHandle &PartTexture(int Part) const
 		{
@@ -185,6 +199,7 @@ class CManagedTeeRenderInfo
 	CTeeRenderInfo m_TeeRenderInfo;
 	CSkinDescriptor m_SkinDescriptor;
 	std::function<void()> m_RefreshCallback = nullptr;
+	int m_ClientSideSkinSlot = -1; // bestclient
 
 public:
 	CManagedTeeRenderInfo(const CTeeRenderInfo &TeeRenderInfo, const CSkinDescriptor &SkinDescriptor) :
@@ -196,6 +211,7 @@ public:
 	CTeeRenderInfo &TeeRenderInfo() { return m_TeeRenderInfo; }
 	const CTeeRenderInfo &TeeRenderInfo() const { return m_TeeRenderInfo; }
 	const CSkinDescriptor &SkinDescriptor() const { return m_SkinDescriptor; }
+	int ClientSideSkinSlot() const { return m_ClientSideSkinSlot; } // bestclient
 	void SetRefreshCallback(const std::function<void()> &RefreshCallback) { m_RefreshCallback = RefreshCallback; }
 };
 
@@ -218,15 +234,13 @@ class CRenderTools
 	static void GetRenderTeeBodyScale(float BaseSize, float &BodyScale);
 	static void GetRenderTeeFeetScale(float BaseSize, float &FeetScaleWidth, float &FeetScaleHeight);
 
-	void RenderTee6(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f, vec2 BodyScale = vec2(1.0f, 1.0f), vec2 FeetScale = vec2(1.0f, 1.0f), float BodyAngle = 0.0f, float FeetAngle = 0.0f) const;
-	void RenderTee7(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f, vec2 BodyScale = vec2(1.0f, 1.0f), vec2 FeetScale = vec2(1.0f, 1.0f), float BodyAngle = 0.0f, float FeetAngle = 0.0f) const;
+	void RenderTee6(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f, bool IsLocal = false, vec2 BodyScale = vec2(1.0f, 1.0f), vec2 FeetScale = vec2(1.0f, 1.0f), float BodyAngle = 0.0f, float FeetAngle = 0.0f) const; // bestclient
+	void RenderTee7(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f, bool IsLocal = false, vec2 BodyScale = vec2(1.0f, 1.0f), vec2 FeetScale = vec2(1.0f, 1.0f), float BodyAngle = 0.0f, float FeetAngle = 0.0f) const; // bestclient
 
 public:
 	class IGraphics *Graphics() const { return m_pGraphics; }
 	class ITextRender *TextRender() const { return m_pTextRender; }
 	class CGameClient *GameClient() const { return m_pGameClient; }
-
-	bool m_LocalTeeRender = false; // TClient
 
 	void Init(class IGraphics *pGraphics, class ITextRender *pTextRender, class CGameClient *pGameClient);
 
@@ -241,8 +255,11 @@ public:
 	// returns the offset to use, to render the tee with @see RenderTee exactly in the mid
 	static void GetRenderTeeOffsetToRenderedTee(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, vec2 &TeeOffsetToMid);
 	// object render methods
-	void RenderTee(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f) const;
-	void RenderTee(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha, vec2 BodyScale, vec2 FeetScale, float BodyAngle, float FeetAngle) const;
+	void RenderTee(const CAnimState *pAnim, const CTeeRenderInfo *pInfo, int Emote, vec2 Dir, vec2 Pos, float Alpha = 1.0f, bool IsLocal = false, vec2 BodyScale = vec2(1.0f, 1.0f), vec2 FeetScale = vec2(1.0f, 1.0f), float BodyAngle = 0.0f, float FeetAngle = 0.0f) const; // bestclient
+	// renders an idle tee so that it is visually centered at Center
+	void RenderIdleTeeAtCenter(const CTeeRenderInfo *pInfo, vec2 Center, int Emote = EMOTE_NORMAL, vec2 Dir = vec2(1.0f, 0.0f), float Alpha = 1.0f) const;
+
+	static ColorRGBA GetPingTextColor(int Latency);
 };
 
 #endif

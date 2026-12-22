@@ -43,8 +43,8 @@ public:
 		POS_SETTINGS_SOUND,
 		POS_SETTINGS_DDNET,
 		POS_SETTINGS_ASSETS,
+		POS_SETTINGS_CREDITS,
 		POS_SETTINGS_RESERVED0,
-		POS_SETTINGS_RESERVED1,
 		POS_BROWSER_INTERNET,
 		POS_BROWSER_LAN,
 		POS_BROWSER_FAVORITES,
@@ -63,7 +63,7 @@ public:
 	enum
 	{
 		POS_BROWSER_CUSTOM_NUM = (POS_BROWSER_CUSTOM4 - POS_BROWSER_CUSTOM0) + 1,
-		POS_SETTINGS_RESERVED_NUM = (POS_SETTINGS_RESERVED1 - POS_SETTINGS_RESERVED0) + 1,
+		POS_SETTINGS_RESERVED_NUM = 1,
 		POS_RESERVED_NUM = (POS_RESERVED2 - POS_RESERVED0) + 1,
 	};
 
@@ -87,6 +87,10 @@ private:
 	bool m_Loading;
 
 	void ResetPositions();
+	// bestclient
+	void InitMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint);
+	void LoadMenuBackground(const char *pMenuMap, bool HasDayHint, bool HasNightHint);
+	// bestclient
 
 	void LoadThemeIcon(CTheme &Theme);
 	static int ThemeScan(const char *pName, int IsDir, int DirType, void *pUser);
@@ -103,6 +107,11 @@ public:
 	void OnRender() override;
 
 	void LoadMenuBackground(bool HasDayHint = true, bool HasNightHint = true);
+	// bestclient
+	void InitSeasonal(CGameClient *pClient);
+	bool RenderSeasonal();
+	void UnloadSeasonal();
+	// bestclient
 
 	bool Render();
 	bool IsLoading() const { return m_Loading; }

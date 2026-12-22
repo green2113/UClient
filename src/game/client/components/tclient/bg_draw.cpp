@@ -1,7 +1,7 @@
 #include "bg_draw.h"
 
+#include <base/dbg.h>
 #include <base/io.h>
-#include <base/system.h>
 
 #include <engine/client.h>
 #include <engine/external/spt.h>
@@ -206,8 +206,7 @@ public:
 	{
 		return MoveTo(CBgDrawItemDataPoint(Pos, CurrentWidth(), CurrentColor()));
 	}
-	// Erase points covered by the eraser stroke [A, B] with the given radius.
-	// Surviving sub-paths are appended to vOutSegments. Returns true if anything was erased.
+	// bestclient
 	bool Erase(vec2 A, vec2 B, float Radius, std::vector<CBgDrawItemData> &vOutSegments) const
 	{
 		bool Erased = false;
@@ -238,7 +237,6 @@ public:
 			vOutSegments.push_back(Segment);
 		return Erased;
 	}
-	// Replace the path with the given data and rebuild it (used for erase remnants)
 	void SetData(const CBgDrawItemData &Data)
 	{
 		m_Data = Data;
@@ -248,6 +246,7 @@ public:
 		m_Drawing = false;
 		m_PathContainer.Update(m_Data);
 	}
+	// bestclient
 	void Render()
 	{
 		m_PathContainer.Render();
@@ -345,7 +344,7 @@ static IOHANDLE BgDrawOpenFile(CGameClient &This, const char *pFilename, int Fla
 
 bool CBgDraw::Save(const char *pFilename, bool Verbose)
 {
-	if(m_pvItems->size() == 0)
+	if(m_pvItems->empty())
 	{
 		if(Verbose)
 			GameClient()->Echo(TCLocalize("No items to write", "bgdraw"));
@@ -361,12 +360,21 @@ bool CBgDraw::Save(const char *pFilename, bool Verbose)
 	IOHANDLE Handle = BgDrawOpenFile(*GameClient(), pFilename, IOFLAG_WRITE);
 	if(!Handle)
 		return false;
+
+	auto WriteLine = [&Handle](const char *pLine) -> bool {
+		if(!io_write(Handle, pLine, str_length(pLine)))
+			return false;
+		if(!io_write_newline(Handle))
+			return false;
+		return true;
+	};
+
 	int Written = 0;
 	bool Success = true;
 	char aMsg[256];
 	for(const CBgDrawItem &Item : *m_pvItems)
 	{
-		if(!BgDrawFile::Write(Handle, Item.Data()))
+		if(!BgDrawFile::Write(WriteLine, Item.Data()))
 		{
 			str_format(aMsg, sizeof(aMsg), TCLocalize("Writing item %d failed", "bgdraw"), Written);
 			GameClient()->Echo(aMsg);
@@ -391,12 +399,22 @@ bool CBgDraw::Load(const char *pFilename, bool Verbose)
 	IOHANDLE Handle = BgDrawOpenFile(*GameClient(), pFilename, IOFLAG_READ);
 	if(!Handle)
 		return false;
+
+	auto ReadLine = [Handle](char *pBuf, int Length) -> bool {
+		if(!io_read(Handle, pBuf, Length))
+			return false;
+		size_t Len = str_length(pBuf);
+		while(Len > 0 && (pBuf[Len - 1] == '\n' || pBuf[Len - 1] == '\r'))
+			pBuf[--Len] = '\0';
+		return true;
+	};
+
 	std::deque<CBgDrawItemData> Queue;
 	int ItemsLoaded = 0;
 	int ItemsDiscarded = 0;
 	{
 		CBgDrawItemData Data;
-		while(BgDrawFile::Read(Handle, Data) && (ItemsLoaded++) < MAX_ITEMS_TO_LOAD)
+		while(BgDrawFile::Read(ReadLine, Data) && (ItemsLoaded++) < MAX_ITEMS_TO_LOAD)
 		{
 			if((int)Queue.size() > g_Config.m_TcBgDrawMaxItems)
 			{
@@ -470,6 +488,12 @@ void CBgDraw::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
+	const bool HasInput = m_aInputData[0] != InputMode::NONE || m_aInputData[1] != InputMode::NONE ||
+			      m_apActiveItems[0].has_value() || m_apActiveItems[1].has_value();
+
+	if(m_pvItems->empty() && !HasInput)
+		return;
+
 	Graphics()->TextureClear();
 
 	float Delta = Client()->RenderFrameTime();
@@ -506,6 +530,7 @@ void CBgDraw::OnRender()
 			ActiveItem = std::nullopt;
 		}
 		std::optional<vec2> &LastPos = m_aLastPos[Dummy];
+		// bestclient
 		if(Input == InputMode::ERASE)
 		{
 			const float EraserRadius = (float)g_Config.m_TcBgDrawEraserSize * GameClient()->m_Camera.m_Zoom;
@@ -515,12 +540,10 @@ void CBgDraw::OnRender()
 			{
 				if(Item.m_Killed)
 					continue;
-				// Don't erase items that are currently being drawn
-				if(std::any_of(std::begin(m_apActiveItems), std::end(m_apActiveItems), [&](const std::optional<CBgDrawItem *> &ActiveItem) {
-					   return ActiveItem.value_or(nullptr) == &Item;
+				if(std::any_of(std::begin(m_apActiveItems), std::end(m_apActiveItems), [&](const std::optional<CBgDrawItem *> &ActiveDrawItem) {
+					   return ActiveDrawItem.value_or(nullptr) == &Item;
 				   }))
 					continue;
-				// Erase only the covered part, keeping the surviving pieces
 				if(Item.Erase(EraseFrom, Pos, EraserRadius, vNewSegments))
 					Item.m_Killed = true;
 			}
@@ -536,12 +559,12 @@ void CBgDraw::OnRender()
 		{
 			LastPos = std::nullopt;
 		}
+		// bestclient
 	}
 	// Remove extra items
 	MakeSpaceFor(0);
 	// Update age of items, delete old items, render items
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect ScreenRect = Graphics()->GetScreenBounds(); // bestclient
 	for(CBgDrawItem &Item : *m_pvItems)
 	{
 		// If this item is currently active
@@ -557,10 +580,13 @@ void CBgDraw::OnRender()
 			if(g_Config.m_TcBgDrawFadeTime > 0 && Item.m_SecondsAge > (float)g_Config.m_TcBgDrawFadeTime)
 				Item.m_Killed = true;
 		}
-		const bool InRangeX = Item.BoundingBox().m_Min.x < ScreenX1 || Item.BoundingBox().m_Max.x > ScreenX0;
-		const bool InRangeY = Item.BoundingBox().m_Min.y < ScreenY1 || Item.BoundingBox().m_Max.y > ScreenY0;
-		if(InRangeX && InRangeY)
+		if(Item.BoundingBox().m_Min.x < ScreenRect.m_BottomRight.x &&
+			Item.BoundingBox().m_Max.x > ScreenRect.m_TopLeft.x &&
+			Item.BoundingBox().m_Min.y < ScreenRect.m_BottomRight.y &&
+			Item.BoundingBox().m_Max.y > ScreenRect.m_TopLeft.y)
+		{
 			Item.Render();
+		}
 	}
 	// Remove killed items
 	if(m_pvItems->remove_if([&](CBgDrawItem &Item) { return Item.m_Killed; }))

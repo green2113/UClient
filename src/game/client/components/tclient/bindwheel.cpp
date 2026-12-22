@@ -8,8 +8,6 @@
 #include <game/client/render.h>
 #include <game/client/ui.h>
 
-#include <algorithm>
-
 CBindWheel::CBindWheel()
 {
 	OnReset();
@@ -26,7 +24,7 @@ void CBindWheel::ConOpenBindwheel(IConsole::IResult *pResult, void *pUserData)
 	CBindWheel *pThis = (CBindWheel *)pUserData;
 	if(pThis->Client()->State() != IClient::STATE_DEMOPLAYBACK)
 	{
-		if(pThis->GameClient()->m_Emoticon.IsActive() || pThis->GameClient()->m_GifWheel.IsActive())
+		if(pThis->GameClient()->m_Emoticon.IsActive())
 			pThis->m_Active = false;
 		else
 			pThis->m_Active = pResult->GetInteger(0) != 0;
@@ -171,14 +169,15 @@ void CBindWheel::OnRender()
 		return std::fmod(x + y, y);
 	};
 
-	const float WheelScale = std::clamp(g_Config.m_BcWheelScale / 100.0f, 0.5f, 2.0f);
-	const float s_InnerOuterMouseBoundaryRadius = 110.0f * WheelScale;
-	const float s_OuterMouseLimitRadius = 170.0f * WheelScale;
-	const float s_OuterItemRadius = 140.0f * WheelScale; // 10.0f less than emoticons for extra text space
-	const float s_OuterCircleRadius = 190.0f * WheelScale;
-	// static const float s_InnerCircleRadius = 100.0f;
-	const float s_FontSize = 12.0f * WheelScale;
-	const float s_FontSizeSelected = 18.0f * WheelScale;
+	// bestclient
+	const float WheelScale = std::clamp(g_Config.m_BcWheelScale / 100.0f, 0.5f, 1.0f);
+	const float InnerOuterMouseBoundaryRadius = 110.0f * WheelScale;
+	const float OuterMouseLimitRadius = 170.0f * WheelScale;
+	const float OuterItemRadius = 140.0f * WheelScale;
+	const float OuterCircleRadius = 190.0f * WheelScale;
+	const float BaseFontSize = 12.0f * WheelScale;
+	const float FontSizeSelected = 18.0f * WheelScale;
+	// bestclient
 
 	const float AnimationTime = (float)g_Config.m_TcAnimateWheelTime / 1000.0f;
 	const float ItemAnimationTime = AnimationTime / 2.0f;
@@ -226,11 +225,11 @@ void CBindWheel::OnRender()
 	{
 		const vec2 TouchPos = (GameClient()->m_Emoticon.m_TouchState.m_PrimaryPosition - vec2(0.5f, 0.5f)) * Screen.Size();
 		const float TouchCenterDistance = length(TouchPos);
-		if(TouchCenterDistance <= s_OuterMouseLimitRadius)
+		if(TouchCenterDistance <= OuterMouseLimitRadius)
 		{
 			GameClient()->m_Emoticon.m_SelectorMouse = TouchPos;
 		}
-		else if(TouchCenterDistance > s_OuterCircleRadius)
+		else if(TouchCenterDistance > OuterCircleRadius)
 		{
 			GameClient()->m_Emoticon.m_TouchPressedOutside = true;
 		}
@@ -251,8 +250,8 @@ void CBindWheel::OnRender()
 		aAnimationPhase[1] = aAnimationPhase[0] * aAnimationPhase[0];
 	}
 
-	if(length(GameClient()->m_Emoticon.m_SelectorMouse) > s_OuterMouseLimitRadius)
-		GameClient()->m_Emoticon.m_SelectorMouse = normalize(GameClient()->m_Emoticon.m_SelectorMouse) * s_OuterMouseLimitRadius;
+	if(length(GameClient()->m_Emoticon.m_SelectorMouse) > OuterMouseLimitRadius)
+		GameClient()->m_Emoticon.m_SelectorMouse = normalize(GameClient()->m_Emoticon.m_SelectorMouse) * OuterMouseLimitRadius;
 
 	int SegmentCount = m_vBinds.size();
 	if(SegmentCount == 0)
@@ -262,7 +261,7 @@ void CBindWheel::OnRender()
 	else
 	{
 		const float SelectedAngle = angle(GameClient()->m_Emoticon.m_SelectorMouse);
-		if(length(GameClient()->m_Emoticon.m_SelectorMouse) > s_InnerOuterMouseBoundaryRadius)
+		if(length(GameClient()->m_Emoticon.m_SelectorMouse) > InnerOuterMouseBoundaryRadius)
 			m_SelectedBind = PositiveMod(std::round(SelectedAngle / (2.0f * pi) * SegmentCount), SegmentCount);
 		else
 			m_SelectedBind = -1;
@@ -281,7 +280,7 @@ void CBindWheel::OnRender()
 	Graphics()->TextureClear();
 	Graphics()->QuadsBegin();
 	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.3f * aAnimationPhase[0]);
-	Graphics()->DrawCircle(Screen.w / 2.0f, Screen.h / 2.0f, s_OuterCircleRadius * aAnimationPhase[0], 64);
+	Graphics()->DrawCircle(Screen.w / 2.0f, Screen.h / 2.0f, OuterCircleRadius * aAnimationPhase[0], 64);
 	Graphics()->QuadsEnd();
 
 	Graphics()->WrapClamp();
@@ -291,7 +290,7 @@ void CBindWheel::OnRender()
 		const CBind &Bind = m_vBinds[i];
 		const float Angle = Theta * i;
 		const float Phase = ItemAnimationTime == 0.0f ? (i == m_SelectedBind ? 1.0f : 0.0f) : QuadEaseInOut(m_aAnimationTimeItems[i] / ItemAnimationTime);
-		const float FontSize = (s_FontSize + Phase * (s_FontSizeSelected - s_FontSize)) * aAnimationPhase[1];
+		const float FontSize = (BaseFontSize + Phase * (FontSizeSelected - BaseFontSize)) * aAnimationPhase[1];
 		const char *pName = Bind.m_aName;
 		if(pName[0] == '\0')
 		{
@@ -302,8 +301,8 @@ void CBindWheel::OnRender()
 		{
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, aAnimationPhase[1]);
 		}
-		const vec2 Pos = vec2(Screen.x, Screen.y) + vec2(Screen.w, Screen.h) / 2.0f + direction(Angle) * s_OuterItemRadius * aAnimationPhase[1];
-		const CUIRect Rect = CUIRect{Pos.x - 50.0f * WheelScale, Pos.y - 50.0f * WheelScale, 100.0f * WheelScale, 100.0f * WheelScale};
+		const vec2 Pos = vec2(Screen.x, Screen.y) + vec2(Screen.w, Screen.h) / 2.0f + direction(Angle) * OuterItemRadius * aAnimationPhase[1];
+		const CUIRect Rect = CUIRect{Pos.x - 50.0f, Pos.y - 50.0f, 100.0f, 100.0f};
 		Ui()->DoLabel(&Rect, pName, FontSize, TEXTALIGN_MC);
 	}
 	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -316,7 +315,7 @@ void CBindWheel::OnRender()
 	// DrawCircle(Screen.w / 2.0f, Screen.h / 2.0f, s_InnerCircleRadius * AnimationPhase3, 64);
 	// Graphics()->QuadsEnd();
 
-	RenderTools()->RenderCursor(GameClient()->m_Emoticon.m_SelectorMouse + vec2(Screen.w, Screen.h) / 2.0f, 24.0f * WheelScale, aAnimationPhase[0]);
+	RenderTools()->RenderCursor(GameClient()->m_Emoticon.m_SelectorMouse + vec2(Screen.w, Screen.h) / 2.0f, 24.0f, aAnimationPhase[0]);
 }
 
 void CBindWheel::ExecuteBind(int Bind)

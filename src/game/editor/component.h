@@ -24,14 +24,12 @@ public:
 	virtual void OnMapLoad();
 
 	/**
-	 * Gets called before @link OnRender @endlink. Should return `true`
-	 * if the event was consumed.
+	 * Should return `true` if the event was consumed.
 	 */
 	virtual bool OnInput(const IInput::CEvent &Event);
 
 	virtual void OnUpdate();
-
-	virtual void OnRender(CUIRect View);
+	virtual void OnRender(CUIRect) {} // bestclient
 
 	/**
 	 * Initialize all registered subcomponents.

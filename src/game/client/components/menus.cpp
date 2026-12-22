@@ -3,13 +3,23 @@
 
 #include "menus.h"
 
+// bestclient
+#include <game/client/components/bestclient/menu_media_background.h>
+#include <game/client/components/bestclient/settings_search.h>
+#include <game/client/components/bestclient/ui_theme/style.h>
+#include <game/client/components/bestclient/ui_theme/widgets.h>
+// bestclient
+
 #include <base/color.h>
+#include <base/dbg.h>
+#include <base/fs.h>
 #include <base/log.h>
-#include <base/math.h>
-#include <base/system.h>
+#include <base/str.h>
+#include <base/time.h>
 #include <base/vmath.h>
 
 #include <engine/client.h>
+#include <engine/client/updater.h>
 #include <engine/config.h>
 #include <engine/editor.h>
 #include <engine/font_icons.h>
@@ -26,7 +36,6 @@
 #include <generated/protocol.h>
 
 #include <game/client/animstate.h>
-#include <game/client/bc_ui_animations.h>
 #include <game/client/components/binds.h>
 #include <game/client/components/console.h>
 #include <game/client/components/key_binder.h>
@@ -68,6 +77,7 @@ CMenus::CMenus()
 
 	m_NeedRestartGraphics = false;
 	m_NeedRestartSound = false;
+	m_NeedRestartUpdate = false; // bestclient
 	m_NeedSendinfo = false;
 	m_NeedSendDummyinfo = false;
 	m_MenuActive = true;
@@ -123,7 +133,7 @@ int CMenus::DoButton_Toggle(const void *pId, int Checked, const CUIRect *pRect, 
 	return Active ? Ui()->DoButtonLogic(pId, Checked, pRect, Flags) : 0;
 }
 
-int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, const char *pImageName, int Corners, float Rounding, float FontFactor, ColorRGBA Color)
+int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, const char *pImageName, int Corners, float Rounding, float FontFactor, ColorRGBA Color, const void *pImageHotId)
 {
 	CUIRect Text = *pRect;
 
@@ -132,18 +142,22 @@ int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText,
 	else // TClient, why was this not here? ig they never use "checked" anywhere important
 		Color.a *= Ui()->ButtonColorMul(pButtonContainer);
 
-	pRect->Draw(Color, Corners, Rounding);
+	// bestclient
+	const bool ButtonAccent = Checked || Ui()->CheckActiveItem(pButtonContainer) || Ui()->HotItem() == pButtonContainer;
+	BestClientUiTheme::DrawUiButton(pRect, Color, ButtonAccent, Corners, Rounding);
+	// bestclient
 
 	if(pImageName)
 	{
 		CUIRect Image;
-		pRect->VSplitRight(pRect->h * 4.0f, &Text, &Image); // always correct ratio for image
+		pRect->VSplitRight(pRect->h * BUTTON_IMAGE_WIDTH_FACTOR, &Text, &Image); // always correct ratio for image
 
 		// render image
 		const CMenuImage *pImage = FindMenuImage(pImageName);
 		if(pImage)
 		{
-			Graphics()->TextureSet(Ui()->HotItem() == pButtonContainer ? pImage->m_OrgTexture : pImage->m_GreyTexture);
+			const bool ImageHot = Ui()->HotItem() == pButtonContainer || (pImageHotId != nullptr && Ui()->HotItem() == pImageHotId);
+			Graphics()->TextureSet(ImageHot ? pImage->m_OrgTexture : pImage->m_GreyTexture);
 			Graphics()->WrapClamp();
 			Graphics()->QuadsBegin();
 			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -161,6 +175,7 @@ int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText,
 	return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
 }
 
+// bestclient
 int CMenus::DoButton_MenuEx(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, const char *pImageName, int Corners, float Rounding, float FontFactor, ColorRGBA Color, bool AlwaysColoredImage)
 {
 	CUIRect Text = *pRect;
@@ -170,7 +185,10 @@ int CMenus::DoButton_MenuEx(CButtonContainer *pButtonContainer, const char *pTex
 	else
 		Color.a *= Ui()->ButtonColorMul(pButtonContainer);
 
-	pRect->Draw(Color, Corners, Rounding);
+	// bestclient
+	const bool ButtonAccent = Checked || Ui()->CheckActiveItem(pButtonContainer) || Ui()->HotItem() == pButtonContainer;
+	BestClientUiTheme::DrawUiButton(pRect, Color, ButtonAccent, Corners, Rounding);
+	// bestclient
 
 	if(pImageName)
 	{
@@ -198,7 +216,7 @@ int CMenus::DoButton_MenuEx(CButtonContainer *pButtonContainer, const char *pTex
 	return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
 }
 
-int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, int Corners, SUIAnimator *pAnimator, const ColorRGBA *pDefaultColor, const ColorRGBA *pActiveColor, const ColorRGBA *pHoverColor, float EdgeRounding, const CCommunityIcon *pCommunityIcon)
+int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, int Corners, SUIAnimator *pAnimator, const ColorRGBA *pDefaultColor, const ColorRGBA *pActiveColor, const ColorRGBA *pHoverColor, float EdgeRounding, const CCommunityIcon *pCommunityIcon, bool AnimateChecked, int HoverCorners, float HoverRounding, float AlphaMul)
 {
 	const bool MouseInside = Ui()->HotItem() == pButtonContainer;
 	CUIRect Rect = *pRect;
@@ -213,7 +231,7 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 			pAnimator->m_Time = Time;
 		}
 
-		pAnimator->m_Active = Checked || MouseInside;
+		pAnimator->m_Active = MouseInside || (AnimateChecked && Checked);
 
 		if(pAnimator->m_Active)
 			pAnimator->m_Value = std::clamp<float>(pAnimator->m_Value + (Time - pAnimator->m_Time).count() / (double)std::chrono::nanoseconds(100ms).count(), 0, 1);
@@ -228,13 +246,25 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 		pAnimator->m_Time = Time;
 	}
 
+	const bool HoverShapeActive = MouseInside || (pAnimator != nullptr && pAnimator->m_Value > 0.0f);
+	const int DrawCorners = Corners | (HoverShapeActive ? HoverCorners : IGraphics::CORNER_NONE);
+	const float DrawRounding = HoverShapeActive && HoverRounding >= 0.0f ? HoverRounding : EdgeRounding;
+
+	// bestclient
+	const float ShownAlpha = AlphaMul * m_MenuTabAlpha;
+	auto FadeTab = [&](ColorRGBA Color) {
+		Color.a *= ShownAlpha;
+		return Color;
+	};
 	if(Checked)
 	{
 		ColorRGBA ColorMenuTab = ms_ColorTabbarActive;
 		if(pActiveColor)
 			ColorMenuTab = *pActiveColor;
 
-		Rect.Draw(ColorMenuTab, Corners, EdgeRounding);
+		// bestclient
+		BestClientUiTheme::DrawUiNavTab(&Rect, FadeTab(ColorMenuTab), true, DrawCorners, DrawRounding);
+		// bestclient
 	}
 	else
 	{
@@ -244,7 +274,9 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 			if(pHoverColor)
 				HoverColorMenuTab = *pHoverColor;
 
-			Rect.Draw(HoverColorMenuTab, Corners, EdgeRounding);
+			// bestclient
+			BestClientUiTheme::DrawUiNavTab(&Rect, FadeTab(HoverColorMenuTab), true, DrawCorners, DrawRounding);
+			// bestclient
 		}
 		else
 		{
@@ -252,9 +284,12 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 			if(pDefaultColor)
 				ColorMenuTab = *pDefaultColor;
 
-			Rect.Draw(ColorMenuTab, Corners, EdgeRounding);
+			// bestclient
+			BestClientUiTheme::DrawUiNavTab(&Rect, FadeTab(ColorMenuTab), false, DrawCorners, DrawRounding);
+			// bestclient
 		}
 	}
+	// bestclient
 
 	if(pAnimator != nullptr)
 	{
@@ -275,17 +310,28 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 	{
 		CUIRect CommunityIcon;
 		Rect.Margin(2.0f, &CommunityIcon);
-		m_CommunityIcons.Render(pCommunityIcon, CommunityIcon, true);
+		m_CommunityIcons.Render(pCommunityIcon, CommunityIcon, ShownAlpha >= 1.0f); // bestclient
 	}
 	else
 	{
 		CUIRect Label;
 		Rect.HMargin(2.0f, &Label);
+		// bestclient
+		if(ShownAlpha < 1.0f)
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, ShownAlpha));
 		Ui()->DoLabel(&Label, pText, Label.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+		if(ShownAlpha < 1.0f)
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		// bestclient
 	}
 
+	// bestclient
+	if(ShownAlpha < 1.0f)
+		return 0;
+	// bestclient
 	return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, BUTTONFLAG_LEFT);
 }
+// bestclient
 
 int CMenus::DoButton_GridHeader(const void *pId, const char *pText, int Checked, const CUIRect *pRect, int Align)
 {
@@ -325,21 +371,39 @@ int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const c
 	Label.VSplitLeft(5.0f, nullptr, &Label);
 
 	Box.Margin(2.0f, &Box);
-	Box.Draw(ColorRGBA(1, 1, 1, 0.25f * Ui()->ButtonColorMul(pId)), IGraphics::CORNER_ALL, 3.0f);
+	const float ColorMul = Ui()->ButtonColorMul(pId);
+	// bestclient
+	BestClientUiTheme::DrawUiCheckbox(&Box, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f * ColorMul), false, IGraphics::CORNER_ALL, 3.0f);
+	// bestclient
 
 	const bool Checkable = *pBoxText == 'X';
 	if(Checkable)
 	{
-		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT);
-		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		Ui()->DoLabel(&Box, FontIcon::XMARK, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		// bestclient
+		if(BestClientUiTheme::IsNewCheckbox())
+		{
+			BestClientUiTheme::DrawCheckBoxChecked(&Box, ColorMul);
+		}
+		else
+		{
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			Ui()->DoLabel(&Box, FontIcon::XMARK, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		}
+		// bestclient
 	}
 	else
+	{
 		Ui()->DoLabel(&Box, pBoxText, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+	}
 
 	TextRender()->SetRenderFlags(0);
 	Ui()->DoLabel(&Label, pText, Box.h * CUi::ms_FontmodHeight, TEXTALIGN_ML);
+
+	// bestclient
+	BestClientSettingsSearch::DrawItemHighlight(pId, pRect);
+	// bestclient
 
 	const SConfigVariable *pVar = CUClientSettingsLink::FindVariableByPointer(ConfigManager(), pId);
 	if(pVar)
@@ -349,66 +413,6 @@ int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const c
 	}
 
 	return Ui()->DoButtonLogic(pId, 0, pRect, Flags);
-}
-
-void CMenus::DoLaserPreview(const CUIRect *pRect, const ColorHSLA LaserOutlineColor, const ColorHSLA LaserInnerColor, const int LaserType)
-{
-	CUIRect Section = *pRect;
-	vec2 From = vec2(Section.x + 30.0f, Section.y + Section.h / 2.0f);
-	vec2 Pos = vec2(Section.x + Section.w - 20.0f, Section.y + Section.h / 2.0f);
-
-	const ColorRGBA OuterColor = color_cast<ColorRGBA>(ColorHSLA(LaserOutlineColor));
-	const ColorRGBA InnerColor = color_cast<ColorRGBA>(ColorHSLA(LaserInnerColor));
-	const float TicksHead = Client()->GlobalTime() * Client()->GameTickSpeed();
-
-	// TicksBody = 4.0 for less laser width for weapon alignment
-	GameClient()->m_Items.RenderLaser(From, Pos, OuterColor, InnerColor, 4.0f, TicksHead, LaserType);
-
-	switch(LaserType)
-	{
-	case LASERTYPE_RIFLE:
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpriteWeaponLaser);
-		Graphics()->SelectSprite(SPRITE_WEAPON_LASER_BODY);
-		Graphics()->QuadsBegin();
-		Graphics()->QuadsSetSubset(0, 0, 1, 1);
-		Graphics()->DrawSprite(Section.x + 30.0f, Section.y + Section.h / 2.0f, 60.0f);
-		Graphics()->QuadsEnd();
-		break;
-	case LASERTYPE_SHOTGUN:
-		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpriteWeaponShotgun);
-		Graphics()->SelectSprite(SPRITE_WEAPON_SHOTGUN_BODY);
-		Graphics()->QuadsBegin();
-		Graphics()->QuadsSetSubset(0, 0, 1, 1);
-		Graphics()->DrawSprite(Section.x + 30.0f, Section.y + Section.h / 2.0f, 60.0f);
-		Graphics()->QuadsEnd();
-		break;
-	case LASERTYPE_DRAGGER:
-	{
-		CTeeRenderInfo TeeRenderInfo;
-		TeeRenderInfo.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
-		TeeRenderInfo.ApplyColors(g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
-		TeeRenderInfo.m_Size = 64.0f;
-		RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeRenderInfo, EMOTE_NORMAL, vec2(-1, 0), Pos);
-		break;
-	}
-	case LASERTYPE_FREEZE:
-	{
-		CTeeRenderInfo TeeRenderInfo;
-		if(g_Config.m_ClShowNinja)
-			TeeRenderInfo.Apply(GameClient()->m_Skins.Find("x_ninja"));
-		else
-			TeeRenderInfo.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
-		TeeRenderInfo.m_TeeRenderFlags = TEE_EFFECT_FROZEN;
-		TeeRenderInfo.m_Size = 64.0f;
-		TeeRenderInfo.m_ColorBody = ColorRGBA(1, 1, 1);
-		TeeRenderInfo.m_ColorFeet = ColorRGBA(1, 1, 1);
-		RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeRenderInfo, EMOTE_PAIN, vec2(1, 0), From);
-		GameClient()->m_Effects.FreezingFlakes(From, vec2(32, 32), 1.0f);
-		break;
-	}
-	default:
-		GameClient()->m_Items.RenderLaser(From, From, OuterColor, InnerColor, 4.0f, TicksHead, LaserType);
-	}
 }
 
 bool CMenus::DoLine_RadioMenu(CUIRect &View, const char *pLabel, std::vector<CButtonContainer> &vButtonContainers, const std::vector<const char *> &vLabels, const std::vector<int> &vValues, int &Value)
@@ -444,18 +448,21 @@ bool CMenus::DoLine_RadioMenu(CUIRect &View, const char *pLabel, std::vector<CBu
 	return Pressed;
 }
 
-ColorHSLA CMenus::DoLine_ColorPicker(CButtonContainer *pResetId, const float LineSize, const float LabelSize, const float BottomMargin, CUIRect *pMainRect, const char *pText, unsigned int *pColorValue, const ColorRGBA DefaultColor, bool CheckBoxSpacing, int *pCheckBoxValue, bool Alpha, bool ShowReset)
+ColorHSLA CMenus::DoLine_ColorPicker(CButtonContainer *pResetId, const float LineSize, const float LabelSize, const float BottomMargin, CUIRect *pMainRect, const char *pText, unsigned int *pColorValue, const ColorRGBA DefaultColor, bool CheckBoxSpacing, int *pCheckBoxValue, bool Alpha)
 {
 	CUIRect Section, ColorPickerButton, ResetButton, Label;
 
 	pMainRect->HSplitTop(LineSize, &Section, pMainRect);
 	pMainRect->HSplitTop(BottomMargin, nullptr, pMainRect);
 
-	if(ShowReset)
+	// bestclient
+	const bool ShowLineReset = !BestClientUiTheme::IsNewColorPicker();
+	if(ShowLineReset)
 	{
 		Section.VSplitRight(60.0f, &Section, &ResetButton);
 		Section.VSplitRight(8.0f, &Section, nullptr);
 	}
+	// bestclient
 	Section.VSplitRight(Section.h, &Section, &ColorPickerButton);
 	Section.VSplitRight(8.0f, &Label, nullptr);
 
@@ -474,25 +481,33 @@ ColorHSLA CMenus::DoLine_ColorPicker(CButtonContainer *pResetId, const float Lin
 		Ui()->DoLabel(&Label, pText, LabelSize, TEXTALIGN_ML);
 	}
 
-	const ColorHSLA PickedColor = DoButton_ColorPicker(&ColorPickerButton, pColorValue, Alpha);
+	const ColorHSLA PickedColor = DoButton_ColorPicker(&ColorPickerButton, pColorValue, Alpha, DefaultColor, true);
 
-	if(ShowReset)
+	// bestclient
+	BestClientSettingsSearch::DrawItemHighlight(pColorValue, &Section);
+	// bestclient
+
+	// bestclient
+	if(ShowLineReset)
 	{
 		ResetButton.HMargin(2.0f, &ResetButton);
-		if(DoButton_Menu(pResetId, Localize("Reset"), 0, &ResetButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 4.0f, 0.1f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f)))
+		if(DoButton_Menu(pResetId, Localize("Reset"), 0, &ResetButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 4.0f, 0.1f, BestClientUiTheme::UiButton(0.25f)))
 		{
 			*pColorValue = color_cast<ColorHSLA>(DefaultColor).Pack(Alpha);
 		}
 	}
+	// bestclient
 
 	return PickedColor;
 }
 
-ColorHSLA CMenus::DoButton_ColorPicker(const CUIRect *pRect, unsigned int *pHslaColor, bool Alpha)
+ColorHSLA CMenus::DoButton_ColorPicker(const CUIRect *pRect, unsigned int *pHslaColor, bool Alpha, ColorRGBA DefaultColor, bool HasDefault)
 {
 	ColorHSLA HslaColor = ColorHSLA(*pHslaColor, Alpha);
 
-	ColorRGBA Outline = ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f);
+	// bestclient
+	ColorRGBA Outline = BestClientUiTheme::UiButton(0.25f);
+	// bestclient
 	Outline.a *= Ui()->ButtonColorMul(pHslaColor);
 
 	CUIRect Rect;
@@ -508,6 +523,10 @@ ColorHSLA CMenus::DoButton_ColorPicker(const CUIRect *pRect, unsigned int *pHsla
 		m_ColorPickerPopupContext.m_HsvaColor = color_cast<ColorHSVA>(HslaColor);
 		m_ColorPickerPopupContext.m_RgbaColor = color_cast<ColorRGBA>(m_ColorPickerPopupContext.m_HsvaColor);
 		m_ColorPickerPopupContext.m_Alpha = Alpha;
+		// bestclient
+		m_ColorPickerPopupContext.m_DefaultColor = DefaultColor;
+		m_ColorPickerPopupContext.m_HasDefault = HasDefault;
+		// bestclient
 		Ui()->ShowPopupColorPicker(Ui()->MouseX(), Ui()->MouseY(), &m_ColorPickerPopupContext);
 	}
 	else if(Ui()->IsPopupOpen(&m_ColorPickerPopupContext) && m_ColorPickerPopupContext.m_pHslaColor == pHslaColor)
@@ -523,12 +542,8 @@ int CMenus::DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pTex
 	CUIRect CheckBoxRect;
 	pRect->HSplitTop(VMargin, &CheckBoxRect, pRect);
 
-	int Logic = DoButton_CheckBox_Common(pId, pText, *pValue ? "X" : "", &CheckBoxRect, BUTTONFLAG_LEFT | BUTTONFLAG_RIGHT);
-	if(Logic == 2)
-	{
-		TryOpenSettingsLinkMenuForVar(pId, pText, &CheckBoxRect);
-		return 0;
-	}
+	int Logic = DoButton_CheckBox_Common(pId, pText, *pValue ? "X" : "", &CheckBoxRect, BUTTONFLAG_LEFT);
+
 	if(Logic)
 		*pValue ^= 1;
 
@@ -537,13 +552,7 @@ int CMenus::DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pTex
 
 int CMenus::DoButton_CheckBox(const void *pId, const char *pText, int Checked, const CUIRect *pRect)
 {
-	int Logic = DoButton_CheckBox_Common(pId, pText, Checked ? "X" : "", pRect, BUTTONFLAG_LEFT | BUTTONFLAG_RIGHT);
-	if(Logic == 2)
-	{
-		TryOpenSettingsLinkMenuForVar(pId, pText, pRect);
-		return 0;
-	}
-	return Logic == 1 ? 1 : 0;
+	return DoButton_CheckBox_Common(pId, pText, Checked ? "X" : "", pRect, BUTTONFLAG_LEFT);
 }
 
 int CMenus::DoButton_CheckBox_Number(const void *pId, const char *pText, int Checked, const CUIRect *pRect)
@@ -555,6 +564,10 @@ int CMenus::DoButton_CheckBox_Number(const void *pId, const char *pText, int Che
 
 void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 {
+	// bestclient
+	const bool ExploreLock = m_AssetsEditorState.m_Open && m_AssetsEditorState.m_ExploreSide >= 0;
+	m_MenuTabAlpha = ExploreLock ? 0.35f : 1.0f;
+	// bestclient
 	CUIRect Button;
 
 	int NewPage = -1;
@@ -582,7 +595,9 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	ColorRGBA QuitColor(1, 0, 0, 0.5f);
 	if(DoButton_MenuTab(&s_QuitButton, FontIcon::POWER_OFF, 0, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_QUIT], nullptr, nullptr, &QuitColor, 10.0f))
 	{
-		if(GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0) || m_MenusIngameTouchControls.UnsavedChanges() || GameClient()->m_TouchControls.HasEditingChanges())
+		// bestclient
+		if(g_Config.m_BcConfirmQuit || GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0) || m_MenusIngameTouchControls.UnsavedChanges() || GameClient()->m_TouchControls.HasEditingChanges())
+		// bestclient
 		{
 			m_Popup = POPUP_QUIT;
 		}
@@ -591,7 +606,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 			Client()->Quit();
 		}
 	}
-	GameClient()->m_Tooltips.DoToolTip(&s_QuitButton, &Button, Localize("Quit"));
+	Ui()->DoToolTip(&s_QuitButton, &Button, Localize("Quit"));
 
 	Box.VSplitRight(10.0f, &Box, nullptr);
 	Box.VSplitRight(33.0f, &Box, &Button);
@@ -600,7 +615,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	{
 		NewPage = PAGE_SETTINGS;
 	}
-	GameClient()->m_Tooltips.DoToolTip(&s_SettingsButton, &Button, Localize("Settings"));
+	Ui()->DoToolTip(&s_SettingsButton, &Button, Localize("Settings"));
 
 	Box.VSplitRight(10.0f, &Box, nullptr);
 	Box.VSplitRight(33.0f, &Box, &Button);
@@ -609,7 +624,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	{
 		g_Config.m_ClEditor = 1;
 	}
-	GameClient()->m_Tooltips.DoToolTip(&s_EditorButton, &Button, Localize("Editor"));
+	Ui()->DoToolTip(&s_EditorButton, &Button, Localize("Editor"));
 
 	if(ClientState == IClient::STATE_OFFLINE)
 	{
@@ -620,33 +635,33 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 		{
 			NewPage = PAGE_DEMOS;
 		}
-		GameClient()->m_Tooltips.DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
-		Box.VSplitRight(10.0f, &Box, nullptr);
+		Ui()->DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
 
-		if(UCLIENT_HAS_BESTCLIENT && g_Config.m_BcClansEnabled)
+		// bestclient
+		Box.VSplitRight(10.0f, &Box, nullptr);
+		Box.VSplitRight(33.0f, &Box, &Button);
+		static CButtonContainer s_ChangelogButton;
+		if(DoButton_MenuTab(&s_ChangelogButton, FontIcon::NEWSPAPER, ActivePage == PAGE_CHANGELOG, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_CHANGELOG]))
 		{
-			Box.VSplitRight(33.0f, &Box, &Button);
-			ColorRGBA ClansAlert(0, 1, 0, 0.25f);
-			ColorRGBA ClansAlertHover(0, 1, 0, 0.5f);
-			ColorRGBA *pClansColor = nullptr;
-			ColorRGBA *pClansHover = nullptr;
-			if(g_Config.m_BcClansUnreadBadge && GameClient()->m_Clans.GetUnreadCount() > 0)
-			{
-				pClansColor = &ClansAlert;
-				pClansHover = &ClansAlertHover;
-			}
-			static CButtonContainer s_ClansButton;
-			if(DoButton_MenuTab(&s_ClansButton, FontIcon::ICON_USERS, ActivePage == PAGE_CLANS, &Button, IGraphics::CORNER_T, nullptr, pClansColor, pClansColor, pClansHover, 10.0f))
-			{
-				NewPage = PAGE_CLANS;
-			}
-			GameClient()->m_Tooltips.DoToolTip(&s_ClansButton, &Button, Localize("Clans"));
-			Box.VSplitRight(10.0f, &Box, nullptr);
+			NewPage = PAGE_CHANGELOG;
 		}
+		Ui()->DoToolTip(&s_ChangelogButton, &Button, BcLocalize("Changelog"));
+		// bestclient
+
+		Box.VSplitRight(10.0f, &Box, nullptr);
 
 		Box.VSplitLeft(33.0f, &Button, &Box);
 
-		const bool GotNews = (bool)g_Config.m_UiUnreadNews;
+		bool GotNewsOrUpdate = false;
+
+#if defined(CONF_AUTOUPDATE)
+		// bestclient
+		if(Updater()->GetCurrentState() == IUpdater::VERSION_AVAILABLE)
+			GotNewsOrUpdate = true;
+		// bestclient
+#endif
+
+		GotNewsOrUpdate |= (bool)g_Config.m_UiUnreadNews;
 
 		ColorRGBA HomeButtonColorAlert(0, 1, 0, 0.25f);
 		ColorRGBA HomeButtonColorAlertHover(0, 1, 0, 0.5f);
@@ -654,7 +669,7 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 		ColorRGBA *pHomeButtonColorHover = nullptr;
 
 		const char *pHomeScreenButtonLabel = FontIcon::HOUSE;
-		if(GotNews)
+		if(GotNewsOrUpdate)
 		{
 			pHomeScreenButtonLabel = FontIcon::NEWSPAPER;
 			pHomeButtonColor = &HomeButtonColorAlert;
@@ -666,36 +681,42 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 		{
 			m_ShowStart = true;
 		}
-		GameClient()->m_Tooltips.DoToolTip(&s_StartButton, &Button, Localize("Main menu"));
+		Ui()->DoToolTip(&s_StartButton, &Button, Localize("Main menu"));
 
+		// bestclient
 		const float BrowserButtonWidth = 75.0f;
+		const float BrowserTabRounding = 10.0f;
+		const float BrowserTabHoverRounding = 5.0f;
 		Box.VSplitLeft(10.0f, nullptr, &Box);
 		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
 		static CButtonContainer s_InternetButton;
-		if(DoButton_MenuTab(&s_InternetButton, FontIcon::EARTH_AMERICAS, ActivePage == PAGE_INTERNET, &Button, IGraphics::CORNER_T, &m_aAnimatorsBigPage[BIG_TAB_INTERNET]))
+		if(DoButton_MenuTab(&s_InternetButton, FontIcon::EARTH_AMERICAS, ActivePage == PAGE_INTERNET, &Button, IGraphics::CORNER_TL, &m_aAnimatorsBigPage[BIG_TAB_INTERNET], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
 		{
 			NewPage = PAGE_INTERNET;
 		}
-		GameClient()->m_Tooltips.DoToolTip(&s_InternetButton, &Button, Localize("Internet"));
+		Ui()->DoToolTip(&s_InternetButton, &Button, Localize("Internet"));
 
 		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
 		static CButtonContainer s_LanButton;
-		if(DoButton_MenuTab(&s_LanButton, FontIcon::NETWORK_WIRED, ActivePage == PAGE_LAN, &Button, IGraphics::CORNER_T, &m_aAnimatorsBigPage[BIG_TAB_LAN]))
+		if(DoButton_MenuTab(&s_LanButton, FontIcon::NETWORK_WIRED, ActivePage == PAGE_LAN, &Button, IGraphics::CORNER_NONE, &m_aAnimatorsBigPage[BIG_TAB_LAN], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
 		{
 			NewPage = PAGE_LAN;
 		}
-		GameClient()->m_Tooltips.DoToolTip(&s_LanButton, &Button, Localize("LAN"));
+		Ui()->DoToolTip(&s_LanButton, &Button, Localize("LAN"));
 
 		Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
 		static CButtonContainer s_FavoritesButton;
-		if(DoButton_MenuTab(&s_FavoritesButton, FontIcon::STAR, ActivePage == PAGE_FAVORITES, &Button, IGraphics::CORNER_T, &m_aAnimatorsBigPage[BIG_TAB_FAVORITES]))
+		const bool HasFavoriteCommunityTab = !ServerBrowser()->FavoriteCommunities().empty() && Box.w >= BrowserButtonWidth;
+		const int FavoritesCorners = HasFavoriteCommunityTab ? IGraphics::CORNER_NONE : IGraphics::CORNER_TR;
+		if(DoButton_MenuTab(&s_FavoritesButton, FontIcon::STAR, ActivePage == PAGE_FAVORITES, &Button, FavoritesCorners, &m_aAnimatorsBigPage[BIG_TAB_FAVORITES], nullptr, nullptr, nullptr, BrowserTabRounding, nullptr, false, IGraphics::CORNER_T, BrowserTabHoverRounding))
 		{
 			NewPage = PAGE_FAVORITES;
 		}
-		GameClient()->m_Tooltips.DoToolTip(&s_FavoritesButton, &Button, Localize("Favorites"));
+		Ui()->DoToolTip(&s_FavoritesButton, &Button, Localize("Favorites"));
 
-		int MaxPage = PAGE_FAVORITES + ServerBrowser()->FavoriteCommunities().size();
+		const int MaxPage = PAGE_FAVORITES + ServerBrowser()->FavoriteCommunities().size();
 		if(
+			!ExploreLock && // bestclient
 			!Ui()->IsPopupOpen() &&
 			CLineInput::GetActiveInput() == nullptr &&
 			(g_Config.m_UiPage >= PAGE_INTERNET && g_Config.m_UiPage <= MaxPage) &&
@@ -726,16 +747,21 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 				break;
 			Box.VSplitLeft(BrowserButtonWidth, &Button, &Box);
 			const int Page = PAGE_FAVORITE_COMMUNITY_1 + FavoriteCommunityIndex;
-			if(DoButton_MenuTab(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], FontIcon::ELLIPSIS, ActivePage == Page, &Button, IGraphics::CORNER_T, &m_aAnimatorsBigPage[BIT_TAB_FAVORITE_COMMUNITY_1 + FavoriteCommunityIndex], nullptr, nullptr, nullptr, 10.0f, m_CommunityIcons.Find(pCommunity->Id())))
+			const bool IsLastVisibleCommunity = FavoriteCommunityIndex + 1 >= ServerBrowser()->FavoriteCommunities().size() ||
+							    FavoriteCommunityIndex + 1 >= std::size(s_aFavoriteCommunityButtons) ||
+							    Box.w < BrowserButtonWidth;
+			const int CommunityCorners = IsLastVisibleCommunity ? IGraphics::CORNER_TR : IGraphics::CORNER_NONE;
+			if(DoButton_MenuTab(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], FontIcon::ELLIPSIS, ActivePage == Page, &Button, CommunityCorners, &m_aAnimatorsBigPage[BIT_TAB_FAVORITE_COMMUNITY_1 + FavoriteCommunityIndex], nullptr, nullptr, nullptr, BrowserTabRounding, m_CommunityIcons.Find(pCommunity->Id()), false, IGraphics::CORNER_T, BrowserTabHoverRounding))
 			{
 				NewPage = Page;
 			}
-			GameClient()->m_Tooltips.DoToolTip(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], &Button, pCommunity->Name());
+			Ui()->DoToolTip(&s_aFavoriteCommunityButtons[FavoriteCommunityIndex], &Button, pCommunity->Name());
 
 			++FavoriteCommunityIndex;
 			if(FavoriteCommunityIndex >= std::size(s_aFavoriteCommunityButtons))
 				break;
 		}
+		// bestclient
 
 		TextRender()->SetRenderFlags(0);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
@@ -795,36 +821,38 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 			{
 				NewPage = PAGE_DEMOS;
 			}
-			GameClient()->m_Tooltips.DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
+			Ui()->DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
 			Box.VSplitRight(10.0f, &Box, nullptr);
-
-			if(UCLIENT_HAS_BESTCLIENT && g_Config.m_BcClansEnabled)
-			{
-				Box.VSplitRight(33.0f, &Box, &Button);
-				ColorRGBA ClansAlert(0, 1, 0, 0.25f);
-				ColorRGBA ClansAlertHover(0, 1, 0, 0.5f);
-				ColorRGBA *pClansColor = nullptr;
-				ColorRGBA *pClansHover = nullptr;
-				if(g_Config.m_BcClansUnreadBadge && GameClient()->m_Clans.GetUnreadCount() > 0)
-				{
-					pClansColor = &ClansAlert;
-					pClansHover = &ClansAlertHover;
-				}
-				static CButtonContainer s_ClansButtonIngame;
-				if(DoButton_MenuTab(&s_ClansButtonIngame, FontIcon::ICON_USERS, ActivePage == PAGE_CLANS, &Button, IGraphics::CORNER_T, nullptr, pClansColor, pClansColor, pClansHover, 10.0f))
-				{
-					NewPage = PAGE_CLANS;
-				}
-				GameClient()->m_Tooltips.DoToolTip(&s_ClansButtonIngame, &Button, Localize("Clans"));
-				Box.VSplitRight(10.0f, &Box, nullptr);
-			}
 
 			TextRender()->SetRenderFlags(0);
 			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 		}
+
+		// bestclient
+		if(Box.w >= 10.0f + 33.0f + 10.0f)
+		{
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+
+			Box.VSplitRight(10.0f, &Box, nullptr);
+			Box.VSplitRight(33.0f, &Box, &Button);
+			static CButtonContainer s_ChangelogButton;
+			if(DoButton_MenuTab(&s_ChangelogButton, FontIcon::NEWSPAPER, ActivePage == PAGE_CHANGELOG, &Button, IGraphics::CORNER_T, &m_aAnimatorsSmallPage[SMALL_TAB_CHANGELOG]))
+			{
+				NewPage = PAGE_CHANGELOG;
+			}
+			Ui()->DoToolTip(&s_ChangelogButton, &Button, BcLocalize("Changelog"));
+
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		}
+		// bestclient
 	}
 
-	if(NewPage != -1)
+	// bestclient
+	m_MenuTabAlpha = 1.0f;
+	if(NewPage != -1 && !ExploreLock)
+	// bestclient
 	{
 		if(ClientState == IClient::STATE_OFFLINE)
 			SetMenuPage(NewPage);
@@ -833,9 +861,78 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	}
 }
 
-void CMenus::RenderLoading(const char *pCaption, const char *pContent, int IncreaseCounter)
+void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std::optional<float> Progress)
 {
 	// TODO: not supported right now due to separate render thread
+
+	// make sure that we don't render for each little thing we load
+	// because that will slow down loading if we have vsync
+	// make sure we otherwise update the progressbar if we have one for a smoother animation
+	const std::chrono::nanoseconds Now = time_get_nanoseconds();
+
+	/* Limit FPS to something reasonable. Ideally the values would just be stored and the rendering would be on a **consistent** timer with 60Hz
+	 * Waiting for calls of this function makes the rendering stutter, which you can notice with the background
+	 */
+	int RefreshRate = g_Config.m_GfxVsync || !Progress.has_value() ? 60 : (in_range(g_Config.m_GfxRefreshRate, 1, 300) ? g_Config.m_GfxRefreshRate : 300);
+	if(RefreshRate > 0 && Now - m_LoadingState.m_LastRender < std::chrono::nanoseconds(1s) / RefreshRate)
+		return;
+
+	// need up date this here to get correct
+	ms_GuiColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UiColor, true));
+
+	Ui()->MapScreen();
+
+	// bestclient
+	CBestClient &BestClient = GameClient()->m_BestClient;
+	if(GameClient()->m_MenuBackground.IsLoading() || BestClient.IsSeasonalMenuBackgroundLoading())
+	// bestclient
+	{
+		// Avoid rendering while loading the menu background as this would otherwise
+		// cause the regular menu background to be rendered for a few frames while
+		// the menu background is not loaded yet.
+		return;
+	}
+	// bestclient
+	if(!BestClient.RenderSeasonalMenuBackground(Client()->State()) && !GameClient()->m_MenuBackground.Render())
+	// bestclient
+	{
+		RenderBackground();
+	}
+
+	m_LoadingState.m_LastRender = Now;
+
+	CUIRect Box;
+	Ui()->Screen()->Margin(160.0f, &Box);
+
+	Graphics()->TextureClear();
+	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
+	Box.Margin(20.0f, &Box);
+
+	CUIRect Label;
+	Box.HSplitTop(24.0f, &Label, &Box);
+	Ui()->DoLabel(&Label, pCaption, 24.0f, TEXTALIGN_MC);
+
+	Box.HSplitTop(20.0f, nullptr, &Box);
+	Box.HSplitTop(24.0f, &Label, &Box);
+	Ui()->DoLabel(&Label, pContent, 20.0f, TEXTALIGN_MC);
+
+	if(Progress.has_value())
+	{
+		CUIRect ProgressBar;
+		Box.HSplitBottom(30.0f, &Box, nullptr);
+		Box.HSplitBottom(25.0f, &Box, &ProgressBar);
+		ProgressBar.VMargin(20.0f, &ProgressBar);
+		Ui()->RenderProgressBar(ProgressBar, std::clamp(Progress.value(), 0.0f, 1.0f));
+	}
+
+	Graphics()->SetColor(1.0, 1.0, 1.0, 1.0);
+
+	Client()->UpdateAndSwap();
+}
+
+void CMenus::RenderLoading(const char *pCaption, const char *pContent, int IncreaseCounter)
+{
+	// does not support multithreading
 
 	// m_Total==0 means we're outside the initial loading screen, skip entirely.
 	if(m_LoadingState.m_Total == 0)
@@ -856,124 +953,9 @@ void CMenus::RenderLoading(const char *pCaption, const char *pContent, int Incre
 		return;
 
 	const int CurLoadRenderCount = m_LoadingState.m_Current;
-
-	// make sure that we don't render for each little thing we load
-	// because that will slow down loading if we have vsync
-	const std::chrono::nanoseconds Now = time_get_nanoseconds();
-	if(Now - m_LoadingState.m_LastRender < std::chrono::nanoseconds(1s) / 60l)
-		return;
-
-	// need up date this here to get correct
-	ms_GuiColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UiColor, true));
-
-	Ui()->MapScreen();
-
-	m_LoadingState.m_LastRender = Now;
-
-	CUIRect FullScreen = *Ui()->Screen();
-	if(IsServerJoinLoading)
-	{
-		const float BackgroundColor = 21.0f / 255.0f;
-		FullScreen.Draw(ColorRGBA(BackgroundColor, BackgroundColor, BackgroundColor, 1.0f), IGraphics::CORNER_ALL, 0.0f);
-
-		Graphics()->TextureSet(m_BcLogoTexture.IsValid() && !m_BcLogoTexture.IsNullTexture() ? m_BcLogoTexture : g_pData->m_aImages[IMAGE_BANNER].m_Id);
-		Graphics()->QuadsBegin();
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-		const float LogoWidth = minimum(420.0f, maximum(220.0f, FullScreen.w * 0.38f));
-		const float LogoHeight = LogoWidth / (360.0f / 103.0f);
-		const float LogoY = FullScreen.y + minimum(70.0f, FullScreen.h * 0.12f);
-		IGraphics::CQuadItem LogoQuad(FullScreen.x + (FullScreen.w - LogoWidth) / 2.0f, LogoY, LogoWidth, LogoHeight);
-		Graphics()->QuadsDrawTL(&LogoQuad, 1);
-		Graphics()->QuadsEnd();
-
-		const bool HasContent = pContent != nullptr && pContent[0] != '\0';
-		const bool HasProgressBar = m_LoadingState.m_Total > 0;
-		const float LabelWidth = minimum(860.0f, FullScreen.w - 80.0f);
-		const float TitleHeight = 24.0f;
-		const float TextHeight = 24.0f;
-		const float TextSpacing = 8.0f;
-		const float ProgressSpacing = 16.0f;
-		const float ProgressHeight = 24.0f;
-
-		float ContentHeight = TitleHeight;
-		if(HasContent)
-			ContentHeight += TextSpacing + TextHeight;
-		if(HasProgressBar)
-			ContentHeight += ProgressSpacing + ProgressHeight;
-
-		CUIRect Label;
-		Label.x = FullScreen.x + (FullScreen.w - LabelWidth) / 2.0f;
-		Label.y = FullScreen.y + FullScreen.h * 0.5f - ContentHeight / 2.0f;
-		Label.w = LabelWidth;
-		Label.h = TitleHeight;
-
-		SLabelProperties TitleProps;
-		TitleProps.m_MaxWidth = Label.w;
-		TitleProps.m_EllipsisAtEnd = true;
-		Ui()->DoLabel(&Label, pCaption, 24.0f, TEXTALIGN_MC, TitleProps);
-
-		if(HasContent)
-		{
-			Label.y += TitleHeight + TextSpacing;
-			Label.h = TextHeight;
-			Ui()->DoLabel(&Label, pContent, 20.0f, TEXTALIGN_MC);
-		}
-
-		if(HasProgressBar)
-		{
-			CUIRect ProgressBar;
-			ProgressBar.x = Label.x;
-			ProgressBar.w = Label.w;
-			ProgressBar.h = ProgressHeight;
-			ProgressBar.y = (HasContent ? Label.y + TextHeight : Label.y + TitleHeight) + ProgressSpacing;
-			Ui()->RenderProgressBar(ProgressBar, CurLoadRenderCount / (float)m_LoadingState.m_Total);
-		}
-
-		CUIRect Button;
-		Button.w = FullScreen.w - 16.0f;
-		Button.h = 36.0f;
-		Button.x = FullScreen.x + 8.0f;
-		Button.y = FullScreen.y + FullScreen.h - Button.h - 8.0f;
-
-		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, Localize("Cancel"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-		{
-			Client()->Disconnect();
-			Ui()->SetActiveItem(nullptr);
-			RefreshBrowserTab(true);
-		}
-	}
-	else
-	{
-		FullScreen.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f), IGraphics::CORNER_ALL, 0.0f);
-
-		CUIRect Label;
-		Label.x = FullScreen.x + 10.0f;
-		Label.w = FullScreen.w - 20.0f;
-		Label.h = 14.0f;
-		Label.y = FullScreen.y + FullScreen.h - Label.h - 8.0f;
-
-		char aStatus[256];
-		if(pContent != nullptr && pContent[0] != '\0')
-			str_format(aStatus, sizeof(aStatus), "%s: %s", pCaption, pContent);
-		else
-			str_copy(aStatus, pCaption);
-
-		SLabelProperties TextProps;
-		TextProps.m_MaxWidth = Label.w;
-		TextProps.m_EllipsisAtEnd = true;
-		Ui()->DoLabel(&Label, aStatus, 12.0f, TEXTALIGN_ML, TextProps);
-	}
-
-	Graphics()->SetColor(1.0, 1.0, 1.0, 1.0);
-	Client()->UpdateAndSwap();
-}
-
-void CMenus::SetupLoadingTotal(int NumComponents)
-{
-	m_LoadingState.m_Total = g_pData->m_NumImages + NumComponents;
-	if(!g_Config.m_ClThreadsoundloading)
-		m_LoadingState.m_Total += g_pData->m_NumSounds;
+	m_LoadingState.m_Current += IncreaseCounter;
+	dbg_assert(m_LoadingState.m_Current <= m_LoadingState.m_Total, "Invalid progress for RenderLoading");
+	RenderLoadingDirect(pCaption, pContent, m_LoadingState.m_Total > 0 ? std::make_optional(CurLoadRenderCount / (float)m_LoadingState.m_Total) : std::nullopt);
 }
 
 void CMenus::FinishLoading()
@@ -1021,6 +1003,9 @@ void CMenus::OnInterfacesInit(CGameClient *pClient)
 	m_MenusSettingsControls.OnInterfacesInit(pClient);
 	m_MenusStart.OnInterfacesInit(pClient);
 	m_CommunityIcons.OnInterfacesInit(pClient);
+	// bestclient
+	m_ServerMapPreview.OnInterfacesInit(pClient);
+	// bestclient
 }
 
 void CMenus::OnInit()
@@ -1030,6 +1015,12 @@ void CMenus::OnInit()
 		m_Popup = POPUP_LANGUAGE;
 		m_CreateDefaultFavoriteCommunities = true;
 	}
+	// bestclient
+	else if(g_Config.m_BcShowStylePicker)
+	{
+		m_Popup = POPUP_STYLE_PICKER;
+	}
+	// bestclient
 
 	if(g_Config.m_UiPage >= PAGE_FAVORITE_COMMUNITY_1 && g_Config.m_UiPage <= PAGE_FAVORITE_COMMUNITY_5 &&
 		(size_t)(g_Config.m_UiPage - PAGE_FAVORITE_COMMUNITY_1) >= ServerBrowser()->FavoriteCommunities().size())
@@ -1071,9 +1062,8 @@ void CMenus::OnInit()
 	Console()->Chain("cl_asset_particles", ConchainAssetParticles, this);
 	Console()->Chain("cl_asset_hud", ConchainAssetHud, this);
 	Console()->Chain("cl_asset_extras", ConchainAssetExtras, this);
-	Console()->Chain("cl_asset_cursor", ConchainAssetCursor, this);
-	Console()->Chain("cl_asset_arrow", ConchainAssetArrow, this);
 	Console()->Chain("snd_pack", ConchainSndPack, this);
+
 	Console()->Register("add_favorite_asset", "s[tab] s[asset_name]", CFGFLAG_CLIENT, ConAddFavoriteAsset, this, "Add an asset item as a favorite");
 	Console()->Register("remove_favorite_asset", "s[tab] s[asset_name]", CFGFLAG_CLIENT, ConRemoveFavoriteAsset, this, "Remove an asset item from the favorites");
 	ConfigManager()->RegisterCallback(CMenus::ConfigSaveCallback, this, ConfigDomain::TCLIENT);
@@ -1082,16 +1072,20 @@ void CMenus::OnInit()
 	Console()->Chain("demo_speed", ConchainDemoSpeed, this);
 
 	m_TextureBlob = Graphics()->LoadTexture("blob.png", IStorage::TYPE_ALL);
-	m_MenuMediaBackground.Init(Graphics(), Storage());
+	// bestclient
 	m_MainMenuLogoTexture = Graphics()->LoadTexture("bestclient/gui_logo.png", IStorage::TYPE_ALL);
 	if(!m_MainMenuLogoTexture.IsValid() || m_MainMenuLogoTexture.IsNullTexture())
 		m_MainMenuLogoTexture = Graphics()->LoadTexture("BestClient/gui_logo.png", IStorage::TYPE_ALL);
 	m_UcLogoTexture = Graphics()->LoadTexture("uclient/logo/uclient.png", IStorage::TYPE_ALL);
 	m_BcLogoTexture = Graphics()->LoadTexture("BestClient/gui_logo.png", IStorage::TYPE_ALL);
+	// bestclient
 
+	// setup load amount
 	m_LoadingState.m_Current = 0;
-	// m_Total is set by gameclient.cpp via SetupLoadingTotal() after this returns,
-	// using the pre-computed NumComponents from the init loop.
+	m_LoadingState.m_Total = g_pData->m_NumImages + GameClient()->ComponentCount();
+	if(!g_Config.m_ClThreadsoundloading)
+		m_LoadingState.m_Total += g_pData->m_NumSounds;
+
 	m_IsInit = true;
 
 	// load menu images
@@ -1132,6 +1126,8 @@ void CMenus::UpdateMusicState()
 		GameClient()->m_Sounds.Enqueue(CSounds::CHN_MUSIC, SOUND_MENU);
 	else if(!ShouldPlay && GameClient()->m_Sounds.IsPlaying(SOUND_MENU))
 		GameClient()->m_Sounds.Stop(SOUND_MENU);
+	if(!ShouldPlay)
+		GameClient()->m_MapSounds.StopAll();
 }
 
 void CMenus::LoadMenuSfx()
@@ -1565,6 +1561,11 @@ void CMenus::Render()
 {
 	Ui()->MapScreen();
 	Ui()->SetMouseSlow(false);
+	// bestclient
+	const bool ServerBrowserPage = m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5;
+	if(!ServerBrowserPage || g_Config.m_BcServerMapPreview == 0)
+		m_ServerMapPreview.Clear();
+	// bestclient
 
 	static int s_Frame = 0;
 	if(s_Frame == 0)
@@ -1610,55 +1611,33 @@ void CMenus::Render()
 		m_JoinTutorial.m_Queued = false;
 	}
 
-	// BestClient: auto-refresh the server browser list on a timer while a browser
-	// tab is open. Uses the plain (non-forced) refresh path so it only re-polls the
-	// current list instead of re-requesting DDNet info and force-rebuilding the
-	// community cache every tick, which caused noticeable stutter with a short
-	// refresh interval.
-	const bool BrowserPageActive = m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5;
-	if(BrowserPageActive && g_Config.m_BcAutoServerListRefresh)
-	{
-		const bool BrowserBusy = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
-		if(!BrowserBusy)
-		{
-			const int64_t Now = time_get();
-			const int64_t RefreshInterval = (int64_t)g_Config.m_BcAutoServerListRefreshSeconds * time_freq();
-			if(m_LastServerBrowserRefreshTick == 0)
-				m_LastServerBrowserRefreshTick = Now;
-			else if(RefreshInterval > 0 && Now - m_LastServerBrowserRefreshTick >= RefreshInterval)
-			{
-				ServerBrowser()->Refresh(ServerBrowser()->GetCurrentType());
-				UpdateCommunityCache(false);
-				m_LastServerBrowserRefreshTick = Now;
-			}
-		}
-	}
-	else if(!BrowserPageActive)
-	{
-		m_LastServerBrowserRefreshTick = 0;
-	}
-
 	// Determine the client state once before rendering because it can change
 	// while rendering which causes frames with broken user interface.
 	const IClient::EClientState ClientState = Client()->State();
 
 	if(ClientState == IClient::STATE_ONLINE || ClientState == IClient::STATE_DEMOPLAYBACK)
 	{
-		m_MenuMediaBackground.Unload();
 		ms_ColorTabbarInactive = ms_ColorTabbarInactiveIngame;
 		ms_ColorTabbarActive = ms_ColorTabbarActiveIngame;
 		ms_ColorTabbarHover = ms_ColorTabbarHoverIngame;
 	}
 	else
 	{
-		const float MediaScreenHeight = 300.0f;
-		const float MediaScreenWidth = MediaScreenHeight * Graphics()->ScreenAspect();
-		m_MenuMediaBackground.SyncFromConfig(g_Config.m_BcMenuMediaBackground, g_Config.m_BcMenuMediaBackgroundPath);
-		m_MenuMediaBackground.Update();
-		if(!m_MenuMediaBackground.Render(MediaScreenWidth, MediaScreenHeight) && !GameClient()->m_MenuBackground.Render())
+		// bestclient
+		CBestClient &BestClient = GameClient()->m_BestClient;
+		CMenuMediaBackground &MediaBackground = BestClient.MenuMediaBackground();
+		MediaBackground.SyncFromConfig(g_Config.m_BcMenuMediaBackground, g_Config.m_BcMenuMediaBackgroundPath);
+		if(!BestClient.RenderSeasonalMenuBackground(ClientState))
 		{
-			RenderBackground();
+			const float MediaScreenHeight = 300.0f;
+			const float MediaScreenWidth = MediaScreenHeight * Graphics()->ScreenAspect();
+			MediaBackground.Update();
+			if(!MediaBackground.Render(MediaScreenWidth, MediaScreenHeight) && !GameClient()->m_MenuBackground.Render())
+			{
+				RenderBackground();
+			}
 		}
+		// bestclient
 		ms_ColorTabbarInactive = ms_ColorTabbarInactiveOutgame;
 		ms_ColorTabbarActive = ms_ColorTabbarActiveOutgame;
 		ms_ColorTabbarHover = ms_ColorTabbarHoverOutgame;
@@ -1720,16 +1699,24 @@ void CMenus::Render()
 			{
 				RenderSettings(MainView);
 			}
-			else if(m_MenuPage == PAGE_CLANS)
+			// bestclient
+			else if(m_MenuPage == PAGE_CHANGELOG)
 			{
-				RenderClans(MainView);
+				RenderChangelog(MainView);
 			}
+			// bestclient
 			else
 			{
 				dbg_assert_failed("Invalid m_MenuPage: %d", m_MenuPage);
 			}
 
-			RenderMenubar(TabBar, ClientState);
+			// bestclient
+			const bool AssetsEditorConfirmOpen = m_AssetsEditorState.m_Open &&
+							     m_AssetsEditorState.m_ExploreSide < 0 && m_AssetsEditorState.m_ShowExitConfirm &&
+							     g_Config.m_UiSettingsPage == SETTINGS_ASSETS;
+			if(!AssetsEditorConfirmOpen)
+				// bestclient
+				RenderMenubar(TabBar, ClientState);
 		}
 		break;
 
@@ -1776,23 +1763,33 @@ void CMenus::Render()
 			{
 				RenderSettings(MainView);
 			}
-			else if(m_GamePage == PAGE_CLANS)
+			// bestclient
+			else if(m_GamePage == PAGE_CHANGELOG)
 			{
-				RenderClans(MainView);
+				RenderChangelog(MainView);
 			}
+			// bestclient
 			else
 			{
 				dbg_assert_failed("Invalid m_GamePage: %d", m_GamePage);
 			}
 
-			RenderMenubar(TabBar, ClientState);
+			// bestclient
+			const bool AssetsEditorConfirmOpen = m_AssetsEditorState.m_Open &&
+							     m_AssetsEditorState.m_ExploreSide < 0 && m_AssetsEditorState.m_ShowExitConfirm &&
+							     g_Config.m_UiSettingsPage == SETTINGS_ASSETS;
+			if(!AssetsEditorConfirmOpen)
+				// bestclient
+				RenderMenubar(TabBar, ClientState);
 		}
 		break;
 
 	case IClient::STATE_DEMOPLAYBACK:
 		if(m_Popup != POPUP_NONE)
 		{
+			// bestclient
 			Ui()->ClosePopupMenu(&m_DemoCameraEffectsPopupId);
+			// bestclient
 			RenderPopupFullscreen(Screen);
 		}
 		else
@@ -1918,12 +1915,28 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		pTitle = Localize("Save skin");
 		pExtraText = Localize("Are you sure you want to save your skin? If a skin with this name already exists, it will be replaced.");
 	}
+	// bestclient
+	else if(m_Popup == POPUP_STYLE_PICKER)
+	{
+		pTitle = Localize("Choose UI style");
+		TopAlign = true;
+	}
+	// bestclient
 
 	CUIRect Box, Part;
 	Box = Screen;
-	if(m_Popup != POPUP_FIRST_LAUNCH)
+	if(m_Popup != POPUP_FIRST_LAUNCH && m_Popup != POPUP_STYLE_PICKER) // bestclient
 	{
 		Box.Margin(150.0f, &Box);
+	}
+	else if(m_Popup == POPUP_STYLE_PICKER) // bestclient
+	{
+		const float PopupW = std::min(Screen.w - 120.0f, 900.0f);
+		const float PopupH = 320.0f;
+		Box.x = Screen.x + (Screen.w - PopupW) * 0.5f;
+		Box.y = Screen.y + (Screen.h - PopupH) * 0.5f;
+		Box.w = PopupW;
+		Box.h = PopupH;
 	}
 
 	// Background
@@ -1932,9 +1945,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	// Title
 	{
 		CUIRect Title;
-		Box.HSplitTop(20.0f, nullptr, &Box);
+		Box.HSplitTop(m_Popup == POPUP_STYLE_PICKER ? 12.0f : 20.0f, nullptr, &Box); // bestclient
 		Box.HSplitTop(24.0f, &Title, &Box);
-		Box.HSplitTop(20.0f, nullptr, &Box);
+		Box.HSplitTop(m_Popup == POPUP_STYLE_PICKER ? 10.0f : 20.0f, nullptr, &Box); // bestclient
 		Title.VMargin(20.0f, &Title);
 
 		const float TitleFontSize = 24.0f;
@@ -1945,7 +1958,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 
 	// Extra text (optional)
-	if(m_Popup != POPUP_JOIN_TUTORIAL)
+	if(m_Popup != POPUP_JOIN_TUTORIAL && m_Popup != POPUP_STYLE_PICKER) // bestclient
 	{
 		CUIRect ExtraText;
 		Box.HSplitTop(24.0f, &ExtraText, &Box);
@@ -2117,7 +2130,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 				Name.VSplitLeft(2.5f * Name.h, &Icon, &Name);
 				m_CommunityIcons.Render(pIcon, Icon, true);
 				Ui()->DoButtonLogic(&s_CommunityTooltipButtonId, 0, &Icon, BUTTONFLAG_NONE);
-				GameClient()->m_Tooltips.DoToolTip(&s_CommunityTooltipButtonId, &Icon, pCommunity->Name());
+				Ui()->DoToolTip(&s_CommunityTooltipButtonId, &Icon, pCommunity->Name());
 			}
 
 			Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
@@ -2225,6 +2238,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 		{
 			m_DemoRenderInput.Clear();
+			// bestclient
+			GameClient()->m_DemoTeeEditor.ClearCutRender();
+			// bestclient
 			m_Popup = POPUP_NONE;
 		}
 
@@ -2232,17 +2248,11 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			m_Popup = POPUP_NONE;
-			// render video / gif
-			const char *pExtension = m_DemoRenderFormat == EVideoFormat::Gif ? ".gif" : ".mp4";
+			// render video
 			char aVideoPath[IO_MAX_PATH_LENGTH];
 			str_format(aVideoPath, sizeof(aVideoPath), "videos/%s", m_DemoRenderInput.GetString());
-			if(str_endswith_nocase(aVideoPath, ".mp4") || str_endswith_nocase(aVideoPath, ".gif"))
-			{
-				const size_t Len = str_length(aVideoPath);
-				if(Len >= 4)
-					aVideoPath[Len - 4] = '\0';
-			}
-			str_append(aVideoPath, pExtension);
+			if(!str_endswith(aVideoPath, ".mp4"))
+				str_append(aVideoPath, ".mp4");
 
 			if(!str_valid_filename(m_DemoRenderInput.GetString()))
 			{
@@ -2272,11 +2282,8 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_CheckBox(&g_Config.m_ClVideoShowChat, Localize("Show chat"), g_Config.m_ClVideoShowChat, &ShowChatCheckbox))
 			g_Config.m_ClVideoShowChat ^= 1;
 
-		if(m_DemoRenderFormat != EVideoFormat::Gif)
-		{
-			if(DoButton_CheckBox(&g_Config.m_ClVideoSndEnable, Localize("Use sounds"), g_Config.m_ClVideoSndEnable, &UseSoundsCheckbox))
-				g_Config.m_ClVideoSndEnable ^= 1;
-		}
+		if(DoButton_CheckBox(&g_Config.m_ClVideoSndEnable, Localize("Use sounds"), g_Config.m_ClVideoSndEnable, &UseSoundsCheckbox))
+			g_Config.m_ClVideoSndEnable ^= 1;
 
 		CUIRect ShowHudButton;
 		Box.HSplitBottom(20.0f, &Box, &Row);
@@ -2317,29 +2324,20 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Box.HSplitBottom(16.0f, &Box, nullptr);
 		Box.HSplitBottom(24.0f, &Box, &Row);
 
-		CUIRect Label, TextBox, FormatButtons;
+		CUIRect Label, TextBox;
 		Row.VSplitLeft(110.0f, &Label, &TextBox);
 		TextBox.VSplitLeft(10.0f, nullptr, &TextBox);
-		TextBox.VSplitRight(140.0f, &TextBox, &FormatButtons);
-		FormatButtons.VSplitLeft(8.0f, nullptr, &FormatButtons);
-		Ui()->DoLabel(&Label, m_DemoRenderFormat == EVideoFormat::Gif ? Localize("GIF name:") : Localize("Video name:"), 12.8f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Label, Localize("Video name:"), 12.8f, TEXTALIGN_ML);
 		Ui()->DoEditBox(&m_DemoRenderInput, &TextBox, 12.8f);
 
-		CUIRect FormatVideo, FormatGif;
-		FormatButtons.VSplitMid(&FormatVideo, &FormatGif, 4.0f);
-		static CButtonContainer s_FormatVideo;
-		static CButtonContainer s_FormatGif;
-		if(DoButton_Menu(&s_FormatVideo, Localize("Video"), m_DemoRenderFormat == EVideoFormat::Mp4, &FormatVideo))
-			m_DemoRenderFormat = EVideoFormat::Mp4;
-		if(DoButton_Menu(&s_FormatGif, "GIF", m_DemoRenderFormat == EVideoFormat::Gif, &FormatGif))
-			m_DemoRenderFormat = EVideoFormat::Gif;
-
-		// Rendering parks the live connection, like regular demo playback.
+		// Warn about disconnect if online
 		if(Client()->State() == IClient::STATE_ONLINE)
 		{
 			Box.HSplitBottom(10.0f, &Box, nullptr);
 			Box.HSplitBottom(20.0f, &Box, &Row);
-			Ui()->DoLabel(&Row, Localize("You will stay connected and idle while rendering."), 12.8f, TEXTALIGN_MC);
+			SLabelProperties LabelProperties;
+			LabelProperties.SetColor(ColorRGBA(1.0f, 0.0f, 0.0f));
+			Ui()->DoLabel(&Row, Localize("You will be disconnected from the server."), 12.8f, TEXTALIGN_MC, LabelProperties);
 		}
 	}
 	else if(m_Popup == POPUP_RENDER_DONE)
@@ -2349,8 +2347,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		char aFilePath[IO_MAX_PATH_LENGTH];
 		char aSaveFolder[IO_MAX_PATH_LENGTH];
 		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "videos", aSaveFolder, sizeof(aSaveFolder));
-		const char *pExtension = m_DemoRenderFormat == EVideoFormat::Gif ? "gif" : "mp4";
-		str_format(aFilePath, sizeof(aFilePath), "%s/%s.%s", aSaveFolder, m_DemoRenderInput.GetString(), pExtension);
+		str_format(aFilePath, sizeof(aFilePath), "%s/%s.mp4", aSaveFolder, m_DemoRenderInput.GetString());
 
 		Box.HSplitBottom(20.f, &Box, &Part);
 		Box.HSplitBottom(24.f, &Box, &Part);
@@ -2367,13 +2364,11 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			Client()->ViewFile(aSaveFolder);
 		}
 
-		static CButtonContainer s_ButtonOkDone;
-		if(DoButton_Menu(&s_ButtonOkDone, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+		static CButtonContainer s_ButtonOk;
+		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			m_Popup = POPUP_NONE;
 			m_DemoRenderInput.Clear();
-			if(Client()->State() == IClient::STATE_ONLINE)
-				SetActive(false);
 		}
 
 		Box.HSplitBottom(160.f, &Box, &Part);
@@ -2401,7 +2396,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_Menu(&s_JoinTutorialButton, Localize("Join Tutorial Server"), 0, &Join) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			Client()->RequestDDNetInfo();
-			m_Popup = g_Config.m_BrIndicateFinished ? POPUP_POINTS : POPUP_NONE;
+			// bestclient
+			if(g_Config.m_BrIndicateFinished)
+				m_Popup = POPUP_POINTS;
+			else
+				FinishWelcomeToStylePicker();
+			// bestclient
 			JoinTutorial();
 		}
 
@@ -2409,7 +2409,13 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_Menu(&s_SkipTutorialButton, Localize("Skip Tutorial"), 0, &Skip) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 		{
 			Client()->RequestDDNetInfo();
-			m_Popup = g_Config.m_BrIndicateFinished ? POPUP_POINTS : POPUP_NONE;
+			m_JoinTutorial.m_Queued = false;
+			// bestclient
+			if(g_Config.m_BrIndicateFinished)
+				m_Popup = POPUP_POINTS;
+			else
+				FinishWelcomeToStylePicker();
+			// bestclient
 		}
 
 		Box.HSplitBottom(20.f, &Box, &Part);
@@ -2591,7 +2597,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		}
 		else if(m_JoinTutorial.m_LocalServerState == CJoinTutorial::ELocalServerState::WAITING_START)
 		{
-			if(LastStateChangeSeconds >= 5.0f)
+			if(LastStateChangeSeconds >= 5.0f && !GameClient()->m_LocalServer.IsStarting())
 			{
 				ShowFinalErrorMessage();
 			}
@@ -2600,7 +2606,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 				if(LastStateChangeSeconds >= 2.0f &&
 					GameClient()->m_LocalServer.IsServerRunning())
 				{
-					Client()->Connect("localhost");
+					GameClient()->m_LocalServer.Connect();
 				}
 
 				pProgressLabel = Localize("Waiting for local server to start…");
@@ -2619,7 +2625,8 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) ||
 			Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
-			m_Popup = POPUP_NONE;
+			GameClient()->m_LocalServer.CancelConnect();
+			FinishWelcomeToStylePicker(); // bestclient
 		}
 	}
 	else if(m_Popup == POPUP_POINTS)
@@ -2643,7 +2650,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			if(DoButton_Menu(&s_ButtonYes, Localize("Yes"), 0, &Yes) ||
 				Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 			{
-				m_Popup = POPUP_NONE;
+				FinishWelcomeToStylePicker(); // bestclient
 			}
 		}
 		else
@@ -2654,7 +2661,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 				Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) ||
 				Client()->InfoState() == IClient::EInfoState::SUCCESS)
 			{
-				m_Popup = POPUP_NONE;
+				FinishWelcomeToStylePicker(); // bestclient
 			}
 			if(Client()->InfoState() == IClient::EInfoState::ERROR)
 			{
@@ -2723,6 +2730,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
 		Ui()->DoClearableEditBox(&m_SkinNameInput, &TextBox, 12.0f);
 	}
+	// bestclient
+	else if(m_Popup == POPUP_STYLE_PICKER)
+	{
+		RenderPopupStylePicker(Box);
+	}
+	// bestclient
 	else
 	{
 		Box.HSplitBottom(20.f, &Box, &Part);
@@ -2744,33 +2757,18 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 
 void CMenus::RenderPopupConnecting(CUIRect Screen)
 {
-	(void)Screen;
 	const float FontSize = 20.0f;
-	const float BackgroundColor = 21.0f / 255.0f;
 
-	CUIRect FullScreen = *Ui()->Screen();
-	FullScreen.Draw(ColorRGBA(BackgroundColor, BackgroundColor, BackgroundColor, 1.0f), IGraphics::CORNER_ALL, 0.0f);
+	CUIRect Box, Label;
+	Screen.Margin(150.0f, &Box);
+	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
+	Box.Margin(20.0f, &Box);
 
-	Graphics()->TextureSet(m_BcLogoTexture.IsValid() && !m_BcLogoTexture.IsNullTexture() ? m_BcLogoTexture : g_pData->m_aImages[IMAGE_BANNER].m_Id);
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-	const float LogoWidth = minimum(420.0f, maximum(220.0f, FullScreen.w * 0.38f));
-	const float LogoHeight = LogoWidth / (360.0f / 103.0f);
-	const float LogoY = FullScreen.y + minimum(70.0f, FullScreen.h * 0.12f);
-	IGraphics::CQuadItem LogoQuad(FullScreen.x + (FullScreen.w - LogoWidth) / 2.0f, LogoY, LogoWidth, LogoHeight);
-	Graphics()->QuadsDrawTL(&LogoQuad, 1);
-	Graphics()->QuadsEnd();
-
-	const float LabelWidth = minimum(860.0f, FullScreen.w - 80.0f);
-	CUIRect Label;
-	Label.x = FullScreen.x + (FullScreen.w - LabelWidth) / 2.0f;
-	Label.y = FullScreen.y + FullScreen.h * 0.5f - 28.0f;
-	Label.w = LabelWidth;
-	Label.h = 24.0f;
-
+	Box.HSplitTop(24.0f, &Label, &Box);
 	Ui()->DoLabel(&Label, Localize("Connecting to"), 24.0f, TEXTALIGN_MC);
 
-	Label.y += 32.0f;
+	Box.HSplitTop(20.0f, nullptr, &Box);
+	Box.HSplitTop(24.0f, &Label, &Box);
 	SLabelProperties Props;
 	Props.m_MaxWidth = Label.w;
 	Props.m_EllipsisAtEnd = true;
@@ -2781,24 +2779,25 @@ void CMenus::RenderPopupConnecting(CUIRect Screen)
 		const char *pConnectivityLabel = "";
 		switch(Client()->UdpConnectivity(Client()->ConnectNetTypes()))
 		{
-		case IClient::CONNECTIVITY_UNKNOWN:
+		case IClient::EConnectivity::UNKNOWN:
 			break;
-		case IClient::CONNECTIVITY_CHECKING:
+		case IClient::EConnectivity::CHECKING:
 			pConnectivityLabel = Localize("Trying to determine UDP connectivity…");
 			break;
-		case IClient::CONNECTIVITY_UNREACHABLE:
+		case IClient::EConnectivity::UNREACHABLE:
 			pConnectivityLabel = Localize("UDP seems to be filtered.");
 			break;
-		case IClient::CONNECTIVITY_DIFFERING_UDP_TCP_IP_ADDRESSES:
+		case IClient::EConnectivity::DIFFERING_UDP_TCP_IP_ADDRESSES:
 			pConnectivityLabel = Localize("UDP and TCP IP addresses seem to be different. Try disabling VPN, proxy or network accelerators.");
 			break;
-		case IClient::CONNECTIVITY_REACHABLE:
+		case IClient::EConnectivity::REACHABLE:
 			pConnectivityLabel = Localize("No answer from server yet.");
 			break;
 		}
 		if(pConnectivityLabel[0] != '\0')
 		{
-			Label.y += 32.0f;
+			Box.HSplitTop(20.0f, nullptr, &Box);
+			Box.HSplitTop(24.0f, &Label, &Box);
 			SLabelProperties ConnectivityLabelProps;
 			ConnectivityLabelProps.m_MaxWidth = Label.w;
 			if(TextRender()->TextWidth(FontSize, pConnectivityLabel) > Label.w)
@@ -2809,13 +2808,11 @@ void CMenus::RenderPopupConnecting(CUIRect Screen)
 	}
 
 	CUIRect Button;
-	Button.w = FullScreen.w - 16.0f;
-	Button.h = 36.0f;
-	Button.x = FullScreen.x + 8.0f;
-	Button.y = FullScreen.y + FullScreen.h - Button.h - 8.0f;
+	Box.HSplitBottom(24.0f, &Box, &Button);
+	Button.VMargin(100.0f, &Button);
 
 	static CButtonContainer s_Button;
-	if(DoButton_Menu(&s_Button, Localize("Cancel"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+	if(DoButton_Menu(&s_Button, Localize("Abort"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 	{
 		Client()->Disconnect();
 		Ui()->SetActiveItem(nullptr);
@@ -2825,7 +2822,6 @@ void CMenus::RenderPopupConnecting(CUIRect Screen)
 
 void CMenus::RenderPopupLoading(CUIRect Screen)
 {
-	(void)Screen;
 	char aTitle[256];
 	char aLabel1[128];
 	char aLabel2[128];
@@ -2855,7 +2851,7 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 
 		str_format(aLabel1, sizeof(aLabel1), Localize("%d/%d KiB (%.1f KiB/s)"), Client()->MapDownloadAmount() / 1024, Client()->MapDownloadTotalsize() / 1024, m_DownloadSpeed / 1024.0f);
 
-		const int SecondsLeft = maximum(1, m_DownloadSpeed > 0.0f ? static_cast<int>((Client()->MapDownloadTotalsize() - Client()->MapDownloadAmount()) / m_DownloadSpeed) : 1);
+		const int SecondsLeft = std::max(1, m_DownloadSpeed > 0.0f ? static_cast<int>((Client()->MapDownloadTotalsize() - Client()->MapDownloadAmount()) / m_DownloadSpeed) : 1);
 		const int MinutesLeft = SecondsLeft / 60;
 		if(MinutesLeft > 0)
 		{
@@ -2871,19 +2867,19 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 		str_copy(aTitle, Localize("Connected"));
 		switch(Client()->LoadingStateDetail())
 		{
-		case IClient::LOADING_STATE_DETAIL_INITIAL:
+		case IClient::ELoadingStateDetail::INITIAL:
 			str_copy(aLabel1, Localize("Getting game info"));
 			break;
-		case IClient::LOADING_STATE_DETAIL_LOADING_MAP:
+		case IClient::ELoadingStateDetail::LOADING_MAP:
 			str_copy(aLabel1, Localize("Loading map file from storage"));
 			break;
-		case IClient::LOADING_STATE_DETAIL_LOADING_DEMO:
+		case IClient::ELoadingStateDetail::LOADING_DEMO:
 			str_copy(aLabel1, Localize("Loading demo file from storage"));
 			break;
-		case IClient::LOADING_STATE_DETAIL_SENDING_READY:
+		case IClient::ELoadingStateDetail::SENDING_READY:
 			str_copy(aLabel1, Localize("Requesting to join the game"));
 			break;
-		case IClient::LOADING_STATE_DETAIL_GETTING_READY:
+		case IClient::ELoadingStateDetail::GETTING_READY:
 			str_copy(aLabel1, Localize("Sending initial client info"));
 			break;
 		default:
@@ -2893,54 +2889,23 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 	}
 
 	const float FontSize = 20.0f;
-	const float BackgroundColor = 21.0f / 255.0f;
 
-	CUIRect FullScreen = *Ui()->Screen();
-	FullScreen.Draw(ColorRGBA(BackgroundColor, BackgroundColor, BackgroundColor, 1.0f), IGraphics::CORNER_ALL, 0.0f);
+	CUIRect Box, Label;
+	Screen.Margin(150.0f, &Box);
+	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
+	Box.Margin(20.0f, &Box);
 
-	Graphics()->TextureSet(m_BcLogoTexture.IsValid() && !m_BcLogoTexture.IsNullTexture() ? m_BcLogoTexture : g_pData->m_aImages[IMAGE_BANNER].m_Id);
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-	const float LogoWidth = minimum(420.0f, maximum(220.0f, FullScreen.w * 0.38f));
-	const float LogoHeight = LogoWidth / (360.0f / 103.0f);
-	const float LogoY = FullScreen.y + minimum(70.0f, FullScreen.h * 0.12f);
-	IGraphics::CQuadItem LogoQuad(FullScreen.x + (FullScreen.w - LogoWidth) / 2.0f, LogoY, LogoWidth, LogoHeight);
-	Graphics()->QuadsDrawTL(&LogoQuad, 1);
-	Graphics()->QuadsEnd();
+	Box.HSplitTop(24.0f, &Label, &Box);
+	Ui()->DoLabel(&Label, aTitle, 24.0f, TEXTALIGN_MC);
 
-	const bool HasExtraText = aLabel2[0] != '\0';
-	const bool HasProgressBar = Client()->MapDownloadTotalsize() > 0;
-	const float LabelWidth = minimum(860.0f, FullScreen.w - 80.0f);
-	const float TitleHeight = 24.0f;
-	const float TextHeight = 24.0f;
-	const float TextSpacing = 8.0f;
-	const float ProgressSpacing = 16.0f;
-	const float ProgressHeight = 24.0f;
-
-	float ContentHeight = TitleHeight + TextSpacing + TextHeight;
-	if(HasExtraText)
-		ContentHeight += TextSpacing + TextHeight;
-	if(HasProgressBar)
-		ContentHeight += ProgressSpacing + ProgressHeight;
-
-	CUIRect Label;
-	Label.x = FullScreen.x + (FullScreen.w - LabelWidth) / 2.0f;
-	Label.y = FullScreen.y + FullScreen.h * 0.5f - ContentHeight / 2.0f;
-	Label.w = LabelWidth;
-	Label.h = TitleHeight;
-
-	SLabelProperties TitleProps;
-	TitleProps.m_MaxWidth = Label.w;
-	TitleProps.m_EllipsisAtEnd = true;
-	Ui()->DoLabel(&Label, aTitle, 24.0f, TEXTALIGN_MC, TitleProps);
-
-	Label.y += TitleHeight + TextSpacing;
-	Label.h = TextHeight;
+	Box.HSplitTop(20.0f, nullptr, &Box);
+	Box.HSplitTop(24.0f, &Label, &Box);
 	Ui()->DoLabel(&Label, aLabel1, FontSize, TEXTALIGN_MC);
 
-	if(HasExtraText)
+	if(aLabel2[0] != '\0')
 	{
-		Label.y += TextHeight + TextSpacing;
+		Box.HSplitTop(20.0f, nullptr, &Box);
+		Box.HSplitTop(24.0f, &Label, &Box);
 		SLabelProperties ExtraTextProps;
 		ExtraTextProps.m_MaxWidth = Label.w;
 		if(TextRender()->TextWidth(FontSize, aLabel2) > Label.w)
@@ -2949,24 +2914,21 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 			Ui()->DoLabel(&Label, aLabel2, FontSize, TEXTALIGN_MC);
 	}
 
-	if(HasProgressBar)
+	if(Client()->MapDownloadTotalsize() > 0)
 	{
 		CUIRect ProgressBar;
-		ProgressBar.x = Label.x;
-		ProgressBar.w = Label.w;
-		ProgressBar.h = ProgressHeight;
-		ProgressBar.y = Label.y + TextHeight + ProgressSpacing;
+		Box.HSplitTop(20.0f, nullptr, &Box);
+		Box.HSplitTop(24.0f, &ProgressBar, &Box);
+		ProgressBar.VMargin(20.0f, &ProgressBar);
 		Ui()->RenderProgressBar(ProgressBar, Client()->MapDownloadAmount() / (float)Client()->MapDownloadTotalsize());
 	}
 
 	CUIRect Button;
-	Button.w = FullScreen.w - 16.0f;
-	Button.h = 36.0f;
-	Button.x = FullScreen.x + 8.0f;
-	Button.y = FullScreen.y + FullScreen.h - Button.h - 8.0f;
+	Box.HSplitBottom(24.0f, &Box, &Button);
+	Button.VMargin(100.0f, &Button);
 
 	static CButtonContainer s_Button;
-	if(DoButton_Menu(&s_Button, Localize("Cancel"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+	if(DoButton_Menu(&s_Button, Localize("Abort"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 	{
 		Client()->Disconnect();
 		Ui()->SetActiveItem(nullptr);
@@ -2981,13 +2943,11 @@ void CMenus::PopupConfirmDemoReplaceVideo()
 	str_format(aBuf, sizeof(aBuf), "%s/%s.demo", m_aCurrentDemoFolder, m_aCurrentDemoSelectionName);
 	char aVideoName[IO_MAX_PATH_LENGTH];
 	str_copy(aVideoName, m_DemoRenderInput.GetString());
-	if(str_endswith_nocase(aVideoName, ".mp4") || str_endswith_nocase(aVideoName, ".gif"))
-	{
-		const size_t Len = str_length(aVideoName);
-		if(Len >= 4)
-			aVideoName[Len - 4] = '\0';
-	}
-	const char *pError = Client()->DemoPlayer_Render(aBuf, m_DemolistStorageType, aVideoName, m_Speed, m_StartPaused, m_DemoRenderFormat);
+	const char *pError = Client()->DemoPlayer_Render(aBuf, m_DemolistStorageType, aVideoName, m_Speed, m_StartPaused);
+	// bestclient
+	if(!pError)
+		GameClient()->m_DemoTeeEditor.RestoreCutRender(aBuf);
+	// bestclient
 	m_Speed = DEMO_SPEED_INDEX_DEFAULT;
 	m_StartPaused = false;
 	m_LastPauseChange = -1.0f;
@@ -3000,78 +2960,6 @@ void CMenus::PopupConfirmDemoReplaceVideo()
 }
 #endif
 
-void CMenus::RenderThemeSelection(CUIRect MainView)
-{
-	const std::vector<CTheme> &vThemes = GameClient()->m_MenuBackground.GetThemes();
-
-	int SelectedTheme = -1;
-	for(int i = 0; i < (int)vThemes.size(); i++)
-	{
-		if(str_comp(vThemes[i].m_Name.c_str(), g_Config.m_ClMenuMap) == 0)
-		{
-			SelectedTheme = i;
-			break;
-		}
-	}
-	const int OldSelected = SelectedTheme;
-
-	static CListBox s_ListBox;
-	s_ListBox.DoHeader(&MainView, Localize("Theme"), 20.0f);
-	s_ListBox.DoStart(20.0f, vThemes.size(), 1, 3, SelectedTheme);
-
-	for(int i = 0; i < (int)vThemes.size(); i++)
-	{
-		const CTheme &Theme = vThemes[i];
-		const CListboxItem Item = s_ListBox.DoNextItem(&Theme.m_Name, i == SelectedTheme);
-
-		if(!Item.m_Visible)
-			continue;
-
-		CUIRect Icon, Label;
-		Item.m_Rect.VSplitLeft(Item.m_Rect.h * 2.0f, &Icon, &Label);
-
-		// draw icon if it exists
-		if(Theme.m_IconTexture.IsValid())
-		{
-			Icon.VMargin(6.0f, &Icon);
-			Icon.HMargin(3.0f, &Icon);
-			Graphics()->TextureSet(Theme.m_IconTexture);
-			Graphics()->QuadsBegin();
-			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-			IGraphics::CQuadItem QuadItem(Icon.x, Icon.y, Icon.w, Icon.h);
-			Graphics()->QuadsDrawTL(&QuadItem, 1);
-			Graphics()->QuadsEnd();
-		}
-
-		char aName[128];
-		if(Theme.m_Name.empty())
-			str_copy(aName, "(none)");
-		else if(str_comp(Theme.m_Name.c_str(), "auto") == 0)
-			str_copy(aName, "(seasons)");
-		else if(str_comp(Theme.m_Name.c_str(), "rand") == 0)
-			str_copy(aName, "(random)");
-		else if(Theme.m_HasDay && Theme.m_HasNight)
-			str_copy(aName, Theme.m_Name.c_str());
-		else if(Theme.m_HasDay && !Theme.m_HasNight)
-			str_format(aName, sizeof(aName), "%s (day)", Theme.m_Name.c_str());
-		else if(!Theme.m_HasDay && Theme.m_HasNight)
-			str_format(aName, sizeof(aName), "%s (night)", Theme.m_Name.c_str());
-		else // generic
-			str_copy(aName, Theme.m_Name.c_str());
-
-		Ui()->DoLabel(&Label, aName, 16.0f * CUi::ms_FontmodHeight, TEXTALIGN_ML);
-	}
-
-	SelectedTheme = s_ListBox.DoEnd();
-
-	if(OldSelected != SelectedTheme)
-	{
-		const CTheme &Theme = vThemes[SelectedTheme];
-		str_copy(g_Config.m_ClMenuMap, Theme.m_Name.c_str());
-		GameClient()->m_MenuBackground.LoadMenuBackground(Theme.m_HasDay, Theme.m_HasNight);
-	}
-}
-
 void CMenus::SetActive(bool Active)
 {
 	if(Active != m_MenuActive)
@@ -3082,6 +2970,7 @@ void CMenus::SetActive(bool Active)
 	m_MenuActive = Active;
 	if(!m_MenuActive)
 	{
+		GameClient()->m_BestClient.UpdateAbsoluteMenuCursor(false); // bestclient
 		if(m_NeedSendinfo)
 		{
 			GameClient()->SendInfo(false);
@@ -3099,28 +2988,34 @@ void CMenus::SetActive(bool Active)
 			GameClient()->OnRelease();
 		}
 	}
-	else
+	else if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
-		if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-			GameClient()->OnRelease();
+		GameClient()->OnRelease();
 	}
-}
-
-void CMenus::OnReset()
-{
-	m_MenuMediaBackground.Unload();
 }
 
 void CMenus::OnShutdown()
 {
-	m_MenuMediaBackground.Shutdown();
 	m_CommunityIcons.Shutdown();
+	// bestclient
+	m_ServerMapPreview.Shutdown();
+	m_AssetCatalog.Shutdown(*this);
+	// bestclient
 }
+
+// bestclient
+void CMenus::OnUpdate()
+{
+	m_AssetCatalog.Update(*this);
+}
+// bestclient
 
 bool CMenus::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
 {
-	if(!m_MenuActive)
+	// bestclient
+	if(!m_MenuActive && !Ui()->IsPopupOpen() && !GameClient()->m_AspectRatio.ConfirmWantsInput())
 		return false;
+	// bestclient
 
 	Ui()->ConvertMouseMove(&x, &y, CursorType);
 	Ui()->OnCursorMove(x, y);
@@ -3131,7 +3026,9 @@ bool CMenus::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
 bool CMenus::OnInput(const IInput::CEvent &Event)
 {
 	// Escape key is always handled to activate/deactivate menu
-	if((Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE) || IsActive())
+	// bestclient
+	if((Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE) || IsActive() || GameClient()->m_AspectRatio.ConfirmWantsInput())
+	// bestclient
 	{
 		Ui()->OnInput(Event);
 		return true;
@@ -3143,8 +3040,15 @@ void CMenus::OnStateChange(int NewState, int OldState)
 {
 	// reset active item
 	Ui()->SetActiveItem(nullptr);
+	// bestclient
 	if(NewState != IClient::STATE_DEMOPLAYBACK)
 		Ui()->ClosePopupMenu(&m_DemoCameraEffectsPopupId);
+	if(NewState != IClient::STATE_DEMOPLAYBACK || OldState != IClient::STATE_DEMOPLAYBACK)
+	{
+		GameClient()->m_DemoTeeEditor.Close(GameClient());
+		GameClient()->m_DemoTeeEditor.Reset();
+	}
+	// bestclient
 
 	if(OldState == IClient::STATE_ONLINE || OldState == IClient::STATE_OFFLINE)
 		TextRender()->DeleteTextContainer(m_MotdTextContainerIndex);
@@ -3163,7 +3067,9 @@ void CMenus::OnStateChange(int NewState, int OldState)
 				Ui()->SetActiveItem(&m_PasswordInput);
 			}
 			else
+			{
 				m_Popup = POPUP_DISCONNECTED;
+			}
 		}
 	}
 	else if(NewState == IClient::STATE_LOADING)
@@ -3202,6 +3108,10 @@ void CMenus::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		SetActive(true);
 
+	// bestclient
+	GameClient()->m_BestClient.UpdateAbsoluteMenuCursor(IsActive());
+	// bestclient
+
 	if(Client()->State() == IClient::STATE_ONLINE && GameClient()->m_ServerMode == CGameClient::SERVERMODE_PUREMOD)
 	{
 		Client()->Disconnect();
@@ -3209,146 +3119,77 @@ void CMenus::OnRender()
 		PopupMessage(Localize("Disconnected"), Localize("The server is running a non-standard tuning on a pure game type."), Localize("Ok"));
 	}
 
+	// bestclient
+	CAspectRatio &AspectRatio = GameClient()->m_AspectRatio;
+	AspectRatio.UpdateConfirm();
+	const bool ShowAspectConfirmOverlay = AspectRatio.ShowConfirmOverlay();
+	// bestclient
+
 	if(!IsActive())
 	{
 		if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 		{
 			SetActive(true);
 		}
-		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
+		// bestclient
+		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK && !ShowAspectConfirmOverlay)
 		{
 			Ui()->ClearHotkeys();
+			m_ServerMapPreview.Clear();
 			return;
 		}
+		else if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
+			m_ServerMapPreview.Clear();
+		// bestclient
 	}
 
 	Ui()->StartCheck();
 	UpdateColors();
 
-	const bool IngameMenu = IsActive() && (Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK);
-	const bool UseWindowAspectForUi = IngameMenu && g_Config.m_BcCustomAspectRatioApplyMode != 1;
-	Ui()->SetUseGraphicsScreenAspect(!UseWindowAspectForUi);
-	// Console disables UI while open; don't re-enable every frame or Android soft keyboard thrash.
-	if(!GameClient()->m_GameConsole.IsActive())
-		Ui()->SetEnabled(true);
+	// bestclient
+	AspectRatio.ApplyMenuUiAspect(IsActive());
 
-	Ui()->Update();
-
-	// Safety overlay for Full aspect stretch. Seed from saved config on first frame so
-	// re-entering the client does not reset stretch or re-prompt; only mid-session changes do.
-	static bool s_StuckOverlaySeeded = false;
-	static bool s_StuckOverlayDismissed = true;
-	static int s_StuckLastMode = -99;
-	static int s_StuckLastRatio = -99;
-	static int s_StuckLastApplyMode = -99;
-	const int CurAspectMode = g_Config.m_BcCustomAspectRatioMode;
-	const int CurAspectRatio = g_Config.m_BcCustomAspectRatio;
-	const int CurAspectApplyMode = g_Config.m_BcCustomAspectRatioApplyMode;
-	const bool AspectOverlayActive = CurAspectApplyMode == 1 &&
-		(CurAspectMode > 0 || (CurAspectMode < 0 && CurAspectRatio > 0));
-	if(!s_StuckOverlaySeeded)
 	{
-		s_StuckOverlaySeeded = true;
-		s_StuckOverlayDismissed = true;
-		s_StuckLastMode = CurAspectMode;
-		s_StuckLastRatio = CurAspectRatio;
-		s_StuckLastApplyMode = CurAspectApplyMode;
-	}
-	else if(s_StuckLastMode != CurAspectMode || s_StuckLastRatio != CurAspectRatio || s_StuckLastApplyMode != CurAspectApplyMode)
-	{
-		s_StuckLastMode = CurAspectMode;
-		s_StuckLastRatio = CurAspectRatio;
-		s_StuckLastApplyMode = CurAspectApplyMode;
-		s_StuckOverlayDismissed = !AspectOverlayActive;
-	}
-	const bool ShowStuckOverlay = IsActive() && AspectOverlayActive && !s_StuckOverlayDismissed;
-	// Block menu button fires: clear active item so no DoButtonLogic fires this frame
-	if(ShowStuckOverlay)
-		Ui()->SetActiveItem(nullptr);
+		const BestClientUiTheme::CMenuThemeScope MenuThemeScope(IsActive() || Client()->State() == IClient::STATE_DEMOPLAYBACK);
 
-	Render();
+		Ui()->Update();
 
-	// After Render: discard buttons that became active, and suppress hot item next frame
-	if(ShowStuckOverlay)
-	{
-		Ui()->SetActiveItem(nullptr);
-		Ui()->SetHotItem(nullptr);
+		if(ShowAspectConfirmOverlay && IsActive())
+			Ui()->SetActiveItem(nullptr);
+
+		if(IsActive())
+			Ui()->DoBackButton();
+
+		if(IsActive() || Client()->State() == IClient::STATE_DEMOPLAYBACK)
+			Render();
+
+		if(ShowAspectConfirmOverlay && IsActive())
+		{
+			Ui()->SetActiveItem(nullptr);
+			Ui()->SetHotItem(nullptr);
+		}
+
+		if(IsActive())
+		{
+			Ui()->RenderBackButton();
+		}
 	}
+	// bestclient
 
 	// render debug information
 	if(g_Config.m_Debug)
 		Ui()->DebugRender(2.0f, Ui()->Screen()->h - 12.0f);
 
-	if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-	{
-		Ui()->SetHotItem(nullptr);
-		Ui()->SetActiveItem(nullptr);
+	if(IsActive() && Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 		SetActive(false);
-	}
 
-	// Safety overlay: shown in menu when aspect ratio "Full" mode is active.
-	// Renders in real window coordinates so it stays readable regardless of distortion.
-	// Uses UpdatedMousePos (raw pixels) → real virtual coords to avoid the distorted m_MousePos.
-	if(ShowStuckOverlay)
-	{
-		Ui()->SetUseGraphicsScreenAspect(false);
-		Ui()->MapScreen();
-		const CUIRect *pReal = Ui()->Screen();
-
-		// Convert raw pixel mouse to real virtual coords
-		const float WinW = (float)Graphics()->ScreenWidth();
-		const float WinH = (float)Graphics()->ScreenHeight();
-		const vec2 RawMouse = Ui()->UpdatedMousePos();
-		const vec2 RealMouse = vec2(RawMouse.x * pReal->w / WinW, RawMouse.y * pReal->h / WinH);
-
-		const float PanelW = minimum(360.0f, pReal->w - 12.0f);
-		CUIRect Panel;
-		Panel.x = pReal->x + (pReal->w - PanelW) * 0.5f;
-		Panel.y = pReal->y + 6.0f;
-		Panel.w = PanelW;
-		Panel.h = 30.0f;
-		Graphics()->DrawRect(Panel.x, Panel.y, Panel.w, Panel.h, ColorRGBA(0.0f, 0.0f, 0.0f, 0.82f), IGraphics::CORNER_ALL, 5.0f);
-		Panel.Margin(2.0f, &Panel);
-
-		CUIRect StuckBtn, CloseBtn;
-		Panel.VSplitRight(80.0f, &Panel, &CloseBtn);
-		CloseBtn.VMargin(2.0f, &CloseBtn);
-		Panel.VSplitRight(4.0f, &Panel, nullptr);
-		Panel.VSplitRight(88.0f, &Panel, &StuckBtn);
-		StuckBtn.VMargin(2.0f, &StuckBtn);
-		Panel.VSplitRight(4.0f, &Panel, nullptr);
-		Ui()->DoLabel(&Panel, "Aspect ratio: Full", 10.0f, TEXTALIGN_ML);
-
-		auto RenderOverlayBtn = [&](const CUIRect &Rect, const char *pText, ColorRGBA Normal, ColorRGBA Hovered) -> bool {
-			const bool Hover = RealMouse.x >= Rect.x && RealMouse.x < Rect.x + Rect.w &&
-				RealMouse.y >= Rect.y && RealMouse.y < Rect.y + Rect.h;
-			Graphics()->DrawRect(Rect.x, Rect.y, Rect.w, Rect.h, Hover ? Hovered : Normal, IGraphics::CORNER_ALL, 3.0f);
-			Ui()->DoLabel(&Rect, pText, 10.5f, TEXTALIGN_MC);
-			return Hover && Ui()->MouseButtonClicked(0);
-		};
-
-		if(RenderOverlayBtn(StuckBtn, "I'm stuck", ColorRGBA(0.45f, 0.18f, 0.18f, 1.0f), ColorRGBA(0.7f, 0.28f, 0.28f, 1.0f)))
-		{
-			g_Config.m_BcCustomAspectRatioMode = 0;
-			g_Config.m_BcCustomAspectRatio = 0;
-			GameClient()->m_TClient.SetForcedAspect();
-		}
-		if(RenderOverlayBtn(CloseBtn, "Looks fine", ColorRGBA(0.18f, 0.36f, 0.18f, 1.0f), ColorRGBA(0.28f, 0.55f, 0.28f, 1.0f)))
-			s_StuckOverlayDismissed = true;
-
-		// Restore original coordinate system before cursor render
-		Ui()->SetUseGraphicsScreenAspect(!UseWindowAspectForUi);
-		Ui()->MapScreen();
-	}
-
-	if(IsActive())
-	{
-		RenderTools()->RenderCursor(Ui()->MousePos(), 24.0f);
-	}
+	// bestclient
+	AspectRatio.RenderConfirmOverlay(IsActive());
+	AspectRatio.RestoreMenuUiAspect();
+	// bestclient
 
 	Ui()->FinishCheck();
 	Ui()->ClearHotkeys();
-	Ui()->SetUseGraphicsScreenAspect(true);
 }
 
 void CMenus::UpdateColors()
@@ -3379,11 +3220,9 @@ void CMenus::UpdateColors()
 
 void CMenus::RenderBackground()
 {
-	Graphics()->BlendNormal();
-
 	const float ScreenHeight = 300.0f;
 	const float ScreenWidth = ScreenHeight * Graphics()->ScreenAspect();
-	Graphics()->MapScreen(0.0f, 0.0f, ScreenWidth, ScreenHeight);
+	Graphics()->MapScreenToSize(ScreenWidth, ScreenHeight);
 
 	// render background color
 	Graphics()->TextureClear();
@@ -3461,17 +3300,13 @@ int CMenus::MenuImageScan(const char *pName, int IsDir, int DirType, void *pUser
 	CImageInfo Info;
 	if(!pSelf->Graphics()->LoadPng(Info, aPath, DirType))
 	{
-		char aError[IO_MAX_PATH_LENGTH + 64];
-		str_format(aError, sizeof(aError), "Failed to load menu image from '%s'", aPath);
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "menus", aError);
+		log_error("menus", "Failed to load menu image from '%s'", aPath);
 		return 0;
 	}
 	if(Info.m_Format != CImageInfo::FORMAT_RGBA)
 	{
 		Info.Free();
-		char aError[IO_MAX_PATH_LENGTH + 64];
-		str_format(aError, sizeof(aError), "Failed to load menu image from '%s': must be an RGBA image", aPath);
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_ADDINFO, "menus", aError);
+		log_error("menus", "Failed to load menu image from '%s': must be an RGBA image", aPath);
 		return 0;
 	}
 
@@ -3529,8 +3364,6 @@ void CMenus::RefreshBrowserTab(bool Force)
 			}
 			ServerBrowser()->Refresh(IServerBrowser::TYPE_INTERNET);
 			UpdateCommunityCache(true);
-			m_LastServerBrowserRefreshTick = time_get();
-			BrowserRefreshed = true;
 		}
 	}
 	else if(g_Config.m_UiPage == PAGE_LAN)
@@ -3539,8 +3372,6 @@ void CMenus::RefreshBrowserTab(bool Force)
 		{
 			ServerBrowser()->Refresh(IServerBrowser::TYPE_LAN);
 			UpdateCommunityCache(true);
-			m_LastServerBrowserRefreshTick = time_get();
-			BrowserRefreshed = true;
 		}
 	}
 	else if(g_Config.m_UiPage == PAGE_FAVORITES)
@@ -3553,8 +3384,6 @@ void CMenus::RefreshBrowserTab(bool Force)
 			}
 			ServerBrowser()->Refresh(IServerBrowser::TYPE_FAVORITES);
 			UpdateCommunityCache(true);
-			m_LastServerBrowserRefreshTick = time_get();
-			BrowserRefreshed = true;
 		}
 	}
 	else if(g_Config.m_UiPage >= PAGE_FAVORITE_COMMUNITY_1 && g_Config.m_UiPage <= PAGE_FAVORITE_COMMUNITY_5)
@@ -3568,15 +3397,7 @@ void CMenus::RefreshBrowserTab(bool Force)
 			}
 			ServerBrowser()->Refresh(BrowserType);
 			UpdateCommunityCache(true);
-			m_LastServerBrowserRefreshTick = time_get();
-			BrowserRefreshed = true;
 		}
-	}
-
-	if(BrowserRefreshed)
-	{
-		GameClient()->m_ClientIndicator.RefreshBrowserCache(false);
-		GameClient()->m_ClientIndicator.RefreshUcPresenceList(true);
 	}
 }
 
@@ -3635,752 +3456,4 @@ void CMenus::JoinTutorial()
 	m_JoinTutorial.m_TriedRefresh = false;
 	m_JoinTutorial.m_LocalServerState = CJoinTutorial::ELocalServerState::NOT_TRIED;
 	m_JoinTutorial.m_StateChange = time_get_nanoseconds();
-}
-
-void CMenus::SetSettingsLinkContext(int SettingsPage, const char *pTab)
-{
-	m_SettingsLinkContextPage = SettingsPage;
-	const char *pPage = CUClientSettingsLink::PageTokenFromSettingsPage(SettingsPage);
-	str_copy(m_aSettingsLinkContextPageToken, pPage ? pPage : "", sizeof(m_aSettingsLinkContextPageToken));
-	if(pTab)
-		str_copy(m_aSettingsLinkContextTab, pTab, sizeof(m_aSettingsLinkContextTab));
-	else
-		m_aSettingsLinkContextTab[0] = '\0';
-	m_SettingsLinkParentCount = 0;
-	m_SettingsLinkVarEnabled = CUClientSettingsLink::PageAllowsVarLinks(SettingsPage);
-	if(SettingsPage == SETTINGS_LANGUAGE || SettingsPage == SETTINGS_PLAYER || SettingsPage == SETTINGS_CONFIGS)
-		m_SettingsLinkVarEnabled = false;
-	else if(SettingsPage == SETTINGS_GRAPHICS)
-		m_SettingsLinkVarEnabled = true; // allowlist enforced per-var
-}
-
-void CMenus::SetSettingsLinkContextToken(const char *pPage, const char *pTab)
-{
-	m_SettingsLinkContextPage = -2; // non-settings page (browser, etc.)
-	str_copy(m_aSettingsLinkContextPageToken, pPage ? pPage : "", sizeof(m_aSettingsLinkContextPageToken));
-	if(pTab)
-		str_copy(m_aSettingsLinkContextTab, pTab, sizeof(m_aSettingsLinkContextTab));
-	else
-		m_aSettingsLinkContextTab[0] = '\0';
-	m_SettingsLinkParentCount = 0;
-	m_SettingsLinkVarEnabled = m_aSettingsLinkContextPageToken[0] != '\0';
-}
-
-void CMenus::PushSettingsLinkParent(const char *pScriptName)
-{
-	if(!pScriptName || pScriptName[0] == '\0' || m_SettingsLinkParentCount >= CUClientSettingsLink::MAX_PARENTS)
-		return;
-	str_copy(m_aaSettingsLinkParents[m_SettingsLinkParentCount], pScriptName, sizeof(m_aaSettingsLinkParents[0]));
-	m_SettingsLinkParentCount++;
-}
-
-void CMenus::PopSettingsLinkParent()
-{
-	if(m_SettingsLinkParentCount > 0)
-		m_SettingsLinkParentCount--;
-}
-
-void CMenus::SetSettingsLinkVarEnabled(bool Enabled)
-{
-	m_SettingsLinkVarEnabled = Enabled;
-}
-
-void CMenus::MaybeRegisterSettingsLinkVar(const void *pId, const char *pLabel)
-{
-	if(!m_SettingsLinkVarEnabled || m_aSettingsLinkContextPageToken[0] == '\0' || !pId)
-		return;
-	const SConfigVariable *pVar = CUClientSettingsLink::FindVariableByPointer(ConfigManager(), pId);
-	if(!pVar)
-		return;
-	if(m_SettingsLinkContextPage == SETTINGS_GRAPHICS && !CUClientSettingsLink::IsGraphicsAllowlisted(pVar->m_pScriptName))
-		return;
-	const char *apParents[CUClientSettingsLink::MAX_PARENTS] = {};
-	for(int i = 0; i < m_SettingsLinkParentCount; ++i)
-		apParents[i] = m_aaSettingsLinkParents[i];
-	CUClientSettingsLink::RegisterVarLocation(pVar->m_pScriptName, pLabel, m_aSettingsLinkContextPageToken, m_aSettingsLinkContextTab, apParents, m_SettingsLinkParentCount);
-}
-
-bool CMenus::TryOpenSettingsLinkMenuForVar(const void *pId, const char *pLabel, const CUIRect *pRect)
-{
-	if(!m_SettingsLinkVarEnabled)
-		return false;
-	const SConfigVariable *pVar = CUClientSettingsLink::FindVariableByPointer(ConfigManager(), pId);
-	if(!pVar)
-		return false;
-	if(m_SettingsLinkContextPage == SETTINGS_GRAPHICS && !CUClientSettingsLink::IsGraphicsAllowlisted(pVar->m_pScriptName))
-		return false;
-
-	MaybeRegisterSettingsLinkVar(pId, pLabel);
-
-	if(m_aSettingsLinkContextPageToken[0] == '\0')
-		return false;
-	const char *apParents[CUClientSettingsLink::MAX_PARENTS] = {};
-	for(int i = 0; i < m_SettingsLinkParentCount; ++i)
-		apParents[i] = m_aaSettingsLinkParents[i];
-
-	// Prefer English help text in the URI so percent-encoding stays short/ASCII and
-	// receivers can Localize() it. Localized UI labels are kept only in the local registry.
-	const char *pUriLabel = (pVar->m_pHelp && pVar->m_pHelp[0] != '\0') ? pVar->m_pHelp : pLabel;
-	char aUri[CUClientSettingsLink::MAX_URI_LENGTH];
-	if(!CUClientSettingsLink::BuildVarUri(aUri, sizeof(aUri), pVar->m_pScriptName, pUriLabel, m_aSettingsLinkContextPageToken, m_aSettingsLinkContextTab, apParents, m_SettingsLinkParentCount))
-		return false;
-
-	str_copy(m_aSettingsLinkPendingUri, aUri, sizeof(m_aSettingsLinkPendingUri));
-	m_SettingsLinkCopyIsTab = false;
-	const float X = pRect ? pRect->x : Ui()->MouseX();
-	const float Y = pRect ? (pRect->y + pRect->h) : Ui()->MouseY();
-	if(Ui()->IsPopupOpen(&m_SettingsLinkPopupId))
-		Ui()->ClosePopupMenu(&m_SettingsLinkPopupId, true);
-	Ui()->DoPopupMenu(&m_SettingsLinkPopupId, X, Y, 170.0f, 28.0f, this, PopupSettingsLinkCopy, {}, CUi::EButtonSoundType::DEFAULT);
-	return true;
-}
-
-bool CMenus::TryOpenSettingsLinkMenuForPage(const char *pPageToken, const char *pTabToken, const CUIRect *pRect)
-{
-	char aUri[CUClientSettingsLink::MAX_URI_LENGTH];
-	if(!CUClientSettingsLink::BuildPageUri(aUri, sizeof(aUri), pPageToken, pTabToken))
-		return false;
-	str_copy(m_aSettingsLinkPendingUri, aUri, sizeof(m_aSettingsLinkPendingUri));
-	m_SettingsLinkCopyIsTab = true;
-	const float X = pRect ? pRect->x : Ui()->MouseX();
-	const float Y = pRect ? (pRect->y + pRect->h) : Ui()->MouseY();
-	if(Ui()->IsPopupOpen(&m_SettingsLinkPopupId))
-		Ui()->ClosePopupMenu(&m_SettingsLinkPopupId, true);
-	Ui()->DoPopupMenu(&m_SettingsLinkPopupId, X, Y, 170.0f, 28.0f, this, PopupSettingsLinkCopy, {}, CUi::EButtonSoundType::DEFAULT);
-	return true;
-}
-
-bool CMenus::DoScrollbarOptionSettingsLink(const void *pId, int *pOption, const CUIRect *pRect, const char *pStr, int Min, int Max, const IScrollbarScale *pScale, unsigned Flags, const char *pSuffix)
-{
-	const bool Changed = Ui()->DoScrollbarOption(pId, pOption, pRect, pStr, Min, Max, pScale, Flags, pSuffix);
-	const SConfigVariable *pVar = CUClientSettingsLink::FindVariableByPointer(ConfigManager(), pId);
-	if(pVar)
-	{
-		MaybeRegisterSettingsLinkVar(pId, pStr);
-		MaybeHighlightSettingsLink(pRect, pVar->m_pScriptName);
-	}
-	if(Ui()->MouseHovered(pRect) && Input()->KeyPress(KEY_MOUSE_2))
-		TryOpenSettingsLinkMenuForVar(pId, pStr, pRect);
-	return Changed;
-}
-
-void CMenus::SetSettingsLinkScrollRegion(CScrollRegion *pRegion)
-{
-	m_pSettingsLinkScrollRegion = pRegion;
-}
-
-void CMenus::MaybeHighlightSettingsLink(const CUIRect *pRect, const char *pScriptName)
-{
-	if(!pRect || !pScriptName || m_aSettingsLinkHighlightScript[0] == '\0')
-		return;
-	if(str_comp(pScriptName, m_aSettingsLinkHighlightScript) != 0)
-		return;
-	if(m_SettingsLinkHighlightUntil > 0 && time_get() > m_SettingsLinkHighlightUntil)
-	{
-		m_aSettingsLinkHighlightScript[0] = '\0';
-		m_SettingsLinkHighlightUntil = 0;
-		m_SettingsLinkNeedScroll = false;
-		return;
-	}
-	if(m_SettingsLinkNeedScroll && m_pSettingsLinkScrollRegion)
-	{
-		// Scroll once so the target row sits near the viewport center (clamped at ends).
-		m_pSettingsLinkScrollRegion->AddRect(*pRect, false);
-		m_pSettingsLinkScrollRegion->ScrollHere(CScrollRegion::SCROLLHERE_CENTER);
-		m_SettingsLinkNeedScroll = false;
-	}
-	constexpr float HighlightDuration = 1.6f;
-	constexpr float HighlightBlinks = 2.0f;
-	const float Remain = m_SettingsLinkHighlightUntil > 0 ? (float)(m_SettingsLinkHighlightUntil - time_get()) / (float)time_freq() : 0.0f;
-	const float Progress = std::clamp(1.0f - Remain / HighlightDuration, 0.0f, 1.0f);
-	// Start bright, then complete at least two on/off pulses.
-	const float Pulse = std::abs(std::sin((0.5f + Progress * HighlightBlinks) * pi));
-	const float Alpha = Pulse * 0.55f;
-	pRect->Draw(ColorRGBA(0.35f, 0.75f, 1.0f, Alpha), IGraphics::CORNER_ALL, 4.0f);
-}
-
-void CMenus::NavigateToSettingsLink(const CUClientSettingsLink::SNavigateRequest &Request)
-{
-	if(!Request.m_Valid)
-		return;
-	SetActive(true);
-
-	if(Request.m_BrowserServerFilter)
-	{
-		// Server browser toolbox lives on offline menu pages.
-		const int BrowserPage = (g_Config.m_UiPage >= PAGE_INTERNET && g_Config.m_UiPage <= PAGE_FAVORITE_COMMUNITY_5) ? g_Config.m_UiPage : PAGE_INTERNET;
-		SetMenuPage(BrowserPage);
-		g_Config.m_UiToolboxPage = 0; // UI_TOOLBOX_PAGE_FILTERS
-	}
-	else
-	{
-		if(Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK)
-			m_GamePage = PAGE_SETTINGS;
-		else
-			SetMenuPage(PAGE_SETTINGS);
-		if(Request.m_SettingsPage >= 0)
-			g_Config.m_UiSettingsPage = Request.m_SettingsPage;
-	}
-
-	m_SettingsLinkNavBestClientTab = Request.m_BestClientTab;
-	m_SettingsLinkNavTClientTab = Request.m_TClientTab;
-	m_SettingsLinkNavUClientTab = Request.m_UClientTab;
-	m_SettingsLinkNavAssetsTab = Request.m_AssetsTab;
-	m_SettingsLinkNavControlsMode = Request.m_ControlsMode;
-	if(Request.m_Highlight && Request.m_aHighlightScript[0] != '\0')
-	{
-		str_copy(m_aSettingsLinkHighlightScript, Request.m_aHighlightScript, sizeof(m_aSettingsLinkHighlightScript));
-		m_SettingsLinkHighlightUntil = time_get() + (int64_t)(time_freq() * 1.6f); // 2 blinks
-		m_SettingsLinkNeedScroll = !Request.m_BrowserServerFilter;
-
-		// Expand parent toggles so nested rows (e.g. AntiPing children) are actually rendered.
-		for(int i = 0; i < Request.m_NumParents; ++i)
-		{
-			const char *pParentName = CUClientSettingsLink::ParentScriptName(Request.m_aaParents[i]);
-			const SConfigVariable *pParent = CUClientSettingsLink::FindVariable(ConfigManager(), pParentName);
-			if(!pParent || pParent->m_Type != SConfigVariable::VAR_INT)
-				continue;
-			auto *pInt = static_cast<SIntConfigVariable *>(const_cast<SConfigVariable *>(pParent));
-			if(pInt->m_Min != 0 || pInt->m_Max != 1)
-				continue;
-			// An inverted parent hides the target while it is on, so it has to be cleared instead.
-			const int Wanted = CUClientSettingsLink::IsInvertedParent(Request.m_aaParents[i]) ? 0 : 1;
-			if(*pInt->m_pVariable == Wanted)
-				continue;
-			// Through the console so registered conchains fire (coupled toggles).
-			char aCmd[192];
-			str_format(aCmd, sizeof(aCmd), "%s %d", pParent->m_pScriptName, Wanted);
-			Console()->ExecuteLine(aCmd, IConsole::CLIENT_ID_UNSPECIFIED);
-		}
-	}
-	else
-	{
-		m_aSettingsLinkHighlightScript[0] = '\0';
-		m_SettingsLinkHighlightUntil = 0;
-		m_SettingsLinkNeedScroll = false;
-	}
-}
-
-namespace
-{
-struct SSettingsLinkChatLayout
-{
-	float Margin;
-	float CrumbH;
-	float CrumbGap;
-	float CrumbFontSize;
-	float LineSize;
-	float LabelSize;
-	float ColorH;
-	float ColorGap;
-	float Rounding;
-	float LabelGap;
-	float BoxMargin;
-};
-
-SSettingsLinkChatLayout SettingsLinkChatLayout(float FontSize)
-{
-	const float Fs = maximum(5.0f, FontSize);
-	SSettingsLinkChatLayout Layout;
-	// Inner padding so text doesn't sit flush against the card edges.
-	Layout.Margin = maximum(Fs * 0.42f, 4.0f);
-	// Breadcrumb stays clearly smaller than the setting row.
-	Layout.CrumbFontSize = maximum(Fs * 0.62f, 4.0f);
-	Layout.CrumbH = Layout.CrumbFontSize * 1.15f;
-	Layout.CrumbGap = maximum(Fs * 0.18f, 2.0f);
-	// Compact chat-scale controls (still readable, smaller than settings menus).
-	Layout.LineSize = maximum(Fs * 1.15f, 8.0f);
-	Layout.BoxMargin = maximum(1.0f, Layout.LineSize * 0.10f);
-	Layout.LabelSize = maximum(1.0f, (Layout.LineSize - Layout.BoxMargin * 2.0f) * CUi::ms_FontmodHeight);
-	Layout.ColorH = Layout.LineSize;
-	Layout.ColorGap = Fs * 0.10f;
-	Layout.Rounding = maximum(2.0f, Fs * 0.28f);
-	Layout.LabelGap = maximum(1.0f, Layout.LineSize * 0.12f);
-	return Layout;
-}
-
-constexpr const char *SETTINGS_LINK_PAGE_HINT = "Press the shortcut button to go to settings.";
-
-struct SSettingsLinkPageLayout
-{
-	float Margin;
-	float TitleFont;
-	float TitleH;
-	float HintFont;
-	float HintGap;
-};
-
-SSettingsLinkPageLayout SettingsLinkPageLayout(float FontSize)
-{
-	const float Fs = maximum(5.0f, FontSize);
-	SSettingsLinkPageLayout Layout;
-	Layout.Margin = maximum(Fs * 0.22f, 2.0f);
-	Layout.TitleFont = maximum(Fs * 0.82f, 5.0f);
-	Layout.TitleH = Layout.TitleFont * 1.12f;
-	Layout.HintFont = maximum(Fs * 0.55f, 3.5f);
-	// Small breathing room so the shortcut hint sits just under the tab name /
-	// setting rows above it (kept tight per user request).
-	Layout.HintGap = maximum(Fs * 0.24f, 2.5f);
-	return Layout;
-}
-
-// Height reserved for the shortcut hint. When the card is wide enough the hint fits
-// on one line; on the narrow scoreboard column it wraps instead of being ellipsized,
-// so we measure the wrapped height (word-wrapped at InnerWidth) to reserve room for it.
-// InnerWidth <= 0 means "width unknown" -> assume a single line (legacy behavior).
-float SettingsLinkHintHeight(ITextRender *pTextRender, const SSettingsLinkPageLayout &Page, float InnerWidth)
-{
-	if(InnerWidth <= 1.0f)
-		return Page.HintFont;
-	pTextRender->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	pTextRender->SetRenderFlags(0);
-	const STextBoundingBox Box = pTextRender->TextBoundingBox(Page.HintFont, SETTINGS_LINK_PAGE_HINT, -1, InnerWidth);
-	return maximum(Page.HintFont, Box.m_H);
-}
-
-float SettingsLinkControlHeight(const SConfigVariable *pVar, const SSettingsLinkChatLayout &Layout)
-{
-	if(!pVar)
-		return Layout.LineSize;
-	if(pVar->m_Type == SConfigVariable::VAR_COLOR)
-		return Layout.ColorH + Layout.ColorGap;
-	return Layout.LineSize;
-}
-
-float SettingsLinkControlWidth(ITextRender *pTextRender, const SConfigVariable *pVar, const char *pLabel, const SSettingsLinkChatLayout &Layout)
-{
-	const char *pText = (pLabel && pLabel[0] != '\0') ? pLabel : (pVar ? pVar->m_pScriptName : "");
-	const float TextW = pTextRender->TextWidth(Layout.LabelSize, pText);
-	if(!pVar)
-		return Layout.LineSize + Layout.LabelGap + TextW;
-	if(pVar->m_Type == SConfigVariable::VAR_COLOR)
-		return Layout.LineSize + Layout.LabelGap + TextW + Layout.ColorH + 50.0f;
-	if(pVar->m_Type == SConfigVariable::VAR_INT)
-	{
-		auto *pInt = static_cast<const SIntConfigVariable *>(pVar);
-		if(pInt->m_Min == 0 && pInt->m_Max == 1)
-			return Layout.LineSize + Layout.LabelGap + TextW;
-		return Layout.LabelGap + TextW + maximum(48.0f, Layout.LineSize * 6.0f);
-	}
-	return Layout.LabelGap + TextW + maximum(40.0f, Layout.LineSize * 5.0f);
-}
-
-// Mirror CMenus::DoButton_CheckBox_Common visuals (box + XMARK + label size), scaled for chat.
-void DrawSettingsLinkCheckboxRow(CUi *pUi, ITextRender *pTextRender, CUIRect Row, const char *pText, bool Checked, bool Hovered, bool Pressed, float Blend, float LabelGap, float BoxMargin)
-{
-	CUIRect Box, Label;
-	Row.VSplitLeft(Row.h, &Box, &Label);
-	Label.VSplitLeft(LabelGap, nullptr, &Label);
-
-	Box.Margin(BoxMargin, &Box);
-	const float ColorMul = Pressed ? pUi->ButtonColorMulActive() : (Hovered ? pUi->ButtonColorMulHot() : pUi->ButtonColorMulDefault());
-	Box.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f * ColorMul * Blend), IGraphics::CORNER_ALL, maximum(2.0f, Box.h * 0.22f));
-
-	const float GlyphSize = Box.h * CUi::ms_FontmodHeight;
-	if(Checked)
-	{
-		pTextRender->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT);
-		pTextRender->SetFontPreset(EFontPreset::ICON_FONT);
-		pTextRender->TextColor(pTextRender->DefaultTextColor().WithMultipliedAlpha(Blend));
-		pTextRender->TextOutlineColor(pTextRender->DefaultTextOutlineColor().WithMultipliedAlpha(Blend));
-		pUi->DoLabel(&Box, FontIcon::XMARK, GlyphSize, TEXTALIGN_MC);
-	}
-
-	// Always restore default face before CJK labels — icon face must not stay selected.
-	pTextRender->SetRenderFlags(0);
-	pTextRender->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	pTextRender->TextColor(pTextRender->DefaultTextColor().WithMultipliedAlpha(Blend));
-	pTextRender->TextOutlineColor(pTextRender->DefaultTextOutlineColor().WithMultipliedAlpha(Blend));
-	SLabelProperties LabelProps;
-	LabelProps.m_MaxWidth = Label.w;
-	LabelProps.m_EllipsisAtEnd = true;
-	LabelProps.m_EnableWidthCheck = false;
-	pUi->DoLabel(&Label, pText, GlyphSize, TEXTALIGN_ML, LabelProps);
-	pTextRender->TextColor(pTextRender->DefaultTextColor());
-	pTextRender->TextOutlineColor(pTextRender->DefaultTextOutlineColor());
-}
-
-void DrawSettingsLinkClippedLabel(CUi *pUi, ITextRender *pTextRender, const CUIRect &Label, const char *pText, float FontSize, float Blend)
-{
-	pTextRender->SetRenderFlags(0);
-	pTextRender->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	pTextRender->TextColor(1.0f, 1.0f, 1.0f, Blend);
-	SLabelProperties Props;
-	Props.m_MaxWidth = Label.w;
-	Props.m_EllipsisAtEnd = true;
-	Props.m_EnableWidthCheck = false;
-	pUi->DoLabel(&Label, pText, FontSize, TEXTALIGN_ML, Props);
-	pTextRender->TextColor(pTextRender->DefaultTextColor());
-}
-}
-
-float CMenus::MeasureSettingsLinkInlineHeight(const CUClientSettingsLink::SParsed &Parsed, bool Missing, bool PageOnly, float FontSize, float CardWidth) const
-{
-	const SSettingsLinkChatLayout Layout = SettingsLinkChatLayout(FontSize);
-	const SSettingsLinkPageLayout Page = SettingsLinkPageLayout(FontSize);
-	float Height = Layout.Margin * 2.0f;
-	if(Missing)
-	{
-		// Tight single-line box (small top/bottom padding) for the red "missing" notice.
-		const float MissingMargin = PageOnly ? Page.Margin : Layout.Margin;
-		return MissingMargin * 2.0f + Layout.LabelSize * 1.25f;
-	}
-
-	// Inner width available to the shortcut hint (card minus side margins). Lets the hint
-	// wrap onto multiple lines instead of being cut off when the card is clamped narrow.
-	const float Margin = PageOnly ? Page.Margin : Layout.Margin;
-	const float InnerWidth = CardWidth > 0.0f ? CardWidth - Margin * 2.0f : -1.0f;
-	const float HintH = SettingsLinkHintHeight(TextRender(), Page, InnerWidth);
-
-	if(PageOnly)
-		return Page.Margin * 2.0f + Page.TitleH + Page.HintGap + HintH;
-
-	Height += Layout.CrumbH + Layout.CrumbGap;
-	for(int i = 0; i < Parsed.m_NumParents; ++i)
-		Height += SettingsLinkControlHeight(CUClientSettingsLink::FindVariable(ConfigManager(), CUClientSettingsLink::ParentScriptName(Parsed.m_aaParents[i])), Layout);
-	Height += SettingsLinkControlHeight(CUClientSettingsLink::FindVariable(ConfigManager(), Parsed.m_aScriptName), Layout);
-	Height += Page.HintGap + HintH;
-	return Height;
-}
-
-float CMenus::MeasureSettingsLinkInlineWidth(const CUClientSettingsLink::SParsed &Parsed, bool Missing, bool PageOnly, float FontSize) const
-{
-	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	TextRender()->SetRenderFlags(0);
-	const SSettingsLinkChatLayout Layout = SettingsLinkChatLayout(FontSize);
-	const float Fs = maximum(5.0f, FontSize);
-	const float TrailingPad = maximum(Fs * 1.35f, 10.0f); // breathing room after the last glyph
-	float Width = Layout.Margin * 2.0f + TrailingPad;
-	if(Missing)
-	{
-		const char *pMissingText = PageOnly ? "This client does not have this tab." : "This client does not have this setting.";
-		Width += TextRender()->TextWidth(Layout.LabelSize, pMissingText) * 1.08f;
-		return Width;
-	}
-
-	char aBreadcrumb[128];
-	CUClientSettingsLink::FormatBreadcrumb(Parsed, aBreadcrumb, sizeof(aBreadcrumb));
-	const char *pCrumb = aBreadcrumb[0] != '\0' ? aBreadcrumb : Parsed.m_aPage;
-	if(PageOnly)
-	{
-		// Same chip width for short page/tab names: size to the shared hint line
-		// (or the title if longer), so "Tee" / "일반" / "BestClient" don't look random.
-		// Use the same 1.12f / TrailingPad as var cards — HintW alone under-measures
-		// DoLabel and truncates to "Press the shortcut button to ..." even with scoreboard off.
-		const SSettingsLinkPageLayout Page = SettingsLinkPageLayout(FontSize);
-		const float TitleW = TextRender()->TextWidth(Page.TitleFont, pCrumb) * 1.12f;
-		const float HintW = TextRender()->TextWidth(Page.HintFont, SETTINGS_LINK_PAGE_HINT) * 1.12f;
-		return Page.Margin * 2.0f + maximum(TitleW, HintW) + TrailingPad;
-	}
-
-	const SSettingsLinkPageLayout Page = SettingsLinkPageLayout(FontSize);
-	if(pCrumb[0] != '\0')
-		Width = maximum(Width, Layout.Margin * 2.0f + TrailingPad + TextRender()->TextWidth(Layout.CrumbFontSize, pCrumb) * 1.12f);
-
-	auto ResolveLabel = [&](const char *pScriptName, const char *pFallback) -> const char * {
-		// Must use LookupVarLabel (map storage), never a stack SVarLocation::m_aLabel pointer.
-		if(const char *pRegistered = CUClientSettingsLink::LookupVarLabel(pScriptName))
-			return pRegistered;
-		// Prefer short UI/fallback strings (Localize English keys) over long help text.
-		if(pFallback && pFallback[0] != '\0' && str_utf8_check(pFallback))
-			return Localize(pFallback);
-		const SConfigVariable *pVar = CUClientSettingsLink::FindVariable(ConfigManager(), pScriptName);
-		if(pVar && pVar->m_pHelp && pVar->m_pHelp[0] != '\0')
-			return Localize(pVar->m_pHelp);
-		return pScriptName;
-	};
-	auto Widen = [&](const char *pScriptName, const char *pLabel) {
-		const SConfigVariable *pVar = CUClientSettingsLink::FindVariable(ConfigManager(), pScriptName);
-		Width = maximum(Width, Layout.Margin * 2.0f + TrailingPad + SettingsLinkControlWidth(TextRender(), pVar, pLabel, Layout) * 1.08f);
-	};
-	for(int i = 0; i < Parsed.m_NumParents; ++i)
-	{
-		const char *pParentLabel = Parsed.m_aaParentLabels[i][0] != '\0' ? Parsed.m_aaParentLabels[i] : nullptr;
-		const char *pParentName = CUClientSettingsLink::ParentScriptName(Parsed.m_aaParents[i]);
-		Widen(pParentName, ResolveLabel(pParentName, pParentLabel));
-	}
-	Widen(Parsed.m_aScriptName, ResolveLabel(Parsed.m_aScriptName, Parsed.m_aLabel[0] != '\0' ? Parsed.m_aLabel : nullptr));
-	const float HintW = TextRender()->TextWidth(Page.HintFont, SETTINGS_LINK_PAGE_HINT) * 1.12f;
-	Width = maximum(Width, Layout.Margin * 2.0f + TrailingPad + HintW);
-	return Width;
-}
-
-void CMenus::RenderSettingsLinkInline(const CUClientSettingsLink::SParsed &Parsed, bool Missing, bool PageOnly, CUIRect Rect, float FontSize, float Blend, vec2 MousePos)
-{
-	const SSettingsLinkChatLayout Layout = SettingsLinkChatLayout(FontSize);
-	const float Fs = maximum(5.0f, FontSize);
-	const ColorRGBA BlockColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.28f * Blend);
-	const bool MouseDown = Ui()->MouseButton(0) != 0;
-
-	CUIRect Card = Rect;
-	const SSettingsLinkPageLayout Page = SettingsLinkPageLayout(FontSize);
-
-	Card.Draw(BlockColor, IGraphics::CORNER_ALL, Layout.Rounding);
-	Card.VMargin(PageOnly ? Page.Margin : Layout.Margin, &Card);
-	Card.HMargin(PageOnly ? Page.Margin : Layout.Margin, &Card);
-
-	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	TextRender()->SetRenderFlags(0);
-
-	if(Missing)
-	{
-		const char *pMissingText = PageOnly ? "This client does not have this tab." : "This client does not have this setting.";
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-		TextRender()->SetRenderFlags(0);
-		TextRender()->TextColor(1.0f, 0.35f, 0.35f, Blend);
-		SLabelProperties MissingProps;
-		MissingProps.m_MaxWidth = Card.w;
-		MissingProps.m_EllipsisAtEnd = true;
-		MissingProps.m_EnableWidthCheck = false;
-		Ui()->DoLabel(&Card, pMissingText, Layout.LabelSize, TEXTALIGN_ML, MissingProps);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-		return;
-	}
-
-	char aBreadcrumb[128];
-	CUClientSettingsLink::FormatBreadcrumb(Parsed, aBreadcrumb, sizeof(aBreadcrumb));
-	const char *pCrumb = aBreadcrumb[0] != '\0' ? aBreadcrumb : Parsed.m_aPage;
-
-	// Hint may wrap when the card is clamped narrow (scoreboard column); reserve the
-	// wrapped height so it is never ellipsized.
-	const float HintH = SettingsLinkHintHeight(TextRender(), Page, Card.w);
-
-	auto DrawShortcutHint = [&](CUIRect HintRow) {
-		HintRow.HSplitTop(Page.HintGap, nullptr, &HintRow);
-		TextRender()->TextColor(0.72f, 0.72f, 0.76f, 0.9f * Blend);
-		SLabelProperties HintProps;
-		HintProps.m_MaxWidth = HintRow.w;
-		// Wrap instead of ellipsize; the reserved HintH matches the wrapped bounding box
-		// so the extra lines stay inside the card.
-		HintProps.m_EllipsisAtEnd = false;
-		HintProps.m_EnableWidthCheck = false;
-		Ui()->DoLabel(&HintRow, SETTINGS_LINK_PAGE_HINT, Page.HintFont, TEXTALIGN_ML, HintProps);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-	};
-
-	if(PageOnly)
-	{
-		CUIRect TitleRow, HintRow;
-		Card.HSplitBottom(Page.HintGap + HintH, &TitleRow, &HintRow);
-		// Title may still ellipsis if MaxWidth was clamped (scoreboard).
-		DrawSettingsLinkClippedLabel(Ui(), TextRender(), TitleRow, pCrumb, Page.TitleFont, 0.9f * Blend);
-		DrawShortcutHint(HintRow);
-		return;
-	}
-
-	CUIRect HintRow;
-	Card.HSplitBottom(Page.HintGap + HintH, &Card, &HintRow);
-
-	if(pCrumb[0] != '\0')
-	{
-		CUIRect Crumb;
-		Card.HSplitTop(Layout.CrumbH, &Crumb, &Card);
-		Card.HSplitTop(Layout.CrumbGap, nullptr, &Card);
-		TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.65f * Blend);
-		SLabelProperties CrumbProps;
-		CrumbProps.m_MaxWidth = Crumb.w;
-		CrumbProps.m_EllipsisAtEnd = true;
-		CrumbProps.m_EnableWidthCheck = false;
-		Ui()->DoLabel(&Crumb, pCrumb, Layout.CrumbFontSize, TEXTALIGN_ML, CrumbProps);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-	}
-
-	auto MouseIn = [&](const CUIRect &R) {
-		return MousePos.x >= R.x && MousePos.x <= R.x + R.w && MousePos.y >= R.y && MousePos.y <= R.y + R.h;
-	};
-
-	auto DrawControl = [&](const char *pScriptName, const char *pLabel) {
-		const SConfigVariable *pVar = CUClientSettingsLink::FindVariable(ConfigManager(), pScriptName);
-		if(!pVar)
-			return;
-		const char *pText = (pLabel && pLabel[0] != '\0') ? pLabel : pScriptName;
-
-		if(pVar->m_Type == SConfigVariable::VAR_INT)
-		{
-			auto *pInt = static_cast<const SIntConfigVariable *>(pVar);
-			CUIRect Row;
-			Card.HSplitTop(Layout.LineSize, &Row, &Card);
-			if(pInt->m_Min == 0 && pInt->m_Max == 1)
-			{
-				const bool Hovered = MouseIn(Row);
-				DrawSettingsLinkCheckboxRow(Ui(), TextRender(), Row, pText, *pInt->m_pVariable != 0, Hovered, Hovered && MouseDown, Blend, Layout.LabelGap, Layout.BoxMargin);
-			}
-			else
-			{
-				char aValue[64];
-				str_format(aValue, sizeof(aValue), "%s: %d", pText, *pInt->m_pVariable);
-				DrawSettingsLinkClippedLabel(Ui(), TextRender(), Row, aValue, Layout.LabelSize, Blend);
-			}
-			return;
-		}
-
-		if(pVar->m_Type == SConfigVariable::VAR_COLOR)
-		{
-			auto *pColor = static_cast<const SColorConfigVariable *>(pVar);
-			CUIRect Row, Swatch, Label;
-			Card.HSplitTop(Layout.ColorH, &Row, &Card);
-			Card.HSplitTop(Layout.ColorGap, nullptr, &Card);
-			Row.VSplitLeft(Layout.ColorH, &Swatch, &Label);
-			Label.VSplitLeft(Layout.LabelGap, nullptr, &Label);
-			const bool Hovered = MouseIn(Row);
-			const float ColorMul = (Hovered && MouseDown) ? Ui()->ButtonColorMulActive() : (Hovered ? Ui()->ButtonColorMulHot() : Ui()->ButtonColorMulDefault());
-			Swatch.Margin(Layout.BoxMargin, &Swatch);
-			Swatch.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f * ColorMul * Blend), IGraphics::CORNER_ALL, maximum(2.0f, Swatch.h * 0.22f));
-			CUIRect Inner = Swatch;
-			Inner.Margin(1.0f, &Inner);
-			Inner.Draw(color_cast<ColorRGBA>(ColorHSLA(*pColor->m_pVariable, pColor->m_Alpha)), IGraphics::CORNER_ALL, 2.0f);
-			DrawSettingsLinkClippedLabel(Ui(), TextRender(), Label, pText, Layout.LabelSize, Blend);
-			return;
-		}
-
-		if(pVar->m_Type == SConfigVariable::VAR_STRING)
-		{
-			auto *pStr = static_cast<const SStringConfigVariable *>(pVar);
-			CUIRect Row;
-			Card.HSplitTop(Layout.LineSize, &Row, &Card);
-			char aLine[256];
-			str_format(aLine, sizeof(aLine), "%s: %s", pText, pStr->m_pStr);
-			DrawSettingsLinkClippedLabel(Ui(), TextRender(), Row, aLine, Layout.LabelSize, Blend);
-		}
-	};
-
-	auto ResolveLabel = [&](const char *pScriptName, const char *pFallback) -> const char * {
-		if(const char *pRegistered = CUClientSettingsLink::LookupVarLabel(pScriptName))
-			return pRegistered;
-		if(pFallback && pFallback[0] != '\0' && str_utf8_check(pFallback))
-			return Localize(pFallback);
-		const SConfigVariable *pVar = CUClientSettingsLink::FindVariable(ConfigManager(), pScriptName);
-		if(pVar && pVar->m_pHelp && pVar->m_pHelp[0] != '\0')
-			return Localize(pVar->m_pHelp);
-		return pScriptName;
-	};
-	for(int i = 0; i < Parsed.m_NumParents; ++i)
-	{
-		const char *pParentLabel = Parsed.m_aaParentLabels[i][0] != '\0' ? Parsed.m_aaParentLabels[i] : nullptr;
-		const char *pParentName = CUClientSettingsLink::ParentScriptName(Parsed.m_aaParents[i]);
-		DrawControl(pParentName, ResolveLabel(pParentName, pParentLabel));
-	}
-	DrawControl(Parsed.m_aScriptName, ResolveLabel(Parsed.m_aScriptName, Parsed.m_aLabel[0] != '\0' ? Parsed.m_aLabel : nullptr));
-	DrawShortcutHint(HintRow);
-}
-
-bool CMenus::TryClickSettingsLinkInline(const CUClientSettingsLink::SParsed &Parsed, bool Missing, bool PageOnly, const CUIRect &Rect, float FontSize, vec2 MousePos)
-{
-	if(Missing || PageOnly)
-		return false;
-	if(MousePos.x < Rect.x || MousePos.x > Rect.x + Rect.w || MousePos.y < Rect.y || MousePos.y > Rect.y + Rect.h)
-		return false;
-
-	const SSettingsLinkChatLayout Layout = SettingsLinkChatLayout(FontSize);
-	const SSettingsLinkPageLayout Page = SettingsLinkPageLayout(FontSize);
-	CUIRect Content = Rect;
-	Content.VMargin(Layout.Margin, &Content);
-	Content.HMargin(Layout.Margin, &Content);
-	// Hint row is not interactive — keep hit-testing aligned with controls only.
-	// Mirror the (possibly wrapped) hint height used when rendering.
-	const float HintH = SettingsLinkHintHeight(TextRender(), Page, Content.w);
-	Content.HSplitBottom(Page.HintGap + HintH, &Content, nullptr);
-
-	char aBreadcrumb[128];
-	CUClientSettingsLink::FormatBreadcrumb(Parsed, aBreadcrumb, sizeof(aBreadcrumb));
-	if(aBreadcrumb[0] != '\0' || Parsed.m_aPage[0] != '\0')
-	{
-		Content.HSplitTop(Layout.CrumbH, nullptr, &Content);
-		Content.HSplitTop(Layout.CrumbGap, nullptr, &Content);
-	}
-
-	auto TryToggle = [&](const char *pScriptName) -> bool {
-		const SConfigVariable *pVar = CUClientSettingsLink::FindVariable(ConfigManager(), pScriptName);
-		if(!pVar)
-			return false;
-		CUIRect Row;
-		if(pVar->m_Type == SConfigVariable::VAR_COLOR)
-		{
-			Content.HSplitTop(Layout.ColorH + Layout.ColorGap, &Row, &Content);
-			return false;
-		}
-		Content.HSplitTop(Layout.LineSize, &Row, &Content);
-		if(pVar->m_Type != SConfigVariable::VAR_INT)
-			return false;
-		auto *pInt = static_cast<SIntConfigVariable *>(const_cast<SConfigVariable *>(pVar));
-		if(pInt->m_Min != 0 || pInt->m_Max != 1)
-			return false;
-		if(MousePos.x < Row.x || MousePos.x > Row.x + Row.w || MousePos.y < Row.y || MousePos.y > Row.y + Row.h)
-			return false;
-		// Run through the console so registered conchains fire (e.g. coupled toggles like
-		// uc_chat_show/send_same_server_only). Writing *m_pVariable directly bypasses them.
-		const int NewValue = *pInt->m_pVariable ? 0 : 1;
-		char aCmd[128];
-		str_format(aCmd, sizeof(aCmd), "%s %d", pVar->m_pScriptName, NewValue);
-		Console()->ExecuteLine(aCmd, IConsole::CLIENT_ID_UNSPECIFIED);
-		return true;
-	};
-
-	for(int i = 0; i < Parsed.m_NumParents; ++i)
-	{
-		if(TryToggle(CUClientSettingsLink::ParentScriptName(Parsed.m_aaParents[i])))
-			return true;
-	}
-	return TryToggle(Parsed.m_aScriptName);
-}
-
-bool CMenus::ConsumeSettingsLinkNavBestClientTab(int &Tab)
-{
-	if(m_SettingsLinkNavBestClientTab < 0)
-		return false;
-	Tab = m_SettingsLinkNavBestClientTab;
-	m_SettingsLinkNavBestClientTab = -1;
-	return true;
-}
-
-bool CMenus::ConsumeSettingsLinkNavTClientTab(int &Tab)
-{
-	if(m_SettingsLinkNavTClientTab < 0)
-		return false;
-	Tab = m_SettingsLinkNavTClientTab;
-	m_SettingsLinkNavTClientTab = -1;
-	return true;
-}
-
-bool CMenus::ConsumeSettingsLinkNavUClientTab(int &Tab)
-{
-	if(m_SettingsLinkNavUClientTab < 0)
-		return false;
-	Tab = m_SettingsLinkNavUClientTab;
-	m_SettingsLinkNavUClientTab = -1;
-	return true;
-}
-
-bool CMenus::ConsumeSettingsLinkNavAssetsTab(int &Tab)
-{
-	if(m_SettingsLinkNavAssetsTab < 0)
-		return false;
-	Tab = m_SettingsLinkNavAssetsTab;
-	m_SettingsLinkNavAssetsTab = -1;
-	return true;
-}
-
-bool CMenus::ConsumeSettingsLinkNavControlsMode(int &Mode)
-{
-	if(m_SettingsLinkNavControlsMode < 0)
-		return false;
-	Mode = m_SettingsLinkNavControlsMode;
-	m_SettingsLinkNavControlsMode = -1;
-	return true;
-}
-
-CUi::EPopupMenuFunctionResult CMenus::PopupSettingsLinkCopy(void *pContext, CUIRect View, bool Active)
-{
-	CMenus *pMenus = static_cast<CMenus *>(pContext);
-	(void)Active;
-	CUIRect Row;
-	View.HSplitTop(18.0f, &Row, &View);
-	const char *pButtonText = pMenus->m_SettingsLinkCopyIsTab ? "Copy Tab Link" : "Copy Setting Link";
-	if(pMenus->DoButton_Menu(&pMenus->m_SettingsLinkCopyButton, pButtonText, 0, &Row))
-	{
-		if(pMenus->m_aSettingsLinkPendingUri[0] != '\0')
-			pMenus->Input()->SetClipboardText(pMenus->m_aSettingsLinkPendingUri);
-		return CUi::POPUP_CLOSE_CURRENT;
-	}
-	return CUi::POPUP_KEEP_OPEN;
 }

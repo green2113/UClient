@@ -10,46 +10,19 @@
 #include <engine/storage.h>
 #include <engine/textrender.h>
 
-#include <generated/client_data.h>
 #include <generated/protocol.h>
 
 #include <game/client/animstate.h>
+#include <game/client/components/bestclient/bestclient.h> // bestclient
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
 #include <limits>
 
-namespace
-{
-void RenderBestClientIcon(IGraphics *pGraphics, const CUIRect &Rect, bool Developer = false)
-{
-	pGraphics->TextureSet(g_pData->m_aImages[Developer ? IMAGE_BCDEVICON : IMAGE_BCICON].m_Id);
-	pGraphics->QuadsBegin();
-	pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-	pGraphics->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
-	const IGraphics::CQuadItem Quad(Rect.x, Rect.y, Rect.w, Rect.h);
-	pGraphics->QuadsDrawTL(&Quad, 1);
-	pGraphics->QuadsEnd();
-}
-
-void RenderUcClientIcon(IGraphics *pGraphics, const IGraphics::CTextureHandle &Texture, const CUIRect &Rect)
-{
-	if(!Texture.IsValid())
-		return;
-	pGraphics->TextureSet(Texture);
-	pGraphics->QuadsBegin();
-	pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-	pGraphics->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
-	const IGraphics::CQuadItem Quad(Rect.x, Rect.y, Rect.w, Rect.h);
-	pGraphics->QuadsDrawTL(&Quad, 1);
-	pGraphics->QuadsEnd();
-}
-}
-
 bool CSpectator::CanChangeSpectatorId()
 {
 	// don't change SpectatorId when not spectating
-	if(!GameClient()->m_Snap.m_SpecInfo.m_Active)
+	if(!GameClient()->ViewSpecInfo().m_Active) // bestclient
 		return false;
 
 	// stop follow mode from changing SpectatorId
@@ -65,11 +38,11 @@ void CSpectator::SpectateNext(bool Reverse)
 	const CNetObj_PlayerInfo **paPlayerInfos = GameClient()->m_Snap.m_apInfoByDDTeamName;
 
 	// m_SpectatorId may be uninitialized if m_Active is false
-	if(GameClient()->m_Snap.m_SpecInfo.m_Active)
+	if(GameClient()->ViewSpecInfo().m_Active) // bestclient
 	{
 		for(int i = 0; i < MAX_CLIENTS; i++)
 		{
-			if(paPlayerInfos[i] && paPlayerInfos[i]->m_ClientId == GameClient()->m_Snap.m_SpecInfo.m_SpectatorId)
+			if(paPlayerInfos[i] && paPlayerInfos[i]->m_ClientId == GameClient()->ViewSpecInfo().m_SpectatorId) // bestclient
 			{
 				CurIndex = i;
 				break;
@@ -118,7 +91,7 @@ void CSpectator::ConKeySpectator(IConsole::IResult *pResult, void *pUserData)
 	if(pSelf->GameClient()->m_Scoreboard.IsActive())
 		return;
 
-	if(pSelf->GameClient()->m_Snap.m_SpecInfo.m_Active || pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK)
+	if(pSelf->GameClient()->ViewSpecInfo().m_Active || pSelf->Client()->State() == IClient::STATE_DEMOPLAYBACK) // bestclient
 		pSelf->m_Active = pResult->GetInteger(0) != 0;
 	else
 		pSelf->m_Active = false;
@@ -171,7 +144,7 @@ void CSpectator::ConMultiView(IConsole::IResult *pResult, void *pUserData)
 CSpectator::CSpectator()
 {
 	m_SelectorMouse = vec2(0.0f, 0.0f);
-	OnReset();
+	CSpectator::OnReset();
 }
 
 void CSpectator::OnConsoleInit()
@@ -209,12 +182,12 @@ bool CSpectator::OnInput(const IInput::CEvent &Event)
 
 	if(g_Config.m_ClSpectatorMouseclicks)
 	{
-		if(GameClient()->m_Snap.m_SpecInfo.m_Active && !IsActive() && !GameClient()->m_MultiViewActivated &&
+		if(GameClient()->ViewSpecInfo().m_Active && !IsActive() && !GameClient()->m_MultiViewActivated && // bestclient
 			!Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive() && !GameClient()->m_Menus.IsActive())
 		{
 			if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_MOUSE_1)
 			{
-				if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW)
+				if(GameClient()->ViewSpecInfo().m_SpectatorId != SPEC_FREEVIEW) // bestclient
 					Spectate(SPEC_FREEVIEW);
 				else
 					SpectateClosest();
@@ -281,7 +254,7 @@ void CSpectator::OnRender()
 		return;
 	}
 
-	if(!GameClient()->m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	if(!GameClient()->ViewSpecInfo().m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK) // bestclient
 	{
 		m_Active = false;
 		m_WasActive = false;
@@ -315,13 +288,23 @@ void CSpectator::OnRender()
 		++TotalPlayers;
 	}
 
-	if(TotalPlayers > 64)
+	if(TotalPlayers > 96)
 	{
-		FontSize = 12.0f;
+		FontSize = 15.0f;
 		LineHeight = 15.0f;
 		TeeSizeMod = 0.3f;
 		PerLine = 32;
 		RoundRadius = 5.0f;
+		BoxMove = 3.0f;
+		BoxOffset = 6.0f;
+	}
+	else if(TotalPlayers > 64)
+	{
+		FontSize = 16.0f;
+		LineHeight = 19.0f;
+		TeeSizeMod = 0.45f;
+		PerLine = 24;
+		RoundRadius = 6.0f;
 		BoxMove = 3.0f;
 		BoxOffset = 6.0f;
 	}
@@ -366,7 +349,7 @@ void CSpectator::OnRender()
 		}
 	}
 
-	Graphics()->MapScreen(0, 0, Width, Height);
+	Graphics()->MapScreenToSize(Width, Height);
 
 	SpectatorRect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.3f), IGraphics::CORNER_ALL, 20.0f);
 
@@ -378,7 +361,7 @@ void CSpectator::OnRender()
 
 	// draw selections
 	if((Client()->State() == IClient::STATE_DEMOPLAYBACK && GameClient()->m_DemoSpecId == SPEC_FREEVIEW) ||
-		(Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW))
+		(Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->ViewSpecInfo().m_SpectatorId == SPEC_FREEVIEW)) // bestclient
 	{
 		Graphics()->DrawRect(Width / 2.0f - (ObjWidth - 20.0f), Height / 2.0f - 280.0f, ((ObjWidth * 2.0f) / 3.0f) - 40.0f, 60.0f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, 20.0f);
 	}
@@ -498,7 +481,7 @@ void CSpectator::OnRender()
 
 		OldDDTeam = DDTeam;
 
-		if((Client()->State() == IClient::STATE_DEMOPLAYBACK && GameClient()->m_DemoSpecId == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId) || (Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId))
+		if((Client()->State() == IClient::STATE_DEMOPLAYBACK && GameClient()->m_DemoSpecId == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId) || (Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->ViewSpecInfo().m_SpectatorId == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId)) // bestclient
 		{
 			Graphics()->DrawRect(Width / 2.0f + x - 10.0f + BoxOffset, Height / 2.0f + y + BoxMove, 270.0f - BoxOffset, LineHeight, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, RoundRadius);
 		}
@@ -516,7 +499,7 @@ void CSpectator::OnRender()
 					if(GameClient()->m_MultiViewTeam == DDTeam)
 					{
 						GameClient()->m_aMultiViewId[m_SelectedSpectatorId] = !GameClient()->m_aMultiViewId[m_SelectedSpectatorId];
-						if(!GameClient()->m_aMultiViewId[GameClient()->m_Snap.m_SpecInfo.m_SpectatorId])
+						if(!GameClient()->m_aMultiViewId[GameClient()->ViewSpecInfo().m_SpectatorId]) // bestclient
 						{
 							int NewClientId = GameClient()->FindFirstMultiViewId();
 							if(NewClientId < MAX_CLIENTS && NewClientId >= 0)
@@ -542,7 +525,7 @@ void CSpectator::OnRender()
 		}
 		float TeeAlpha;
 		if(Client()->State() == IClient::STATE_DEMOPLAYBACK &&
-			!GameClient()->m_Snap.m_aCharacters[GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId].m_Active)
+			!GameClient()->ViewCharacter(GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId).m_Active) // bestclient
 		{
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.25f);
 			TeeAlpha = 0.5f;
@@ -552,40 +535,31 @@ void CSpectator::OnRender()
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, PlayerSelected ? 1.0f : 0.5f);
 			TeeAlpha = 1.0f;
 		}
+		// bestclient
+		const int ClientIndicatorImage = g_Config.m_BcClientIndicatorInScoreboard ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pInfo->m_ClientId) : -1;
+		const bool ShowBestClientIndicator = ClientIndicatorImage >= 0;
+		const float BestClientIconSize = FontSize * (0.8f + 0.3f * g_Config.m_BcClientIndicatorInSoreboardSize / 100.0f);
+		const float BestClientIconSpacing = 4.0f;
+		const float BestClientIconReserve = ShowBestClientIndicator ? BestClientIconSize + BestClientIconSpacing : 0.0f;
+		// bestclient
+
 		CTextCursor NameCursor;
-		const CClientIndicator &Indicator = GameClient()->m_ClientIndicator;
-		const bool IsUcPlayer = pInfo->m_ClientId >= 0 && Indicator.IsPlayerUClient(pInfo->m_ClientId);
-		// Prefer the UClient logo for UClient users, otherwise fall back to the BestClient icon.
-		const bool ShowUcIndicator = g_Config.m_UcClientIndicatorInScoreboard && IsUcPlayer;
-		const bool ShowBestClientIndicator = g_Config.m_BcClientIndicatorInScoreboard &&
-						     pInfo->m_ClientId >= 0 && !IsUcPlayer &&
-						     Indicator.IsPlayerBestClient(pInfo->m_ClientId);
-		const bool ShowIndicator = ShowUcIndicator || ShowBestClientIndicator;
-		const int IndicatorSizePercent = ShowUcIndicator ? g_Config.m_UcClientIndicatorInScoreboardSize : g_Config.m_BcClientIndicatorInSoreboardSize;
-		const float IndicatorIconSize = FontSize * (0.8f + 0.3f * IndicatorSizePercent / 100.0f);
-		const float IndicatorIconSpacing = 4.0f;
-		const float IndicatorIconReserve = ShowIndicator ? IndicatorIconSize + IndicatorIconSpacing : 0.0f;
-		const float NameX = Width / 2.0f + x + 50.0f + IndicatorIconReserve;
-		const float NameY = Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f;
-		NameCursor.SetPosition(vec2(NameX, NameY));
+		NameCursor.SetPosition(vec2(Width / 2.0f + x + 50.0f + BestClientIconReserve, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f));
 		NameCursor.m_FontSize = FontSize;
 		NameCursor.m_Flags |= TEXTFLAG_ELLIPSIS_AT_END;
-		NameCursor.m_LineWidth = 180.0f - IndicatorIconReserve;
-		if(NameCursor.m_LineWidth < 0.0f)
-			NameCursor.m_LineWidth = 0.0f;
+		NameCursor.m_LineWidth = 180.0f;
 
-		if(ShowIndicator)
+		// bestclient
+		if(ShowBestClientIndicator)
 		{
 			const CUIRect IconRect = {
-				NameX - IndicatorIconReserve,
-				Height / 2.0f + y + BoxMove + (LineHeight - IndicatorIconSize) / 2.0f,
-				IndicatorIconSize,
-				IndicatorIconSize};
-			if(ShowUcIndicator)
-				RenderUcClientIcon(Graphics(), m_UcLogoTexture, IconRect);
-			else
-				RenderBestClientIcon(Graphics(), IconRect, Indicator.IsPlayerDeveloper(pInfo->m_ClientId));
+				Width / 2.0f + x + 50.0f,
+				Height / 2.0f + y + BoxMove + (LineHeight - BestClientIconSize) / 2.0f,
+				BestClientIconSize,
+				BestClientIconSize};
+			BestClientRenderIndicatorImage(Graphics(), IconRect, ClientIndicatorImage);
 		}
+		// bestclient
 
 		if(g_Config.m_ClShowIds)
 		{
@@ -620,7 +594,6 @@ void CSpectator::OnRender()
 		if(GameClient()->m_Snap.m_pGameInfoObj && (GameClient()->m_Snap.m_pGameInfoObj->m_GameFlags & GAMEFLAG_FLAGS) &&
 			GameClient()->m_Snap.m_pGameDataObj && (GameClient()->m_Snap.m_pGameDataObj->m_FlagCarrierRed == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId || GameClient()->m_Snap.m_pGameDataObj->m_FlagCarrierBlue == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId))
 		{
-			Graphics()->BlendNormal();
 			if(GameClient()->m_Snap.m_pGameDataObj->m_FlagCarrierBlue == GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId)
 				Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpriteFlagBlue);
 			else
@@ -635,15 +608,10 @@ void CSpectator::OnRender()
 			Graphics()->QuadsEnd();
 		}
 
-		CTeeRenderInfo TeeInfo = GameClient()->m_aClients[GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId].m_RenderInfo;
+		CTeeRenderInfo TeeInfo = GameClient()->m_BestClient.TeeRenderInfoForClient(GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId); // bestclient
 		TeeInfo.m_Size *= TeeSizeMod;
 
-		const CAnimState *pIdleState = CAnimState::GetIdle();
-		vec2 OffsetToMid;
-		CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeInfo, OffsetToMid);
-		vec2 TeeRenderPos(Width / 2.0f + x + 20.0f, Height / 2.0f + y + BoxMove + LineHeight / 2.0f + OffsetToMid.y);
-
-		RenderTools()->RenderTee(pIdleState, &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos, TeeAlpha);
+		RenderTools()->RenderIdleTeeAtCenter(&TeeInfo, vec2(Width / 2.0f + x + 20.0f, Height / 2.0f + y + BoxMove + LineHeight / 2.0f), EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeAlpha);
 
 		if(GameClient()->m_aClients[GameClient()->m_Snap.m_apInfoByDDTeamName[i]->m_ClientId].m_Friend)
 		{
@@ -668,6 +636,10 @@ void CSpectator::OnReset()
 
 void CSpectator::Spectate(int SpectatorId)
 {
+	// bestclient
+	if(GameClient()->m_FastPractice.SelectSpectator(SpectatorId))
+		return;
+	// bestclient
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		GameClient()->m_DemoSpecId = std::clamp(SpectatorId, (int)SPEC_FOLLOW, MAX_CLIENTS - 1);
@@ -678,7 +650,7 @@ void CSpectator::Spectate(int SpectatorId)
 		return;
 	}
 
-	if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SpectatorId)
+	if(GameClient()->ViewSpecInfo().m_SpectatorId == SpectatorId) // bestclient
 		return;
 
 	if(Client()->IsSixup())
@@ -708,28 +680,30 @@ void CSpectator::SpectateClosest()
 		return;
 
 	const CGameClient::CSnapState &Snap = GameClient()->m_Snap;
-	int SpectatorId = Snap.m_SpecInfo.m_SpectatorId;
+	int SpectatorId = GameClient()->ViewSpecInfo().m_SpectatorId; // bestclient
 
 	int NewSpectatorId = -1;
 
 	vec2 CurPosition = GameClient()->m_Camera.m_Center;
 	if(SpectatorId != SPEC_FREEVIEW)
 	{
-		const CNetObj_Character &CurCharacter = Snap.m_aCharacters[SpectatorId].m_Cur;
-		CurPosition = vec2(CurCharacter.m_X, CurCharacter.m_Y);
+		// bestclient
+		const CNetObj_Character &CurCharacter = GameClient()->ViewCharacter(SpectatorId).m_Cur;
+		CurPosition = GameClient()->m_FastPractice.LocalSpectating() ? GameClient()->ViewSpecInfo().m_Position : vec2(CurCharacter.m_X, CurCharacter.m_Y);
+		// bestclient
 	}
 
 	int ClosestDistance = std::numeric_limits<int>::max();
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{
-		if(ClientId == SpectatorId || !Snap.m_aCharacters[ClientId].m_Active || !Snap.m_apPlayerInfos[ClientId] || Snap.m_apPlayerInfos[ClientId]->m_Team == TEAM_SPECTATORS)
+		if(ClientId == SpectatorId || !GameClient()->ViewCharacter(ClientId).m_Active || !Snap.m_apPlayerInfos[ClientId] || Snap.m_apPlayerInfos[ClientId]->m_Team == TEAM_SPECTATORS) // bestclient
 			continue;
 
 		if(Client()->State() != IClient::STATE_DEMOPLAYBACK && ClientId == Snap.m_LocalClientId)
 			continue;
 
 		const CNetObj_Character &MaybeClosestCharacter = Snap.m_aCharacters[ClientId].m_Cur;
-		int Distance = distance(CurPosition, vec2(MaybeClosestCharacter.m_X, MaybeClosestCharacter.m_Y));
+		int Distance = distance(CurPosition, GameClient()->m_FastPractice.IsPracticeParticipant(ClientId) ? GameClient()->m_aClients[ClientId].m_RenderPos : vec2(MaybeClosestCharacter.m_X, MaybeClosestCharacter.m_Y)); // bestclient
 		if(NewSpectatorId == -1 || Distance < ClosestDistance)
 		{
 			NewSpectatorId = ClientId;

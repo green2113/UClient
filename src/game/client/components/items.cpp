@@ -13,157 +13,14 @@
 #include <game/client/gameclient.h>
 #include <game/client/laser_data.h>
 #include <game/client/pickup_data.h>
+#include <game/client/prediction/entities/character.h> // bestclient
 #include <game/client/prediction/entities/laser.h>
 #include <game/client/prediction/entities/pickup.h>
 #include <game/client/prediction/entities/projectile.h>
 #include <game/client/projectile_data.h>
 #include <game/mapitems.h>
 
-namespace
-{
-ColorRGBA BlendColor(const ColorRGBA &Base, const ColorRGBA &Overlay, float Amount)
-{
-	return ColorRGBA(
-		mix(Base.r, Overlay.r, Amount),
-		mix(Base.g, Overlay.g, Amount),
-		mix(Base.b, Overlay.b, Amount),
-		mix(Base.a, Overlay.a, Amount));
-}
-
-bool UseCrystalLaser(int Type)
-{
-	// Legacy laser snapshots can come without a specific type (< 0).
-	// Treat them as player lasers so sweat weapon stays visible on such servers.
-	return g_Config.m_BcCrystalLaser && (Type == LASERTYPE_RIFLE || Type == LASERTYPE_SHOTGUN || Type < 0);
-}
-
-bool UseSandLaserStyle(int Type)
-{
-	return Type == LASERTYPE_SHOTGUN;
-}
-
-struct SCrystalLaserGeometry
-{
-	float m_Len = 0.0f;
-	vec2 m_Dir = vec2(1.0f, 0.0f);
-	vec2 m_Center = vec2(0.0f, 0.0f);
-	bool m_SandStyle = false;
-};
-
-bool BuildCrystalLaserGeometry(vec2 From, vec2 Pos, float Len, int Type, SCrystalLaserGeometry &Out)
-{
-	Out.m_Len = Len;
-	if(Len <= 0.0f)
-		return false;
-
-	Out.m_Dir = normalize(Pos - From);
-	Out.m_Center = mix(From, Pos, 0.5f);
-	Out.m_SandStyle = UseSandLaserStyle(Type);
-	return true;
-}
-
-void DrawLaserShard(IGraphics *pGraphics, vec2 Center, vec2 Dir, float HalfLength, float HalfWidth)
-{
-	vec2 Side = vec2(Dir.y, -Dir.x) * HalfWidth;
-	IGraphics::CFreeformItem Freeform(
-		Center - Dir * HalfLength - Side,
-		Center - Dir * HalfLength + Side,
-		Center + Dir * HalfLength - Side,
-		Center + Dir * HalfLength + Side);
-	pGraphics->QuadsDrawFreeform(&Freeform, 1);
-}
-
-void RenderCrystalLaserBody(IGraphics *pGraphics, vec2 From, vec2 Pos, const ColorRGBA &OuterColor, const ColorRGBA &InnerColor, float WidthScale, float TicksHead, const SCrystalLaserGeometry &Geometry)
-{
-	if(Geometry.m_Len <= 0.0f)
-		return;
-
-	const vec2 Dir = Geometry.m_Dir;
-	const float Len = Geometry.m_Len;
-	const bool SandStyle = Geometry.m_SandStyle;
-	const float Pulse = 0.68f + 0.32f * std::sin(TicksHead * 0.24f);
-	const ColorRGBA StyleTint = SandStyle ? ColorRGBA(0.86f, 0.72f, 0.42f, 1.0f) : ColorRGBA(0.70f, 0.93f, 1.00f, 1.0f);
-	const ColorRGBA GlowColor = BlendColor(OuterColor, StyleTint, SandStyle ? 0.72f : 0.80f).WithAlpha(OuterColor.a * (SandStyle ? (0.24f + 0.16f * Pulse) : (0.28f + 0.18f * Pulse)));
-	const ColorRGBA OuterGlowColor = BlendColor(OuterColor, StyleTint, SandStyle ? 0.82f : 0.88f).WithAlpha(OuterColor.a * (SandStyle ? (0.14f + 0.10f * Pulse) : (0.16f + 0.12f * Pulse)));
-	const ColorRGBA CoreMixColor = SandStyle ? ColorRGBA(0.98f, 0.90f, 0.68f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-	const ColorRGBA CoreColor = BlendColor(InnerColor, CoreMixColor, SandStyle ? 0.64f : 0.72f).WithAlpha(InnerColor.a * (SandStyle ? (0.24f + 0.13f * Pulse) : (0.28f + 0.16f * Pulse)));
-	const ColorRGBA FacetColor = BlendColor(InnerColor, StyleTint, SandStyle ? 0.80f : 0.86f).WithAlpha(InnerColor.a * (SandStyle ? (0.27f + 0.10f * Pulse) : (0.30f + 0.11f * Pulse)));
-	const int SegmentCount = std::clamp((int)(Len / 48.0f), 6, 14);
-
-	pGraphics->TextureClear();
-	pGraphics->BlendAdditive();
-	pGraphics->QuadsBegin();
-
-	pGraphics->SetColor(OuterGlowColor);
-	DrawLaserShard(pGraphics, Geometry.m_Center, Dir, Len * 0.5f, (11.5f + 3.5f * Pulse) * WidthScale);
-	pGraphics->SetColor(GlowColor);
-	DrawLaserShard(pGraphics, Geometry.m_Center, Dir, Len * 0.5f, (8.8f + 2.8f * Pulse) * WidthScale);
-	pGraphics->SetColor(CoreColor);
-	DrawLaserShard(pGraphics, Geometry.m_Center, Dir, Len * 0.5f, (2.2f + 0.9f * Pulse) * WidthScale);
-
-	for(int i = 0; i < SegmentCount; ++i)
-	{
-		const float T = (i + 1.0f) / (SegmentCount + 1.0f);
-		const float Wave = std::sin(TicksHead * 0.17f + T * 12.0f + Len * 0.015f);
-		const float AngleOffset = (i % 2 == 0 ? -35.0f : 35.0f) + Wave * (SandStyle ? 9.0f : 12.0f);
-		const vec2 Center = mix(From, Pos, T);
-		const vec2 ShardDir = normalize(rotate(Dir, AngleOffset));
-		const float HalfLength = (SandStyle ? (8.0f + 7.0f * absolute(Wave)) : (9.0f + 9.0f * absolute(Wave))) * WidthScale;
-		const float HalfWidth = (SandStyle ? (1.4f + 2.8f * (1.0f - T) + 0.8f * absolute(Wave)) : (1.1f + 2.4f * (1.0f - T) + 0.7f * absolute(Wave))) * WidthScale;
-		const vec2 Side = vec2(Dir.y, -Dir.x) * Wave * (SandStyle ? 2.2f : 2.8f) * WidthScale;
-
-		pGraphics->SetColor(FacetColor.WithAlpha(FacetColor.a * (0.85f + 0.25f * std::sin(TicksHead * 0.09f + i))));
-		DrawLaserShard(pGraphics, Center + Side, ShardDir, HalfLength, HalfWidth);
-		DrawLaserShard(pGraphics, Center - Side * 0.55f, normalize(rotate(Dir, -AngleOffset * 0.72f)), HalfLength * 0.72f, HalfWidth * 0.75f);
-
-		pGraphics->SetColor(CoreColor.WithAlpha(CoreColor.a * 1.35f));
-		DrawLaserShard(pGraphics, Center + Side * 0.45f, Dir, HalfLength * 0.52f, HalfWidth * 0.42f);
-	}
-
-	pGraphics->QuadsEnd();
-	pGraphics->BlendNormal();
-}
-
-void RenderCrystalLaserHead(IGraphics *pGraphics, vec2 From, vec2 Pos, const ColorRGBA &OuterColor, const ColorRGBA &InnerColor, float WidthScale, float TicksHead, const SCrystalLaserGeometry &Geometry)
-{
-	if(Geometry.m_Len <= 0.0f)
-		return;
-
-	const vec2 Dir = Geometry.m_Dir;
-	const bool SandStyle = Geometry.m_SandStyle;
-	const float Pulse = 0.72f + 0.28f * std::sin(TicksHead * 0.28f + 0.8f);
-	const ColorRGBA StyleTint = SandStyle ? ColorRGBA(0.96f, 0.82f, 0.52f, 1.0f) : ColorRGBA(0.82f, 0.97f, 1.00f, 1.0f);
-	const ColorRGBA HeadGlowColor = BlendColor(OuterColor, StyleTint, SandStyle ? 0.76f : 0.86f).WithAlpha(OuterColor.a * (SandStyle ? (0.20f + 0.13f * Pulse) : (0.24f + 0.16f * Pulse)));
-	const ColorRGBA HeadColor = BlendColor(InnerColor, StyleTint, SandStyle ? 0.78f : 0.88f).WithAlpha(InnerColor.a * (SandStyle ? (0.34f + 0.14f * Pulse) : (0.42f + 0.18f * Pulse)));
-	const ColorRGBA SparkColor = BlendColor(OuterColor, SandStyle ? ColorRGBA(0.98f, 0.92f, 0.74f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), SandStyle ? 0.68f : 0.78f).WithAlpha(OuterColor.a * (SandStyle ? (0.22f + 0.12f * Pulse) : (0.28f + 0.16f * Pulse)));
-
-	pGraphics->TextureClear();
-	pGraphics->BlendAdditive();
-	pGraphics->QuadsBegin();
-
-	pGraphics->SetColor(HeadGlowColor);
-	DrawLaserShard(pGraphics, Pos - Dir * (2.5f * WidthScale), Dir, (10.0f + Pulse * 4.0f) * WidthScale, (4.0f + 1.3f * Pulse) * WidthScale);
-
-	pGraphics->SetColor(HeadColor);
-	for(int i = 0; i < 6; ++i)
-	{
-		const float AngleOffset = -58.0f + i * 23.0f + std::sin(TicksHead * 0.13f + i) * (SandStyle ? 3.5f : 5.0f);
-		const vec2 ShardDir = normalize(rotate(Dir, AngleOffset));
-		DrawLaserShard(pGraphics, Pos - Dir * (1.8f * WidthScale), ShardDir, (SandStyle ? (8.0f + Pulse * 3.2f) : (9.5f + Pulse * 4.5f)) * WidthScale, (SandStyle ? (2.3f + 0.9f * Pulse) : (1.9f + 0.8f * Pulse)) * WidthScale);
-	}
-
-	pGraphics->SetColor(SparkColor);
-	DrawLaserShard(pGraphics, Pos - Dir * (2.8f * WidthScale), Dir, (8.5f + 3.0f * Pulse) * WidthScale, (2.5f + 0.8f * Pulse) * WidthScale);
-	DrawLaserShard(pGraphics, Pos - Dir * (2.0f * WidthScale), vec2(-Dir.y, Dir.x), (6.0f + 1.8f * Pulse) * WidthScale, (1.4f + 0.5f * Pulse) * WidthScale);
-	DrawLaserShard(pGraphics, Pos - Dir * (1.3f * WidthScale), normalize(rotate(Dir, 90.0f)), (4.4f + 1.6f * Pulse) * WidthScale, (0.9f + 0.4f * Pulse) * WidthScale);
-
-	pGraphics->QuadsEnd();
-	pGraphics->BlendNormal();
-}
-
-} // namespace
-
-void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId)
+void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId, const CScreenRect &ScreenRect)
 {
 	int CurWeapon = std::clamp(pCurrent->m_Type, 0, NUM_WEAPONS - 1);
 
@@ -193,7 +50,7 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId)
 		LocalPlayerInGame = GameClient()->m_aClients[GameClient()->m_Snap.m_pLocalInfo->m_ClientId].m_Team != TEAM_SPECTATORS;
 
 	static float s_LastGameTickTime = Client()->GameTickTime(g_Config.m_ClDummy);
-	if(GameClient()->m_Snap.m_pGameInfoObj && !(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED))
+	if(!GameClient()->IsWorldPaused() && !GameClient()->IsDemoPlaybackPaused())
 		s_LastGameTickTime = Client()->GameTickTime(g_Config.m_ClDummy);
 
 	bool IsOtherTeam = (pCurrent->m_ExtraInfo && pCurrent->m_Owner >= 0 && GameClient()->IsOtherTeam(pCurrent->m_Owner));
@@ -201,7 +58,7 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId)
 	int PredictionTick = Client()->GetPredictionTick();
 
 	float Ct;
-	if(GameClient()->Predict() && GameClient()->AntiPingGrenade() && LocalPlayerInGame && !IsOtherTeam)
+	if(GameClient()->m_FastPractice.IsPracticeParticipant(pCurrent->m_Owner) || (GameClient()->Predict() && GameClient()->AntiPingGrenade() && LocalPlayerInGame && !IsOtherTeam)) // bestclient
 		Ct = ((float)(PredictionTick - 1 - pCurrent->m_StartTick) + Client()->PredIntraGameTick(g_Config.m_ClDummy)) / (float)Client()->GameTickSpeed();
 	else
 		Ct = (Client()->PrevGameTick(g_Config.m_ClDummy) - pCurrent->m_StartTick) / (float)Client()->GameTickSpeed() + s_LastGameTickTime;
@@ -229,8 +86,12 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId)
 	}
 
 	vec2 Pos = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, Ct);
+	if(!ScreenRect.Inside(Pos))
+		return;
+	// bestclient
 	if(!GameClient()->OptimizerAllowRenderPos(Pos))
 		return;
+	// bestclient
 	vec2 PrevPos = CalcPos(pCurrent->m_StartPos, pCurrent->m_StartVel, Curvature, Speed, Ct - 0.001f);
 
 	float Alpha = 1.f;
@@ -245,22 +106,13 @@ void CItems::RenderProjectile(const CProjectileData *pCurrent, int ItemId)
 	// don't check for validity of the projectile for the current weapon here, so particle effects are rendered for mod compatibility
 	if(CurWeapon == WEAPON_GRENADE)
 	{
-		GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, 0.0f);
+		// bestclient
+		if(!GameClient()->m_WeaponVfx.RenderRocketTrail(*pCurrent, Ct, Curvature, Speed, Alpha))
+			GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, 0.0f);
+		// bestclient
 		static float s_Time = 0.0f;
 		static float s_LastLocalTime = LocalTime();
-
-		if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-		{
-			const IDemoPlayer::CInfo *pInfo = DemoPlayer()->BaseInfo();
-			if(!pInfo->m_Paused)
-				s_Time += (LocalTime() - s_LastLocalTime) * pInfo->m_Speed;
-		}
-		else
-		{
-			if(GameClient()->m_Snap.m_pGameInfoObj && !(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED))
-				s_Time += LocalTime() - s_LastLocalTime;
-		}
-
+		s_Time += (LocalTime() - s_LastLocalTime) * GameClient()->GetAnimationPlaybackSpeed();
 		Graphics()->QuadsSetRotation(s_Time * pi * 2 * 2 + ItemId);
 		s_LastLocalTime = LocalTime();
 	}
@@ -288,13 +140,15 @@ void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCu
 	int QuadOffset = 2;
 	float IntraTick = IsPredicted ? Client()->PredIntraGameTick(g_Config.m_ClDummy) : Client()->IntraGameTick(g_Config.m_ClDummy);
 	vec2 Pos = mix(vec2(pPrev->m_X, pPrev->m_Y), vec2(pCurrent->m_X, pCurrent->m_Y), IntraTick);
+	// bestclient
 	if(!GameClient()->OptimizerAllowRenderPos(Pos))
 		return;
-	if(pCurrent->m_Type == POWERUP_HEALTH)
+	if(pCurrent->m_Type == POWERUP_HEALTH || pCurrent->m_Type == POWERUP_FREEZE)
 	{
 		QuadOffset = m_PickupHealthOffset;
 		Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpritePickupHealth);
 	}
+	// bestclient
 	else if(pCurrent->m_Type == POWERUP_ARMOR)
 	{
 		QuadOffset = m_PickupArmorOffset;
@@ -319,6 +173,10 @@ void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCu
 	{
 		QuadOffset = m_aPickupWeaponArmorOffset[pCurrent->m_Type - POWERUP_ARMOR_SHOTGUN];
 		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeaponArmor[pCurrent->m_Type - POWERUP_ARMOR_SHOTGUN]);
+	}
+	else
+	{
+		return;
 	}
 	Graphics()->QuadsSetRotation(0);
 	Graphics()->SetColor(1.f, 1.f, 1.f, 1.f);
@@ -357,17 +215,7 @@ void CItems::RenderPickup(const CNetObj_Pickup *pPrev, const CNetObj_Pickup *pCu
 	static float s_Time = 0.0f;
 	static float s_LastLocalTime = LocalTime();
 	float Offset = Pos.y / 32.0f + Pos.x / 32.0f;
-	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
-	{
-		const IDemoPlayer::CInfo *pInfo = DemoPlayer()->BaseInfo();
-		if(!pInfo->m_Paused)
-			s_Time += (LocalTime() - s_LastLocalTime) * pInfo->m_Speed;
-	}
-	else
-	{
-		if(GameClient()->m_Snap.m_pGameInfoObj && !(GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED))
-			s_Time += LocalTime() - s_LastLocalTime;
-	}
+	s_Time += (LocalTime() - s_LastLocalTime) * GameClient()->GetAnimationPlaybackSpeed();
 	Pos += direction(s_Time * 2.0f + Offset) * 2.5f;
 	s_LastLocalTime = LocalTime();
 
@@ -387,8 +235,6 @@ void CItems::RenderFlags()
 void CItems::RenderFlag(const CNetObj_Flag *pPrev, const CNetObj_Flag *pCurrent, const CNetObj_GameData *pPrevGameData, const CNetObj_GameData *pCurGameData)
 {
 	vec2 Pos = mix(vec2(pPrev->m_X, pPrev->m_Y), vec2(pCurrent->m_X, pCurrent->m_Y), Client()->IntraGameTick(g_Config.m_ClDummy));
-	if(!GameClient()->OptimizerAllowRenderPos(Pos))
-		return;
 	if(pCurGameData)
 	{
 		int FlagCarrier = (pCurrent->m_Team == TEAM_RED) ? pCurGameData->m_FlagCarrierRed : pCurGameData->m_FlagCarrierBlue;
@@ -402,6 +248,11 @@ void CItems::RenderFlag(const CNetObj_Flag *pPrev, const CNetObj_Flag *pCurrent,
 				(pCurrent->m_Team == TEAM_BLUE && pPrevGameData->m_FlagCarrierBlue != pCurGameData->m_FlagCarrierBlue)))
 			Pos = vec2(pCurrent->m_X, pCurrent->m_Y);
 	}
+
+	// bestclient
+	if(!GameClient()->OptimizerAllowRenderPos(Pos))
+		return;
+	// bestclient
 
 	float Size = 42.0f;
 	int QuadOffset;
@@ -420,10 +271,15 @@ void CItems::RenderFlag(const CNetObj_Flag *pPrev, const CNetObj_Flag *pCurrent,
 	Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, QuadOffset, Pos.x, Pos.y - Size * 0.75f);
 }
 
+// bestclient
+void CItems::RenderLaserData(const CLaserData *pCurrent)
+{
+	RenderLaser(pCurrent, false);
+}
+// bestclient
+
 void CItems::RenderLaser(const CLaserData *pCurrent, bool IsPredicted)
 {
-	if(!GameClient()->OptimizerAllowRenderPos((pCurrent->m_From + pCurrent->m_To) * 0.5f))
-		return;
 	int Type = std::clamp(pCurrent->m_Type, -1, NUM_LASERTYPES - 1);
 	int ColorIn, ColorOut;
 	switch(Type)
@@ -470,8 +326,12 @@ void CItems::RenderLaser(const CLaserData *pCurrent, bool IsPredicted)
 
 	float Alpha = IsOtherTeam ? g_Config.m_ClShowOthersAlpha / 100.0f : 1.f;
 
-	const ColorRGBA OuterColor = color_cast<ColorRGBA>(ColorHSLA(ColorOut).WithAlpha(Alpha));
-	const ColorRGBA InnerColor = color_cast<ColorRGBA>(ColorHSLA(ColorIn).WithAlpha(Alpha));
+	// bestclient
+	ColorRGBA Door;
+	const bool TrainingDoor = Type == LASERTYPE_DOOR && GameClient()->m_Training.DoorColor(pCurrent->m_SwitchNumber, pCurrent->m_From, pCurrent->m_To, Door);
+	const ColorRGBA OuterColor = TrainingDoor ? Door : color_cast<ColorRGBA>(ColorHSLA(ColorOut).WithAlpha(Alpha));
+	const ColorRGBA InnerColor = TrainingDoor ? ColorRGBA(0.55f + Door.r * 0.45f, 0.55f + Door.g * 0.45f, 0.55f + Door.b * 0.45f, Alpha) : color_cast<ColorRGBA>(ColorHSLA(ColorIn).WithAlpha(Alpha));
+	// bestclient
 
 	float Ticks;
 	float TicksHead = Client()->GameTick(g_Config.m_ClDummy);
@@ -496,17 +356,20 @@ void CItems::RenderLaser(const CLaserData *pCurrent, bool IsPredicted)
 		TicksHead *= (((pCurrent->m_Subtype >> 1) % 3) * 4.0f) + 1;
 		TicksHead *= (pCurrent->m_Subtype & 1) ? -1 : 1;
 	}
-	RenderLaser(pCurrent->m_From, pCurrent->m_To, OuterColor, InnerColor, Ticks, TicksHead, Type);
+	// bestclient
+	if(!GameClient()->OptimizerAllowRenderPos((pCurrent->m_From + pCurrent->m_To) * 0.5f))
+		return;
+	// bestclient
+	RenderLaser(pCurrent->m_From, pCurrent->m_To, OuterColor, InnerColor, Ticks, TicksHead, Type, TrainingDoor); // bestclient
 }
 
-void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA InnerColor, float TicksBody, float TicksHead, int Type) const
+void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA InnerColor, float TicksBody, float TicksHead, int Type, bool TrainingDoor) const // bestclient
 {
 	float Len = distance(Pos, From);
-	const bool CrystalLaser = UseCrystalLaser(Type);
-	float CrystalBodyScale = 1.0f;
-	float CrystalHeadScale = 1.0f;
-	SCrystalLaserGeometry CrystalGeometry;
-	const bool HasCrystalGeometry = CrystalLaser && BuildCrystalLaserGeometry(From, Pos, Len, Type, CrystalGeometry);
+	// bestclient
+	if(GameClient()->m_WeaponVfx.RenderWeaponLaser(From, Pos, OuterColor, InnerColor, TicksBody, TicksHead, Type))
+		return;
+	// bestclient
 
 	if(Len > 0)
 	{
@@ -531,10 +394,6 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 		}
 		a = std::clamp(a, 0.0f, 1.0f);
 		float Ia = 1 - a;
-		// Keep a small minimum scale so the style does not disappear too early
-		// on servers with aggressive laser timing (e.g. FNG tune settings).
-		CrystalBodyScale = maximum(Ia, 0.12f);
-		CrystalHeadScale = maximum(Ia, 0.32f);
 
 		Graphics()->TextureClear();
 		Graphics()->QuadsBegin();
@@ -560,11 +419,6 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 		Graphics()->QuadsDrawFreeform(&Freeform, 1);
 
 		Graphics()->QuadsEnd();
-
-		if(HasCrystalGeometry)
-		{
-			RenderCrystalLaserBody(Graphics(), From, Pos, OuterColor, InnerColor, CrystalBodyScale, TicksHead, CrystalGeometry);
-		}
 	}
 
 	// render head
@@ -572,10 +426,17 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 	{
 		Graphics()->TextureClear();
 		Graphics()->QuadsSetRotation(0);
-		Graphics()->SetColor(OuterColor);
-		Graphics()->RenderQuadContainerEx(m_ItemsQuadContainerIndex, m_DoorHeadOffset, 1, Pos.x - 8.0f, Pos.y - 8.0f);
-		Graphics()->SetColor(InnerColor);
-		Graphics()->RenderQuadContainerEx(m_ItemsQuadContainerIndex, m_DoorHeadOffset, 1, Pos.x - 6.0f, Pos.y - 6.0f, 6.f / 8.f, 6.f / 8.f);
+		// bestclient
+		auto Endpoint = [&](vec2 Center) {
+			Graphics()->SetColor(OuterColor);
+			Graphics()->RenderQuadContainerEx(m_ItemsQuadContainerIndex, m_DoorHeadOffset, 1, Center.x - 8.0f, Center.y - 8.0f);
+			Graphics()->SetColor(InnerColor);
+			Graphics()->RenderQuadContainerEx(m_ItemsQuadContainerIndex, m_DoorHeadOffset, 1, Center.x - 6.0f, Center.y - 6.0f, 6.f / 8.f, 6.f / 8.f);
+		};
+		Endpoint(Pos);
+		if(TrainingDoor && Len > 0)
+			Endpoint(From);
+		// bestclient
 	}
 	else if(Type == LASERTYPE_DRAGGER)
 	{
@@ -626,11 +487,6 @@ void CItems::RenderLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA In
 		Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, m_aParticleSplatOffset[CurParticle], Pos.x, Pos.y);
 		Graphics()->SetColor(InnerColor);
 		Graphics()->RenderQuadContainerAsSprite(m_ItemsQuadContainerIndex, m_aParticleSplatOffset[CurParticle], Pos.x, Pos.y, 20.f / 24.f, 20.f / 24.f);
-
-		if(HasCrystalGeometry)
-		{
-			RenderCrystalLaserHead(Graphics(), From, Pos, OuterColor, InnerColor, CrystalHeadScale, TicksHead, CrystalGeometry);
-		}
 	}
 }
 
@@ -639,6 +495,10 @@ void CItems::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
+	// bestclient
+	if(GameClient()->m_Training.Active())
+		GameClient()->m_Training.RenderWorld();
+	// bestclient
 	bool IsSuper = GameClient()->IsLocalCharSuper();
 	int Ticks = Client()->GameTick(g_Config.m_ClDummy) % Client()->GameTickSpeed();
 	bool BlinkingPickup = (Ticks % 22) < 4;
@@ -648,47 +508,88 @@ void CItems::OnRender()
 	bool BlinkingProjEx = (Ticks % 6) < 2;
 	bool BlinkingLight = (Ticks % 6) < 2;
 	int SwitcherTeam = GameClient()->SwitchStateTeam();
-	int DraggerStartTick = maximum((Client()->GameTick(g_Config.m_ClDummy) / 7) * 7, Client()->GameTick(g_Config.m_ClDummy) - 4);
+	int DraggerStartTick = std::max((Client()->GameTick(g_Config.m_ClDummy) / 7) * 7, Client()->GameTick(g_Config.m_ClDummy) - 4);
 	int GunStartTick = (Client()->GameTick(g_Config.m_ClDummy) / 7) * 7;
 
 	bool UsePredicted = GameClient()->Predict() && GameClient()->AntiPingGunfire();
-	auto &aSwitchers = GameClient()->Switchers();
-	const bool HideTeeShots = GameClient()->m_DrawMode.HideTees();
-	if(UsePredicted)
+	// bestclient
+	auto &Practice = GameClient()->m_FastPractice;
+	auto &aSwitchers = Practice.Active() ? Practice.PracticeWorld().Switchers() : GameClient()->Switchers();
+	if(Practice.Active())
 	{
-		for(auto *pProj = (CProjectile *)GameClient()->m_PrevPredictedWorld.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pProj && !HideTeeShots; pProj = (CProjectile *)pProj->NextEntity())
+		if(auto *pChar = Practice.PracticeWorld().GetCharacterById(Practice.ControlledPracticeId()))
+		{
+			IsSuper = pChar->IsSuper();
+			const int Target = GameClient()->ViewSpecInfo().m_SpectatorId;
+			const int Team = Practice.Spectating() && Target >= 0 ? Practice.PracticeWorld().m_Teams.Team(Target) : pChar->Team();
+			SwitcherTeam = std::clamp(Team, 0, NUM_DDRACE_TEAMS - 1);
+		}
+	}
+	// bestclient
+
+	CScreenRect ScreenRectLaser = Graphics()->GetScreenBounds(); // bestclient
+	CScreenRect ScreenRectProjectile = ScreenRectLaser;
+	CScreenRect ScreenRectPickup = ScreenRectLaser;
+
+	constexpr float TileSize = 64.0f;
+	ScreenRectProjectile.Expand(TileSize);
+	ScreenRectLaser.Expand(TileSize / 2.0f);
+	ScreenRectPickup.Expand(1.75f * TileSize, 0.75f * TileSize);
+
+	auto IsLaserInside = [&](const CLaserData &LaserData) -> bool {
+		const vec2 &From = LaserData.m_From;
+		const vec2 &To = LaserData.m_To;
+		return !((From.x < ScreenRectLaser.m_TopLeft.x && To.x < ScreenRectLaser.m_TopLeft.x) || (From.x > ScreenRectLaser.m_BottomRight.x && To.x > ScreenRectLaser.m_BottomRight.x) ||
+			 (From.y < ScreenRectLaser.m_TopLeft.y && To.y < ScreenRectLaser.m_TopLeft.y) || (From.y > ScreenRectLaser.m_BottomRight.y && To.y > ScreenRectLaser.m_BottomRight.y));
+	};
+
+	if(UsePredicted || Practice.Active()) // bestclient
+	{
+		// bestclient
+		CGameWorld &PrevWorld = GameClient()->m_FastPractice.Active() ? GameClient()->m_FastPractice.PracticePrevWorld() : GameClient()->m_PrevPredictedWorld;
+		// bestclient
+		for(auto *pProj = (CProjectile *)PrevWorld.FindFirst(CGameWorld::ENTTYPE_PROJECTILE); pProj; pProj = (CProjectile *)pProj->NextEntity())
 		{
 			if(!IsSuper && pProj->m_Number > 0 && pProj->m_Number < (int)aSwitchers.size() && !aSwitchers[pProj->m_Number].m_aStatus[SwitcherTeam] && (pProj->m_Explosive ? BlinkingProjEx : BlinkingProj))
 				continue;
 
 			CProjectileData Data = pProj->GetData();
-			RenderProjectile(&Data, pProj->GetId());
+			RenderProjectile(&Data, pProj->GetId(), ScreenRectProjectile);
 		}
-		for(CEntity *pEnt = GameClient()->m_PrevPredictedWorld.FindFirst(CGameWorld::ENTTYPE_LASER); pEnt && !HideTeeShots; pEnt = pEnt->NextEntity())
+		for(CEntity *pEnt = PrevWorld.FindFirst(CGameWorld::ENTTYPE_LASER); pEnt; pEnt = pEnt->NextEntity())
 		{
 			auto *const pLaser = dynamic_cast<CLaser *>(pEnt);
 			if(!pLaser || pLaser->GetOwner() < 0 || !GameClient()->m_aClients[pLaser->GetOwner()].m_IsPredictedLocal)
 				continue;
 			CLaserData Data = pLaser->GetData();
+			if(!IsLaserInside(Data))
+				continue;
 			RenderLaser(&Data, true);
 		}
-		for(auto *pPickup = (CPickup *)GameClient()->m_PrevPredictedWorld.FindFirst(CGameWorld::ENTTYPE_PICKUP); pPickup; pPickup = (CPickup *)pPickup->NextEntity())
+	}
+
+	// bestclient
+	if(UsePredicted || Practice.Active())
+	{
+		CGameWorld &PickupWorld = Practice.Active() ? Practice.PracticeWorld() : GameClient()->m_PrevPredictedWorld;
+		for(auto *pPickup = (CPickup *)PickupWorld.FindFirst(CGameWorld::ENTTYPE_PICKUP); pPickup; pPickup = (CPickup *)pPickup->NextEntity())
 		{
 			if(!IsSuper && pPickup->m_Layer == LAYER_SWITCH && pPickup->m_Number > 0 && pPickup->m_Number < (int)aSwitchers.size() && !aSwitchers[pPickup->m_Number].m_aStatus[SwitcherTeam] && BlinkingPickup)
 				continue;
-
-			if(pPickup->InDDNetTile())
-			{
-				if(auto *pPrev = (CPickup *)GameClient()->m_PrevPredictedWorld.GetEntity(pPickup->GetId(), CGameWorld::ENTTYPE_PICKUP))
-				{
-					CNetObj_Pickup Data, Prev;
-					pPickup->FillInfo(&Data);
-					pPrev->FillInfo(&Prev);
-					RenderPickup(&Prev, &Data, true, pPickup->Flags());
-				}
-			}
+			if(!pPickup->InDDNetTile() && !Practice.Active())
+				continue;
+			if(Practice.Active() && !ScreenRectPickup.Inside(pPickup->GetPos()))
+				continue;
+			auto *pPrev = Practice.Active() && pPickup->InDDNetTile() ? static_cast<CPickup *>(Practice.PracticePrevWorld().GetEntity(pPickup->GetId(), CGameWorld::ENTTYPE_PICKUP)) : pPickup;
+			CNetObj_Pickup Data, Prev;
+			pPickup->FillInfo(&Data);
+			(pPrev ? pPrev : pPickup)->FillInfo(&Prev);
+			RenderPickup(&Prev, &Data, true, pPickup->Flags());
 		}
 	}
+	if(Practice.Active())
+		Practice.RenderMapDoors();
+	// bestclient
 
 	for(const CSnapEntities &Ent : GameClient()->SnapEntities())
 	{
@@ -722,15 +623,21 @@ void CItems::OnRender()
 						continue;
 				}
 			}
-			RenderProjectile(&Data, Item.m_Id);
+			RenderProjectile(&Data, Item.m_Id, ScreenRectProjectile);
 		}
 		else if(Item.m_Type == NETOBJTYPE_PICKUP || Item.m_Type == NETOBJTYPE_DDNETPICKUP)
 		{
 			CPickupData Data = ExtractPickupInfo(Item.m_Type, pData, pEntEx);
+			if(!ScreenRectPickup.Inside(Data.m_Pos))
+				continue;
 			bool Inactive = !IsSuper && Data.m_SwitchNumber > 0 && Data.m_SwitchNumber < (int)aSwitchers.size() && !aSwitchers[Data.m_SwitchNumber].m_aStatus[SwitcherTeam];
 
 			if(Inactive && BlinkingPickup)
 				continue;
+			// bestclient
+			if(GameClient()->m_FastPractice.Active() && GameClient()->m_FastPractice.HasPracticePickup(Item.m_Id, Data))
+				continue;
+			// bestclient
 			if(UsePredicted)
 			{
 				auto *pPickup = (CPickup *)GameClient()->m_GameWorld.FindMatch(Item.m_Id, Item.m_Type, pData);
@@ -753,6 +660,12 @@ void CItems::OnRender()
 			CLaserData Data = ExtractLaserInfo(Item.m_Type, pData, &GameClient()->m_GameWorld, pEntEx);
 			if(HideTeeShots && (Data.m_Type == LASERTYPE_RIFLE || Data.m_Type == LASERTYPE_SHOTGUN))
 				continue;
+			// bestclient
+			if(Practice.Active() && ((Data.m_Type == LASERTYPE_DOOR && Practice.HasMapDoor(Data)) || (Data.m_Type == LASERTYPE_DRAGGER && Practice.HasDragger(Item.m_Id, Data))))
+				continue;
+			// bestclient
+			if(!IsLaserInside(Data))
+				continue;
 			bool Inactive = !IsSuper && Data.m_SwitchNumber > 0 && Data.m_SwitchNumber < (int)aSwitchers.size() && !aSwitchers[Data.m_SwitchNumber].m_aStatus[SwitcherTeam];
 
 			bool IsEntBlink = false;
@@ -774,6 +687,11 @@ void CItems::OnRender()
 			}
 			else if(Data.m_Type == LASERTYPE_DOOR)
 			{
+				// bestclient
+				ColorRGBA Door;
+				if(Inactive && GameClient()->m_Training.DoorColor(Data.m_SwitchNumber, Data.m_From, Data.m_To, Door))
+					continue;
+				// bestclient
 				if(Data.m_Predict && (Inactive || IsSuper))
 				{
 					Data.m_From.x = Data.m_To.x;
@@ -826,6 +744,9 @@ void CItems::OnInit()
 	Graphics()->GetSpriteScale(SPRITE_PICKUP_ARMOR, ScaleX, ScaleY);
 	Graphics()->QuadsSetSubset(0, 0, 1, 1);
 	m_PickupArmorOffset = Graphics()->QuadContainerAddSprite(m_ItemsQuadContainerIndex, 64.f * ScaleX, 64.f * ScaleY);
+	Graphics()->GetSpriteScale(SPRITE_PICKUP_FREEZE, ScaleX, ScaleY);
+	Graphics()->QuadsSetSubset(0, 0, 1, 1);
+	m_PickupFreezeOffset = Graphics()->QuadContainerAddSprite(m_ItemsQuadContainerIndex, 64.f * ScaleX, 64.f * ScaleY);
 
 	for(int i = 0; i < NUM_WEAPONS; ++i)
 	{
@@ -872,6 +793,10 @@ void CItems::OnInit()
 
 void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyTick)
 {
+	// bestclient
+	if(pCurrent->m_Type == WEAPON_GRENADE && g_Config.m_BcRocketGlow && g_Config.m_BcRocketGlowPower > 0)
+		return;
+	// bestclient
 	bool LocalPlayerInGame = false;
 
 	if(GameClient()->m_Snap.m_pLocalInfo)
@@ -919,10 +844,10 @@ void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyT
 
 	float T = Pt;
 	if(DestroyTick >= 0)
-		T = minimum(Pt, ((float)(DestroyTick - 1 - pCurrent->m_StartTick) + Client()->PredIntraGameTick(g_Config.m_ClDummy)) / (float)Client()->GameTickSpeed());
+		T = std::min(Pt, ((float)(DestroyTick - 1 - pCurrent->m_StartTick) + Client()->PredIntraGameTick(g_Config.m_ClDummy)) / (float)Client()->GameTickSpeed());
 
 	float MinTrailSpan = 0.4f * ((pCurrent->m_Type == WEAPON_GRENADE) ? 0.5f : 0.25f);
-	float Step = maximum(Client()->FrameTimeAverage(), (pCurrent->m_Type == WEAPON_GRENADE) ? 0.02f : 0.01f);
+	float Step = std::max(Client()->FrameTimeAverage(), (pCurrent->m_Type == WEAPON_GRENADE) ? 0.02f : 0.01f);
 	for(int i = 1 + (int)(Gt / Step); i < (int)(T / Step); i++)
 	{
 		float t = Step * (float)i + 0.4f * Step * random_float(-0.5f, 0.5f);
@@ -931,7 +856,7 @@ void CItems::ReconstructSmokeTrail(const CProjectileData *pCurrent, int DestroyT
 		vec2 Vel = Pos - PrevPos;
 		float TimePassed = Pt - t;
 		if(Pt - MinTrailSpan > 0.01f)
-			TimePassed = minimum(TimePassed, (TimePassed - MinTrailSpan) / (Pt - MinTrailSpan) * (MinTrailSpan * 0.5f) + MinTrailSpan);
+			TimePassed = std::min(TimePassed, (TimePassed - MinTrailSpan) / (Pt - MinTrailSpan) * (MinTrailSpan * 0.5f) + MinTrailSpan);
 		// add particle for this projectile
 		if(pCurrent->m_Type == WEAPON_GRENADE)
 			GameClient()->m_Effects.SmokeTrail(Pos, Vel * -1, Alpha, TimePassed);

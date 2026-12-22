@@ -61,6 +61,7 @@ public:
 	void OnConsoleInit() override;
 	void OnReset() override;
 	void OnRelease() override;
+	void InitEmptyTexts();
 	void OnRender() override;
 	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
 	bool OnInput(const IInput::CEvent &Event) override;
@@ -95,7 +96,6 @@ private:
 	void RenderTabs(CUIRect TabBar);
 	void RenderPlayersTab(CUIRect View);
 	void RenderPlayerActions(CUIRect View);
-	void RenderPlayerListAndInfo(CUIRect View);
 	void RenderPlayerInfo(CUIRect View, int ClientId);
 	void RenderTunings(CUIRect View);
 	void RenderLogs(CUIRect View);
@@ -124,6 +124,8 @@ private:
 	CLineInputBuffered<16> m_ActionDurationInput;
 
 	std::deque<SLogLine> m_RconLogLines;
+	bool m_LogStickToBottom = true;
+	bool m_LogScrollToBottomPending = false;
 
 	CButtonContainer m_TabPlayersButton;
 	CButtonContainer m_TabTuningsButton;
@@ -146,6 +148,8 @@ private:
 	CButtonContainer m_ForceUnpauseButton;
 	CButtonContainer m_SpectateButton;
 	CButtonContainer m_UnspectateButton;
+	CButtonContainer m_CheckButton;
+	CButtonContainer m_UncheckButton;
 	CButtonContainer m_TeleportButton;
 	CButtonContainer m_TeleportToPlayerButton;
 

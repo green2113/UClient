@@ -6,6 +6,7 @@
 
 #include <generated/protocol.h>
 
+#include <game/client/components/bestclient/fast_practice.h> // bestclient
 #include <game/client/pickup_data.h>
 #include <game/collision.h>
 #include <game/mapitems.h>
@@ -31,7 +32,7 @@ void CPickup::Tick()
 			// player picked us up, is someone was hooking us, let them go
 			switch(m_Type)
 			{
-			case POWERUP_HEALTH:
+			case POWERUP_FREEZE:
 				if(!GameWorld()->m_WorldConfig.m_PredictDDRace)
 					continue;
 				if(pChr->Freeze())
@@ -67,7 +68,7 @@ void CPickup::Tick()
 			case POWERUP_ARMOR_SHOTGUN:
 				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
 					continue;
-				if(pChr->Team() == TEAM_SUPER)
+				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
 					continue;
 				if(pChr->GetWeaponGot(WEAPON_SHOTGUN))
 				{
@@ -83,7 +84,7 @@ void CPickup::Tick()
 			case POWERUP_ARMOR_GRENADE:
 				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
 					continue;
-				if(pChr->Team() == TEAM_SUPER)
+				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
 					continue;
 				if(pChr->GetWeaponGot(WEAPON_GRENADE))
 				{
@@ -99,7 +100,7 @@ void CPickup::Tick()
 			case POWERUP_ARMOR_NINJA:
 				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
 					continue;
-				if(pChr->Team() == TEAM_SUPER)
+				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
 					continue;
 				pChr->SetNinjaActivationDir(vec2(0, 0));
 				pChr->SetNinjaActivationTick(-500);
@@ -109,7 +110,7 @@ void CPickup::Tick()
 			case POWERUP_ARMOR_LASER:
 				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
 					continue;
-				if(pChr->Team() == TEAM_SUPER)
+				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
 					continue;
 				if(pChr->GetWeaponGot(WEAPON_LASER))
 				{
@@ -126,6 +127,10 @@ void CPickup::Tick()
 				if(m_Subtype >= 0 && m_Subtype < NUM_WEAPONS && (!pChr->GetWeaponGot(m_Subtype) || pChr->GetWeaponAmmo(m_Subtype) != -1))
 				{
 					pChr->GiveWeapon(m_Subtype);
+					// bestclient
+					if(GameWorld()->m_pFastPractice)
+						GameWorld()->m_pFastPractice->OnWeaponPickup(pChr, m_Subtype);
+					// bestclient
 
 					if(GameWorld()->m_WorldConfig.m_IsDDRace && GameWorld()->m_WorldConfig.m_PredictDDRace)
 					{

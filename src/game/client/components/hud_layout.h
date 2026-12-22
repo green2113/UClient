@@ -6,12 +6,8 @@
 
 class IConsole;
 class IConfigManager;
+class ITextRender;
 
-// Shared position/scale/enabled storage for HUD modules that can be repositioned
-// with the HUD editor (see bestclient/hud_editor.h). Every module gets a slot here
-// even if no editor/renderer wires it up yet, so adding a new draggable HUD element
-// later only needs: a case in the enum below (already reserved), a rect getter +
-// preview renderer in the owning component, and one line in CHudEditor::CollectModuleVisuals.
 namespace HudLayout
 {
 
@@ -40,6 +36,10 @@ namespace HudLayout
 		MODULE_KEYSTROKES_MOUSE,
 		MODULE_DUMMY_ACTIONS,
 		MODULE_NOTIFY_BACK,
+		MODULE_SWAP_TIMER,
+		MODULE_EDGE_INFO,
+		MODULE_PLAYER_STATE, // bestclient
+		MODULE_WATERMARK, // bestclient
 		MODULE_COUNT,
 	};
 
@@ -52,6 +52,7 @@ namespace HudLayout
 		bool m_Enabled;
 		bool m_BackgroundEnabled;
 		unsigned m_BackgroundColor;
+		int m_Alpha;
 	};
 
 	struct SModuleRect
@@ -70,17 +71,15 @@ namespace HudLayout
 	{
 		POSITION_MODE_TOP_LEFT = 0,
 		POSITION_MODE_BOTTOM_RIGHT,
+		POSITION_MODE_WATERMARK_ANCHOR, // bestclient
 	};
 
-	// Modules whose position/scale/enabled state can be edited in the HUD editor.
-	bool IsEditableModule(EModule Module);
+	bool IsEditorModule(EModule Module);
+	bool IsPersistedModule(EModule Module);
+	const char *Id(EModule Module);
 	const char *Name(EModule Module);
-	// Resolves a module's layout for the given HUD canvas size: dynamic aspect-relative
-	// default position until the user drags it once, then the stored runtime position.
+	EModule ModuleFromId(const char *pId);
 	SModuleLayout Get(EModule Module, float HudWidth, float HudHeight);
-	// The layout a module would have if it had never been overridden (position, scale
-	// and everything else), regardless of its *current* stored position/scale. Used by
-	// the HUD editor as the target for animated "reset position"/"reset scale".
 	SModuleLayout GetDefault(EModule Module, float HudWidth, float HudHeight);
 	bool HasRuntimeOverride(EModule Module);
 	bool HasPositionOverride(EModule Module);
@@ -88,7 +87,10 @@ namespace HudLayout
 	void SetPosition(EModule Module, float X, float Y, EPositionMode PositionMode);
 	void SetScale(EModule Module, int Scale);
 	void SetEnabled(EModule Module, bool Enabled);
+	void SetAlpha(EModule Module, int Alpha);
 	bool IsEnabled(EModule Module);
+	int Alpha(EModule Module);
+	float AlphaFactor(EModule Module);
 	void ResetPosition(EModule Module);
 	void ResetScale(EModule Module);
 	void ResetSettings(EModule Module);
@@ -96,6 +98,8 @@ namespace HudLayout
 	SModuleRect ClampRectToScreen(const SModuleRect &Rect, float HudWidth, float HudHeight);
 	float CanvasXToHud(float CanvasX, float HudWidth);
 	int BackgroundCorners(int DefaultCorners, float RectX, float RectY, float RectW, float RectH, float CanvasWidth, float CanvasHeight);
+	void TryApplyMusicPlayerLegacyPositionFix(float HudWidth, float HudHeight, ITextRender *pTextRender);
+	void SetMusicPlayerResolvedDefaultX(float HudX, float HudWidth);
 	void OnConsoleInit(IConsole *pConsole, IConfigManager *pConfigManager);
 
 } // namespace HudLayout

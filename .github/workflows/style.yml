@@ -4,31 +4,35 @@ on:
   push:
     branches-ignore:
       - gh-readonly-queue/**
-      - master
   pull_request:
   merge_group:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   check-style:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       CARGO_HTTP_MULTIPLEXING: false
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
         submodules: recursive
 
     - name: Prepare Linux
       run: |
         sudo apt-get update -y
-        sudo apt-get install ddnet-tools shellcheck tidy pkg-config cmake graphviz ninja-build python3-clang -y
+        sudo apt-get install shellcheck tidy pkg-config cmake graphviz ninja-build python3-clang python3-venv -y
         rustup default stable
-        pip3 install ruff
+        python3 -m venv "$RUNNER_TEMP/bestclient-style-venv"
+        "$RUNNER_TEMP/bestclient-style-venv/bin/python" -m pip install "ruff>=0.16,<0.17"
 
     - name: Cache dependencies
       id: cache-dependencies
-      uses: actions/cache@v4
+      uses: actions/cache@v5
       with:
         path: /home/runner/style-tools
         key: style-${{ hashFiles('.github/style-tools.sha256') }}
@@ -51,13 +55,18 @@ jobs:
         rm -rf doxygen-1.16.1
 
     - name: Cache Rust dependencies
-      uses: Swatinem/rust-cache@v2
+      uses: Swatinem/rust-cache@v2.9.2
+      with:
+          workspaces: |
+              src/mastersrv
+              src/masterping
+              ./
 
     - name: Check code style (ClangFormat)
       run: |
         export PATH=/home/runner/style-tools:$PATH
         clang-format -version
-        scripts/fix_style.py --dry-run
+        python3 scripts/fix_style.py --dry-run
 
     - name: Check documentation style (Doxygen)
       run: |
@@ -84,33 +93,40 @@ jobs:
 
     - name: Check Python code style (ruff format)
       run: |
-        ruff --version
-        ruff format
+        "$RUNNER_TEMP/bestclient-style-venv/bin/ruff" --version
+        "$RUNNER_TEMP/bestclient-style-venv/bin/ruff" format --check
 
     - name: Check Python code style (ruff check)
       run: |
-        ruff --version
-        ruff check
+        "$RUNNER_TEMP/bestclient-style-venv/bin/ruff" --version
+        "$RUNNER_TEMP/bestclient-style-venv/bin/ruff" check
+
+    - name: Check Emscripten HTML style
+      run: |
+        tidy -errors other/emscripten/index.html
 
     - name: Check header guards
-      run: scripts/check_header_guards.py
+      run: python3 scripts/check_header_guards.py
 
     - name: Unused header files
-      run: scripts/check_unused_header_files.py
+      run: python3 scripts/check_unused_header_files.py
 
     - name: Check standard header includes
-      run: scripts/check_standard_headers.py
+      run: python3 scripts/check_standard_headers.py
+
+    - name: Check alphabetical ordering
+      run: python3 scripts/tidy_alphabetical.py --dry-run
 
     - name: Check absolute includes
       run: "! grep --exclude-dir rust-bridge -rE '^#include \"(antibot|base|engine|game|steam|test)/' src/"
 
     - name: Check config variables
-      run: scripts/check_config_variables.py
+      run: python3 scripts/check_config_variables.py
 
     - name: Check commands & settings export
       run: |
-        echo "<!DOCTYPE html><html><head><title></title></head><body>" > settingscommands.html
-        scripts/export_settings_commands_table.py >> settingscommands.html
+        echo "<!DOCTYPE html><html><head><title>BestClient settings and commands</title></head><body>" > settingscommands.html
+        python3 scripts/export_settings_commands_table.py >> settingscommands.html
         echo "</body></html>" >> settingscommands.html
         tidy -errors --drop-empty-elements false settingscommands.html
 
@@ -125,26 +141,38 @@ jobs:
         fi
 
     - name: Validate languages
-      run: scripts/languages/validate.py
+      run: python3 scripts/languages/validate.py
 
     - name: Check languages
-      run: scripts/languages/update_all.py
+      run: python3 scripts/languages/update_all.py
 
-    - name: Build dilate tool
+    - name: Build dilate and map_test tools
       run: |
         mkdir release
         cd release
         cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLIENT=OFF -DDOWNLOAD_GTEST=OFF ..
-        cmake --build . --config Release --target dilate
+        cmake --build . --config Release --target dilate map_test
 
     - name: Check dilated images
-      run: scripts/check_dilate.py release data
+      run: python3 scripts/check_dilate.py release data
+
+    - name: Check maps (map_test)
+      run: |
+        set +e
+        python3 scripts/map_test.py data/maps map_test release/map_test
+        map_test_result=$?
+        set -e
+        if [ $map_test_result -ne 0 ]; then
+          echo -e "\033[31mFAILED: Map test exit code $map_test_result\033[m"
+          cat map_test/**.log
+          exit 1
+        fi
 
     - name: Build twmap tool
       run: |
         cargo install twmap-tools --git https://gitlab.com/Patiga/twmap.git/ --rev 1f192def57429a1f64ddb3ac8580744476cfdf1c --locked
 
-    - name: Check maps
+    - name: Check maps (twmap)
       run: |
         findings=$(find data -type f -name '*.map' ! -wholename 'data/maps/coverage.map' -print0 | xargs -0 ~/.cargo/bin/twmap-check-ddnet 2>&1 | \
           grep -v -E "\"data/maps/(ctf|dm).*\.map\": Time cps are missing on the map" | \

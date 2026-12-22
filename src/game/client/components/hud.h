@@ -2,8 +2,6 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #ifndef GAME_CLIENT_COMPONENTS_HUD_H
 #define GAME_CLIENT_COMPONENTS_HUD_H
-#include <base/vmath.h>
-
 #include <engine/client.h>
 #include <engine/shared/protocol.h>
 #include <engine/textrender.h>
@@ -11,10 +9,8 @@
 #include <generated/protocol.h>
 
 #include <game/client/component.h>
-#include <game/client/ui_rect.h>
-
-#include <cstdint>
-#include <vector>
+#include <game/client/render.h>
+#include <game/client/ui_rect.h> // bestclient
 
 struct SScoreInfo
 {
@@ -48,25 +44,21 @@ struct SScoreInfo
 	bool m_Initialized;
 };
 
-// Width (in HUD-pixel space, i.e. already scaled by the keystrokes atlas scale) that the
-// keyboard keystrokes overlay occupies for a given bc_keystrokes_keyboard_preset value.
-// Exposed so HudLayout can offset the mouse module's default position past the keyboard
-// without drifting into it when the keyboard preset changes.
-float GetKeystrokesKeyboardPresetWidthHudPx(int Preset);
-
 class CHud : public CComponent
 {
 	float m_Width, m_Height;
+	// bestclient
+	float m_LastHudWidth = -1.0f;
+	CUIRect m_WatermarkRect{};
+	bool m_CountersRendered = false;
+	// bestclient
 
 	int m_HudQuadContainerIndex;
 	SScoreInfo m_aScoreInfo[2];
-	float m_LastScoreHudLayoutX = 0.0f;
-	float m_LastScoreHudLayoutY = 0.0f;
 	STextContainerIndex m_FPSTextContainerIndex;
 	STextContainerIndex m_DDRaceEffectsTextContainerIndex;
 	STextContainerIndex m_PlayerAngleTextContainerIndex;
 	float m_PlayerPrevAngle;
-	float m_LastMovementInformationFontSize = -1.0f;
 	STextContainerIndex m_aPlayerSpeedTextContainers[2];
 	float m_aPlayerPrevSpeed[2];
 	int m_aPlayerSpeed[2];
@@ -79,8 +71,6 @@ class CHud : public CComponent
 	ESpeedChange m_aLastPlayerSpeedChange[2];
 	STextContainerIndex m_aPlayerPositionContainers[2];
 	float m_aPlayerPrevPosition[2];
-	int m_aLastTimeCheckpoint[MAX_CLIENTS] = {};
-	int m_TotalTimeCheckpoints = -1;
 
 	void RenderCursor();
 
@@ -95,23 +85,23 @@ class CHud : public CComponent
 	void RenderPlayerState(int ClientId);
 
 	int m_LastSpectatorCountTick;
-	class SSpectatorCountState
-	{
-	public:
-		int m_Count = 0;
-		char m_aCountBuf[16] = {};
-		char m_aaNameLines[6][MAX_NAME_LENGTH + 8] = {};
-		int m_NumNameLines = 0;
-	};
-	bool GetSpectatorCountState(SSpectatorCountState &State, bool ForcePreview);
-	CUIRect GetSpectatorCountRect(bool ForcePreview = false);
-	void RenderSpectatorCount(bool ForcePreview = false);
-	CUIRect GetDummyActionsRect(bool ForcePreview = false) const;
-	void RenderDummyActions(bool ForcePreview = false);
-	CUIRect GetMovementInformationRect(bool ForcePreview = false) const;
-	void RenderMovementInformation(bool ForcePreview = false);
+	bool m_FreezeInfoInitialized = false;
+	uint64_t m_CachedFreezeSkinRevision = 0;
+	CTeeRenderInfo m_CachedFreezeInfo;
+	int m_LastFps = -1;
+	// bestclient
+	vec2 m_LastFpsPosition;
+	float m_LastFpsFontSize = -1.0f;
+	friend class CHudModules;
+	// bestclient
+	float m_PracticeLine1Width = -1.0f;
+	float m_PracticeLine2Width = -1.0f;
+	int m_LastMovementInfoTick = -1;
+	void RenderSpectatorCount(bool ForcePreview = false); // bestclient
+	void RenderDummyActions(bool ForcePreview = false); // bestclient
+	void RenderMovementInformation(bool ForcePreview = false); // bestclient
 
-	void UpdateMovementInformationTextContainer(STextContainerIndex &TextContainer, float FontSize, float Value, float &PrevValue);
+	void UpdateMovementInformationTextContainer(STextContainerIndex &TextContainer, float FontSize, float Value, float &PrevValue, bool AllowUpdate);
 	void RenderMovementInformationTextContainer(STextContainerIndex &TextContainer, const ColorRGBA &Color, float X, float Y);
 
 	class CMovementInformation
@@ -121,103 +111,24 @@ class CHud : public CComponent
 		vec2 m_Speed;
 		float m_Angle = 0.0f;
 	};
-	class SMovementInformationState
-	{
-	public:
-		int m_ClientId = -1;
-		bool m_HasValidClientId = false;
-		bool m_PosOnly = false;
-		bool m_HasDummyInfo = false;
-		bool m_ShowPosition = false;
-		bool m_ShowCheckpoint = false;
-		bool m_ShowSpeed = false;
-		bool m_ShowAngle = false;
-		bool m_ShowDummyPos = false;
-		bool m_ShowDummySpeed = false;
-		bool m_ShowDummyAngle = false;
-		int m_Checkpoint = 0;
-		int m_TotalCheckpoints = 0;
-		CMovementInformation m_Info;
-		CMovementInformation m_DummyInfo;
-	};
 	class CMovementInformation GetMovementInformation(int ClientId, int Conn) const;
-	bool HasPlayerBelowOnSameX(int ClientId, const CMovementInformation &Info) const;
-	bool GetMovementInformationState(SMovementInformationState &State, bool ForcePreview) const;
-	float GetMovementInformationBoxHeight(const SMovementInformationState &State, float Scale) const;
-	void RenderPlayerBelowIndicator();
-	float m_PlayerBelowIndicatorPhase = 0.0f;
 
 	void RenderGameTimer();
 	void RenderPauseNotification();
 	void RenderSuddenDeath();
 
-	CUIRect GetScoreHudRect(bool ForcePreview = false) const;
-	void RenderScoreHud(bool ForcePreview = false);
+	void RenderScoreHud(bool ForcePreview = false); // bestclient
 	int m_LastLocalClientId = -1;
 
 	void RenderSpectatorHud();
 	void RenderWarmupTimer();
-	CUIRect GetLocalTimeRect(bool ForcePreview = false) const;
-	void RenderLocalTime(bool ForcePreview = false);
-	void RenderSpeedrunTimer();
-	int m_SpeedrunTimerExpiredTick;
-
-	CUIRect GetFinishPredictionRect(bool ForcePreview = false) const;
-	void RenderFinishPrediction(bool ForcePreview = false);
-
-	void GetFrozenTeamCounts(int &NumInTeam, int &NumFrozen, int &LocalTeamId, int *pNumUnfreezing = nullptr) const;
-	CUIRect GetFrozenHudRect(bool ForcePreview = false) const;
-	void RenderFrozenHud(bool ForcePreview = false);
-
-	CUIRect GetNotifyLastRect(bool ForcePreview = false) const;
-	void RenderNotifyLast(bool ForcePreview = false);
-	CUIRect GetNotifyWhenBackRect(bool ForcePreview = false) const;
-	void RenderNotifyWhenBack(bool ForcePreview = false);
-
-	CUIRect GetKeystrokesKeyboardRectInternal(bool IgnoreModuleEnabled) const;
-	void RenderKeystrokesKeyboardInternal(bool ForcePreview, bool IgnoreModuleEnabled);
-	CUIRect GetKeystrokesMouseRectInternal(bool IgnoreModuleEnabled) const;
-	void RenderKeystrokesMouseInternal(bool ForcePreview, bool IgnoreModuleEnabled);
-	void RenderKeystrokesKeyboard(bool ForcePreview = false) { RenderKeystrokesKeyboardInternal(ForcePreview, false); }
-	void RenderKeystrokesMouse(bool ForcePreview = false) { RenderKeystrokesMouseInternal(ForcePreview, false); }
-	int GetKeystrokesTrackedClientId() const;
-	const CNetObj_PlayerInput *GetKeystrokesTrackedInput() const;
-	IGraphics::CTextureHandle m_KeystrokesKeyboardTexture;
-	IGraphics::CTextureHandle m_KeystrokesMouseTexture;
-	int64_t m_KeystrokesMouse1EndTime = 0;
-	int64_t m_KeystrokesWheelUpEndTime = 0;
-	int64_t m_KeystrokesWheelDownEndTime = 0;
+	void RenderLocalTime(bool ForcePreview = false); // bestclient
+	void RenderFrozenHud(bool ForcePreview = false); // bestclient
+	void RenderNotifyLast(bool ForcePreview = false); // bestclient
 
 	static constexpr float MOVEMENT_INFORMATION_LINE_HEIGHT = 8.0f;
 
 public:
-	// HUD editor integration (bestclient/hud_editor.h): rect getters return the
-	// current on-screen box for a module so the editor can draw a drag handle over
-	// it, and the *Preview variants render the module with placeholder data so it
-	// stays visible in the editor even without a live match to pull real data from.
-	CUIRect GetScoreHudEditorRect() const { return GetScoreHudRect(true); }
-	void RenderScoreHudPreview() { RenderScoreHud(true); }
-	CUIRect GetSpectatorCountHudEditorRect() { return GetSpectatorCountRect(true); }
-	void RenderSpectatorCountPreview() { RenderSpectatorCount(true); }
-	CUIRect GetDummyActionsHudEditorRect() const { return GetDummyActionsRect(true); }
-	void RenderDummyActionsPreview() { RenderDummyActions(true); }
-	CUIRect GetMovementInformationHudEditorRect() { return GetMovementInformationRect(true); }
-	void RenderMovementInformationPreview() { RenderMovementInformation(true); }
-	CUIRect GetLocalTimeHudEditorRect() const { return GetLocalTimeRect(true); }
-	void RenderLocalTimePreview() { RenderLocalTime(true); }
-	CUIRect GetFinishPredictionHudEditorRect() const { return GetFinishPredictionRect(true); }
-	void RenderFinishPredictionPreview() { RenderFinishPrediction(true); }
-	CUIRect GetFrozenHudEditorRect() const { return GetFrozenHudRect(true); }
-	void RenderFrozenHudPreview() { RenderFrozenHud(true); }
-	CUIRect GetNotifyLastHudEditorRect() const { return GetNotifyLastRect(true); }
-	void RenderNotifyLastPreview() { RenderNotifyLast(true); }
-	CUIRect GetNotifyWhenBackHudEditorRect() const { return GetNotifyWhenBackRect(true); }
-	void RenderNotifyWhenBackPreview() { RenderNotifyWhenBack(true); }
-	CUIRect GetKeystrokesKeyboardHudEditorRect() const;
-	void RenderKeystrokesKeyboardPreview() { RenderKeystrokesKeyboardInternal(true, true); }
-	CUIRect GetKeystrokesMouseHudEditorRect() const { return GetKeystrokesMouseRectInternal(true); }
-	void RenderKeystrokesMousePreview() { RenderKeystrokesMouseInternal(true, true); }
-
 	CHud();
 	int Sizeof() const override { return sizeof(*this); }
 
@@ -228,16 +139,47 @@ public:
 	void OnInit() override;
 	void OnNewSnapshot() override;
 
+	// bestclient
+	void EnsureHudSize(float Width, float Height)
+	{
+		m_Width = Width;
+		m_Height = Height;
+	}
+	CUIRect GetScoreHudRect(bool ForcePreview = false) const;
+	CUIRect GetSpectatorCountRect(bool ForcePreview = false);
+	CUIRect GetDummyActionsRect(bool ForcePreview = false) const;
+	CUIRect GetMovementInformationRect(bool ForcePreview = false) const;
+	CUIRect GetLocalTimeRect(bool ForcePreview = false) const;
+	CUIRect GetFrozenHudRect(bool ForcePreview = false) const;
+	CUIRect GetNotifyLastRect(bool ForcePreview = false) const;
+
+	CUIRect GetScoreHudEditorRect() const { return GetScoreHudRect(true); }
+	void RenderScoreHudPreview() { RenderScoreHud(true); }
+	CUIRect GetSpectatorCountHudEditorRect() { return GetSpectatorCountRect(true); }
+	void RenderSpectatorCountPreview() { RenderSpectatorCount(true); }
+	CUIRect GetDummyActionsHudEditorRect() const { return GetDummyActionsRect(true); }
+	void RenderDummyActionsPreview() { RenderDummyActions(true); }
+	CUIRect GetMovementInformationHudEditorRect() const { return GetMovementInformationRect(true); }
+	void RenderMovementInformationPreview() { RenderMovementInformation(true); }
+	CUIRect GetLocalTimeHudEditorRect() const { return GetLocalTimeRect(true); }
+	void RenderLocalTimePreview() { RenderLocalTime(true); }
+	CUIRect GetFrozenHudEditorRect() const { return GetFrozenHudRect(true); }
+	void RenderFrozenHudPreview() { RenderFrozenHud(true); }
+	CUIRect GetNotifyLastHudEditorRect() const { return GetNotifyLastRect(true); }
+	void RenderNotifyLastPreview() { RenderNotifyLast(true); }
+	// bestclient
+	float GetPlayerRecordSeconds(int Dummy) const { return m_aPlayerRecord[Dummy]; }
+	// bestclient
+
 	// DDRace
 
 	void OnMessage(int MsgType, void *pRawMsg) override;
 	void RenderNinjaBarPos(float x, float y, float Width, float Height, float Progress, float Alpha = 1.0f);
-	void ShowTimeCpDiff(float Diff);
-	void ShowSelfTimeCpDiff(float Diff);
 
 private:
 	void RenderRecord();
 	void RenderDDRaceEffects();
+	void GetFrozenTeamCounts(int &NumInTeam, int &NumFrozen, int &LocalTeamId, int *pNumUnfreezing = nullptr) const; // bestclient
 	float m_TimeCpDiff;
 	float m_aPlayerRecord[NUM_DUMMIES];
 	float m_FinishTimeDiff;
@@ -245,69 +187,8 @@ private:
 	int m_FinishTimeLastReceivedTick;
 	int m_TimeCpLastReceivedTick;
 	bool m_ShowFinishTime;
-	bool m_SelfTimeCpDiff = false;
 
-	struct SFinishPredictionState
-	{
-		bool m_Valid = false;
-		bool m_HasPredictedTime = false;
-		float m_Progress = 0.0f;
-		int64_t m_CurrentTimeMs = 0;
-		int64_t m_PredictedFinishTimeMs = 0;
-		int64_t m_RemainingTimeMs = 0;
-	};
-	bool RebuildFinishPredictionPathData() const;
-	bool EnsureFinishPredictionPathData() const;
-	float GetFinishPredictionDistanceAtPos(vec2 Pos) const;
-	float GetRacePathFromStartAtPos(vec2 Pos) const;
-	float GetRacePathProgressAtPos(vec2 Pos) const;
-	bool IsRacePathTileIndex(int Index) const;
-	float GetFinishPredictionStartDistance() const;
-	int64_t GetFinishPredictionScoreboardTimeMs(int ClientId) const;
-	int64_t GetFinishPredictionBestTimeMs() const;
-	int64_t GetFinishPredictionPersonalBestTimeMs() const;
-	int64_t GetFinishPredictionAverageTimeMs() const;
-	bool GetFinishPredictionState(SFinishPredictionState &State, bool ForcePreview) const;
-	// Temporary debug helper: progress 0..1 using finish-prediction path distances.
-	bool GetDebugRaceProgress(float &Progress) const;
-	void RenderDebugRaceProgress();
-	bool GetRacePathPosForClient(int ClientId, vec2 &Pos) const;
-	bool GetRacePathDistanceForClient(int ClientId, float &Distance) const;
-	bool GetRacePathFromStartForClient(int ClientId, float &Distance) const;
-	bool GetRacePathProgressForClient(int ClientId, float &Progress) const;
-	// First-seen freeze order for Back name list (server FreezeStart refreshes every second).
-	int m_aBackNotifyFreezeOrder[MAX_CLIENTS] = {};
-	int m_BackNotifyFreezeSeq = 0;
-	float SampleRacePathDistanceField(const std::vector<int> &vDistances, vec2 Pos, bool RequireRacePath = false) const;
-	CUIRect GetFinishPredictionAnchorRect() const;
-	CUIRect GetFinishPredictionClassicRect(bool ForcePreview) const;
-	CUIRect GetFinishPredictionBarRect(bool ForcePreview) const;
-	void RenderFinishPredictionClassic(const CUIRect &Rect, const SFinishPredictionState &State);
-	void RenderFinishPredictionBar(const CUIRect &Rect, const SFinishPredictionState &State, bool ForcePreview);
-	void ResetFinishPredictionState(bool ClearFinishedRace = true) const;
-	mutable std::vector<int> m_vFinishPredictionDistances; // to-finish with teleports (finish prediction)
-	mutable std::vector<int> m_vRacePathToFinishDistances; // to-finish without teleports (progress/BACK)
-	mutable std::vector<int> m_vFinishPredictionFromStartDistances; // from-start without teleports (progress/BACK)
-	mutable std::vector<unsigned char> m_vFinishPredictionPassable;
-	mutable std::vector<ivec2> m_vFinishPredictionStartTiles;
-	mutable std::vector<ivec2> m_vFinishPredictionFinishTiles;
-	mutable int m_FinishPredictionMapWidth = 0;
-	mutable int m_FinishPredictionMapHeight = 0;
-	mutable int m_FinishPredictionFreezePenalty;
-	mutable int m_FinishPredictionRaceLength;
-	// Avoid rebuilding every frame when a map has no usable start/finish race path.
-	mutable bool m_FinishPredictionBuildFailed = false;
-	mutable int m_FinishPredictionFailedWidth = -1;
-	mutable int m_FinishPredictionFailedHeight = -1;
-	mutable int m_FinishPredictionFailedPenalty = -1;
-	mutable int m_FinishPredictionRaceStartTick = -1;
-	mutable float m_FinishPredictionRaceStartDistance = -1.0f;
-	mutable float m_FinishPredictionLastProgress = 0.0f;
-	mutable int64_t m_FinishPredictionSmoothedFinishTimeMs = -1;
-	mutable int m_FinishPredictionLastPredictTick = -1;
-	mutable int m_FinishPredictionFinishedRaceTick = -1;
-	mutable bool m_FinishPredictionUsingFastPractice = false;
-
+	inline float GetMovementInformationBoxHeight() const; // bestclient
 	inline int GetDigitsIndex(int Value, int Max);
 
 	// Quad Offsets

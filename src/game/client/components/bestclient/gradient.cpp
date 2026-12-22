@@ -13,77 +13,100 @@
 #include <functional>
 #include <vector>
 
+extern void (*BCGradient_ApplyEverythingHook)(CTextCursor *pCursor, const char *pText, int Length);
 void (*BCGradient_ApplyEverythingHook)(CTextCursor *pCursor, const char *pText, int Length) = nullptr;
 
 namespace
 {
-static CBcGradient *s_pActiveGradient = nullptr;
-static CGameClient *s_pGameClient = nullptr;
+	CBcGradient *s_pActiveGradient = nullptr;
+	CGameClient *s_pGameClient = nullptr;
 
-static ColorRGBA ConfigColor(unsigned ConfigValue)
-{
-	return color_cast<ColorRGBA>(ColorHSLA(ConfigValue, true));
-}
-
-static void CollectCustomColors(std::vector<ColorRGBA> &vColors)
-{
-	vColors.clear();
-	const int Count = std::clamp(g_Config.m_BcNameplateGradientColorCount, 2, 4);
-	vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor1));
-	vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor2));
-	if(Count >= 3)
-		vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor3));
-	if(Count >= 4)
-		vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor4));
-}
-
-static ColorRGBA SampleColorStops(const std::vector<ColorRGBA> &vColors, float Position)
-{
-	if(vColors.empty())
-		return ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-	if(vColors.size() == 1)
-		return vColors[0];
-
-	// Loop seamlessly: last stop blends back into the first (1→2→…→N→1).
-	float Wrapped = std::fmod(Position, 1.0f);
-	if(Wrapped < 0.0f)
-		Wrapped += 1.0f;
-
-	const int Count = (int)vColors.size();
-	const float Scaled = Wrapped * Count;
-	const int Index = (int)Scaled % Count;
-	const float LocalT = Scaled - std::floor(Scaled);
-	const ColorRGBA &A = vColors[Index];
-	const ColorRGBA &B = vColors[(Index + 1) % Count];
-	return ColorRGBA(
-		A.r + LocalT * (B.r - A.r),
-		A.g + LocalT * (B.g - A.g),
-		A.b + LocalT * (B.b - A.b),
-		1.0f);
-}
-
-static std::vector<STextColorSplit> BuildMultiColorSplits(const char *pText, const std::function<ColorRGBA(float)> &SampleColor)
-{
-	std::vector<STextColorSplit> vSplits;
-	size_t Size, Count;
-	str_utf8_stats(pText, str_length(pText) + 1, SIZE_MAX, &Size, &Count);
-	if(Count == 0)
-		return vSplits;
-
-	vSplits.reserve(Count);
-	const char *pStr = pText;
-	for(size_t i = 0; i < Count; i++)
+	ColorRGBA ConfigColor(unsigned ConfigValue)
 	{
-		int ByteOffset = (int)(pStr - pText);
-		const char *pPrev = pStr;
-		str_utf8_decode(&pStr);
-		int ByteLen = (int)(pStr - pPrev);
-		const float t = Count == 1 ? 0.5f : (float)i / (float)(Count - 1);
-		vSplits.emplace_back(ByteOffset, ByteLen, SampleColor(t));
+		return color_cast<ColorRGBA>(ColorHSLA(ConfigValue, true));
 	}
-	return vSplits;
-}
+
+	void CollectCustomColors(std::vector<ColorRGBA> &vColors)
+	{
+		vColors.clear();
+		const int Count = std::clamp(g_Config.m_BcNameplateGradientColorCount, 2, 4);
+		vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor1));
+		vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor2));
+		if(Count >= 3)
+			vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor3));
+		if(Count >= 4)
+			vColors.push_back(ConfigColor(g_Config.m_BcNameplateGradientColor4));
+	}
+
+	ColorRGBA SampleColorStops(const std::vector<ColorRGBA> &vColors, float Position)
+	{
+		if(vColors.empty())
+			return ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+		if(vColors.size() == 1)
+			return vColors[0];
+
+		float Wrapped = std::fmod(Position, 1.0f);
+		if(Wrapped < 0.0f)
+			Wrapped += 1.0f;
+
+		const int Count = (int)vColors.size();
+		const float Scaled = Wrapped * Count;
+		const int Index = (int)Scaled % Count;
+		const float LocalT = Scaled - std::floor(Scaled);
+		const ColorRGBA &A = vColors[Index];
+		const ColorRGBA &B = vColors[(Index + 1) % Count];
+		return ColorRGBA(
+			A.r + LocalT * (B.r - A.r),
+			A.g + LocalT * (B.g - A.g),
+			A.b + LocalT * (B.b - A.b),
+			1.0f);
+	}
+
+	std::vector<STextColorSplit> BuildMultiColorSplits(const char *pText, const std::function<ColorRGBA(float)> &SampleColor)
+	{
+		std::vector<STextColorSplit> vSplits;
+		size_t Size, Count;
+		str_utf8_stats(pText, str_length(pText) + 1, SIZE_MAX, &Size, &Count);
+		if(Count == 0)
+			return vSplits;
+
+		vSplits.reserve(Count);
+		const char *pStr = pText;
+		for(size_t i = 0; i < Count; i++)
+		{
+			int ByteOffset = (int)(pStr - pText);
+			const char *pPrev = pStr;
+			str_utf8_decode(&pStr);
+			int ByteLen = (int)(pStr - pPrev);
+			const float t = Count == 1 ? 0.5f : (float)i / (float)(Count - 1);
+			vSplits.emplace_back(ByteOffset, ByteLen, SampleColor(t));
+		}
+		return vSplits;
+	}
 } // namespace
+
+bool CBcGradient::AppliesTo(int ClientId, const CGameClient *pGameClient)
+{
+	const int Target = g_Config.m_BcNameplateGradientTarget;
+	if(Target == BC_GRADIENT_TARGET_ALL || ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return true;
+
+	bool Own = false;
+	if(pGameClient->Client()->State() == IClient::STATE_DEMOPLAYBACK)
+	{
+		Own = ClientId == (pGameClient->ViewSpecInfo().m_Active ? pGameClient->ViewSpecInfo().m_SpectatorId : pGameClient->m_Snap.m_LocalClientId);
+	}
+	else
+	{
+		for(const int LocalId : pGameClient->m_aLocalIds)
+		{
+			if(ClientId == LocalId)
+				Own = true;
+		}
+	}
+
+	return Own == (Target == BC_GRADIENT_TARGET_OWN);
+}
 
 float CBcGradient::AnimatePhase(double GlobalTime)
 {
@@ -93,13 +116,6 @@ float CBcGradient::AnimatePhase(double GlobalTime)
 ColorRGBA CBcGradient::SampleRainbow(float Hue)
 {
 	return color_cast<ColorRGBA>(ColorHSLA(std::fmod(Hue, 1.0f), 1.0f, 0.5f));
-}
-
-ColorRGBA CBcGradient::SampleCustomGradient(float Position)
-{
-	std::vector<ColorRGBA> vColors;
-	CollectCustomColors(vColors);
-	return SampleColorStops(vColors, Position);
 }
 
 void CBcGradient::GetSkinToneColors(int ClientId, const CGameClient *pGameClient, ColorRGBA &Body, ColorRGBA &Feet)
@@ -162,17 +178,6 @@ void CBcGradient::GetAnimatedEndpointColors(int ClientId, const CGameClient *pGa
 	}
 }
 
-std::vector<STextColorSplit> CBcGradient::BuildStaticColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2)
-{
-	return BuildMultiColorSplits(pText, [&](float t) {
-		return ColorRGBA(
-			Color1.r + t * (Color2.r - Color1.r),
-			Color1.g + t * (Color2.g - Color1.g),
-			Color1.b + t * (Color2.b - Color1.b),
-			1.0f);
-	});
-}
-
 std::vector<STextColorSplit> CBcGradient::BuildAnimatedColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2, float Phase)
 {
 	return BuildMultiColorSplits(pText, [&](float t) {
@@ -219,13 +224,11 @@ void CBcGradient::ApplyEverythingGradient(CTextCursor *pCursor, const char *pTex
 	char aText[512];
 	if(Length < 0)
 		Length = str_length(pText);
-	Length = minimum(Length, (int)sizeof(aText) - 1);
+	Length = std::min(Length, (int)sizeof(aText) - 1);
 	str_copy(aText, pText, Length + 1);
 
 	const int LocalId = pGameClient->m_Snap.m_LocalClientId;
 	const float Phase = AnimatePhase(pGameClient->Client()->GlobalTime());
-	// Color splits are matched against absolute m_CharCount, so offset by the
-	// characters already written to this cursor (chat builds lines in pieces).
 	const int CharOffset = pCursor->m_CharCount;
 	const std::vector<STextColorSplit> vSplits = BuildAnimatedTextSplits(aText, LocalId, pGameClient, Phase);
 	pCursor->m_vColorSplits.clear();
@@ -260,12 +263,11 @@ void CBcGradient::OnShutdown()
 
 void CBcGradient::RefreshCachedText()
 {
-	// Streamed UI labels (server browser, etc.) bake gradient colors into text
-	// containers; reset them so mode/color changes and animation stay in sync.
 	Ui()->OnElementsReset();
 	GameClient()->m_Chat.RebuildChat();
 	GameClient()->m_NamePlates.ResetNamePlates();
 	GameClient()->m_Hud.ResetHudContainers();
+	GameClient()->m_Scoreboard.ResetTexts();
 	GameClient()->m_InfoMessages.OnWindowResize();
 	GameClient()->m_Broadcast.OnWindowResize();
 }
@@ -275,6 +277,7 @@ void CBcGradient::OnRender()
 	const int Everything = g_Config.m_BcNameplateGradientEverything;
 	const int Nick = g_Config.m_BcNameplateGradient;
 	const int Clan = g_Config.m_BcNameplateGradientClan;
+	const int Target = g_Config.m_BcNameplateGradientTarget;
 	const int Mode = g_Config.m_BcNameplateGradientMode;
 	const int ColorCount = g_Config.m_BcNameplateGradientColorCount;
 	const int AnimateSpeed = g_Config.m_BcNameplateGradientAnimateSpeed;
@@ -284,22 +287,18 @@ void CBcGradient::OnRender()
 	const unsigned CfgColor4 = g_Config.m_BcNameplateGradientColor4;
 
 	bool NeedRefresh = false;
-	if(m_LastEverything < 0)
+	if(m_LastEverything >= 0)
 	{
-		// First frame: just seed tracked values, no rebuild.
-	}
-	else if(Everything != m_LastEverything || Nick != m_LastNick || Clan != m_LastClan)
-	{
-		NeedRefresh = true;
-	}
-	else if(Everything && (Mode != m_LastMode || ColorCount != m_LastColorCount || AnimateSpeed != m_LastAnimateSpeed || CfgColor1 != m_LastColor1 || CfgColor2 != m_LastColor2 || CfgColor3 != m_LastColor3 || CfgColor4 != m_LastColor4))
-	{
-		NeedRefresh = true;
+		if(Everything != m_LastEverything || Nick != m_LastNick || Clan != m_LastClan || Target != m_LastTarget)
+			NeedRefresh = true;
+		else if(Everything && (Mode != m_LastMode || ColorCount != m_LastColorCount || AnimateSpeed != m_LastAnimateSpeed || CfgColor1 != m_LastColor1 || CfgColor2 != m_LastColor2 || CfgColor3 != m_LastColor3 || CfgColor4 != m_LastColor4))
+			NeedRefresh = true;
 	}
 
 	m_LastEverything = Everything;
 	m_LastNick = Nick;
 	m_LastClan = Clan;
+	m_LastTarget = Target;
 	m_LastMode = Mode;
 	m_LastColorCount = ColorCount;
 	m_LastAnimateSpeed = AnimateSpeed;
@@ -319,7 +318,7 @@ void CBcGradient::OnRender()
 	const float Phase = AnimatePhase(Client()->GlobalTime());
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
-		if(!GameClient()->m_Snap.m_aCharacters[i].m_Active)
+		if(!GameClient()->ViewCharacter(i).m_Active || !AppliesTo(i, GameClient()))
 			continue;
 
 		GameClient()->m_aClients[i].UpdateRenderInfo();

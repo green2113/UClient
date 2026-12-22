@@ -12,26 +12,11 @@
 #include <game/editor/mapitems/layer_sounds.h>
 #include <game/editor/mapitems/map.h>
 
-int GetLayerSubType(const std::shared_ptr<CLayer> &pLayer)
-{
-	if(pLayer->m_Type != LAYERTYPE_TILES)
-		return 0;
-	auto pTiles = std::static_pointer_cast<CLayerTiles>(pLayer);
-	if(pTiles->m_HasFront)   return 1;
-	if(pTiles->m_HasTele)    return 2;
-	if(pTiles->m_HasSpeedup) return 3;
-	if(pTiles->m_HasSwitch)  return 4;
-	if(pTiles->m_HasTune)    return 5;
-	return 0;
-}
-
 CEditorBrushDrawAction::CEditorBrushDrawAction(CEditorMap *pMap, int Group) :
-	IEditorAction(pMap), m_Group(Group)
+	IEditorAction(pMap) // bestclient
 {
-	for(size_t k = 0; k < Map()->m_vpGroups[Group]->m_vpLayers.size(); k++)
+	for(const auto &pLayer : Map()->m_vpGroups[Group]->m_vpLayers)
 	{
-		auto pLayer = Map()->m_vpGroups[Group]->m_vpLayers[k];
-
 		if(pLayer->m_Type == LAYERTYPE_TILES)
 		{
 			auto pLayerTiles = std::static_pointer_cast<CLayerTiles>(pLayer);
@@ -40,7 +25,7 @@ CEditorBrushDrawAction::CEditorBrushDrawAction(CEditorMap *pMap, int Group) :
 			{
 				if(!Map()->m_pTeleLayer->m_History.empty())
 				{
-					m_TeleTileChanges = std::map(Map()->m_pTeleLayer->m_History);
+					m_TeleTileChanges.swap(Map()->m_pTeleLayer->m_History); // bestclient
 					Map()->m_pTeleLayer->ClearHistory();
 				}
 			}
@@ -48,7 +33,7 @@ CEditorBrushDrawAction::CEditorBrushDrawAction(CEditorMap *pMap, int Group) :
 			{
 				if(!Map()->m_pTuneLayer->m_History.empty())
 				{
-					m_TuneTileChanges = std::map(Map()->m_pTuneLayer->m_History);
+					m_TuneTileChanges.swap(Map()->m_pTuneLayer->m_History); // bestclient
 					Map()->m_pTuneLayer->ClearHistory();
 				}
 			}
@@ -56,7 +41,7 @@ CEditorBrushDrawAction::CEditorBrushDrawAction(CEditorMap *pMap, int Group) :
 			{
 				if(!Map()->m_pSwitchLayer->m_History.empty())
 				{
-					m_SwitchTileChanges = std::map(Map()->m_pSwitchLayer->m_History);
+					m_SwitchTileChanges.swap(Map()->m_pSwitchLayer->m_History); // bestclient
 					Map()->m_pSwitchLayer->ClearHistory();
 				}
 			}
@@ -64,14 +49,14 @@ CEditorBrushDrawAction::CEditorBrushDrawAction(CEditorMap *pMap, int Group) :
 			{
 				if(!Map()->m_pSpeedupLayer->m_History.empty())
 				{
-					m_SpeedupTileChanges = std::map(Map()->m_pSpeedupLayer->m_History);
+					m_SpeedupTileChanges.swap(Map()->m_pSpeedupLayer->m_History); // bestclient
 					Map()->m_pSpeedupLayer->ClearHistory();
 				}
 			}
 
 			if(!pLayerTiles->m_TilesHistory.empty())
 			{
-				m_vTileChanges.emplace_back(k, std::map(pLayerTiles->m_TilesHistory));
+				m_vTileChanges.emplace_back(pLayerTiles, std::move(pLayerTiles->m_TilesHistory)); // bestclient
 				pLayerTiles->ClearHistory();
 			}
 		}
@@ -89,19 +74,9 @@ void CEditorBrushDrawAction::SetInfos()
 	// Process normal tiles
 	for(auto const &Pair : m_vTileChanges)
 	{
-		int Layer = Pair.first;
-		std::shared_ptr<CLayer> pLayer = Map()->m_vpGroups[m_Group]->m_vpLayers[Layer];
-		m_TotalLayers++;
-
-		if(pLayer->m_Type == LAYERTYPE_TILES)
-		{
-			std::shared_ptr<CLayerTiles> pLayerTiles = std::static_pointer_cast<CLayerTiles>(pLayer);
-			auto Changes = Pair.second;
-			for(auto &Change : Changes)
-			{
-				m_TotalTilesDrawn += Change.second.size();
-			}
-		}
+		m_TotalLayers++; // bestclient
+		for(const auto &Change : Pair.second)
+			m_TotalTilesDrawn += Change.second.size(); // bestclient
 	}
 
 	// Process speedup tiles
@@ -154,22 +129,19 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 	// Process normal tiles
 	for(auto const &Pair : m_vTileChanges)
 	{
-		int Layer = Pair.first;
-		std::shared_ptr<CLayer> pLayer = Map()->m_vpGroups[m_Group]->m_vpLayers[Layer];
-
-		if(pLayer->m_Type == LAYERTYPE_TILES)
+		if(const auto pLayerTiles = Pair.first.lock()) // bestclient
 		{
-			std::shared_ptr<CLayerTiles> pLayerTiles = std::static_pointer_cast<CLayerTiles>(pLayer);
-			auto Changes = Pair.second;
-			for(auto &Change : Changes)
+			for(const auto &Change : Pair.second)
 			{
 				int y = Change.first;
-				auto Line = Change.second;
-				for(auto &Tile : Line)
+				const auto &Line = Change.second; // bestclient
+				for(const auto &Tile : Line)
 				{
 					int x = Tile.first;
 					STileStateChange State = Tile.second;
 					pLayerTiles->SetTileIgnoreHistory(x, y, Undo ? State.m_Previous : State.m_Current);
+					if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+						Editor()->m_MultiMappingSession.NotifyTileChange(pLayerTiles.get(), x, y); // bestclient
 				}
 			}
 		}
@@ -179,8 +151,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 	for(auto const &SpeedupChange : m_SpeedupTileChanges)
 	{
 		int y = SpeedupChange.first;
-		auto Line = SpeedupChange.second;
-		for(auto &Tile : Line)
+		const auto &Line = SpeedupChange.second; // bestclient
+		for(const auto &Tile : Line)
 		{
 			int x = Tile.first;
 			int Index = y * Map()->m_pSpeedupLayer->m_Width + x;
@@ -192,6 +164,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 			Map()->m_pSpeedupLayer->m_pSpeedupTile[Index].m_Angle = Data.m_Angle;
 			Map()->m_pSpeedupLayer->m_pSpeedupTile[Index].m_Type = Data.m_Type;
 			Map()->m_pSpeedupLayer->m_pTiles[Index].m_Index = Data.m_Index;
+			if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+				Editor()->m_MultiMappingSession.NotifyTileChange(Map()->m_pSpeedupLayer.get(), x, y); // bestclient
 		}
 	}
 
@@ -199,8 +173,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 	for(auto const &TeleChange : m_TeleTileChanges)
 	{
 		int y = TeleChange.first;
-		auto Line = TeleChange.second;
-		for(auto &Tile : Line)
+		const auto &Line = TeleChange.second; // bestclient
+		for(const auto &Tile : Line)
 		{
 			int x = Tile.first;
 			int Index = y * Map()->m_pTeleLayer->m_Width + x;
@@ -210,6 +184,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 			Map()->m_pTeleLayer->m_pTeleTile[Index].m_Number = Data.m_Number;
 			Map()->m_pTeleLayer->m_pTeleTile[Index].m_Type = Data.m_Type;
 			Map()->m_pTeleLayer->m_pTiles[Index].m_Index = Data.m_Index;
+			if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+				Editor()->m_MultiMappingSession.NotifyTileChange(Map()->m_pTeleLayer.get(), x, y); // bestclient
 		}
 	}
 
@@ -217,8 +193,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 	for(auto const &SwitchChange : m_SwitchTileChanges)
 	{
 		int y = SwitchChange.first;
-		auto Line = SwitchChange.second;
-		for(auto &Tile : Line)
+		const auto &Line = SwitchChange.second; // bestclient
+		for(const auto &Tile : Line)
 		{
 			int x = Tile.first;
 			int Index = y * Map()->m_pSwitchLayer->m_Width + x;
@@ -230,6 +206,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 			Map()->m_pSwitchLayer->m_pSwitchTile[Index].m_Flags = Data.m_Flags;
 			Map()->m_pSwitchLayer->m_pSwitchTile[Index].m_Delay = Data.m_Delay;
 			Map()->m_pSwitchLayer->m_pTiles[Index].m_Index = Data.m_Index;
+			if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+				Editor()->m_MultiMappingSession.NotifyTileChange(Map()->m_pSwitchLayer.get(), x, y); // bestclient
 		}
 	}
 
@@ -237,8 +215,8 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 	for(auto const &TuneChange : m_TuneTileChanges)
 	{
 		int y = TuneChange.first;
-		auto Line = TuneChange.second;
-		for(auto &Tile : Line)
+		const auto &Line = TuneChange.second; // bestclient
+		for(const auto &Tile : Line)
 		{
 			int x = Tile.first;
 			int Index = y * Map()->m_pTuneLayer->m_Width + x;
@@ -248,13 +226,33 @@ void CEditorBrushDrawAction::Apply(bool Undo)
 			Map()->m_pTuneLayer->m_pTuneTile[Index].m_Number = Data.m_Number;
 			Map()->m_pTuneLayer->m_pTuneTile[Index].m_Type = Data.m_Type;
 			Map()->m_pTuneLayer->m_pTiles[Index].m_Index = Data.m_Index;
+			if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+				Editor()->m_MultiMappingSession.NotifyTileChange(Map()->m_pTuneLayer.get(), x, y); // bestclient
 		}
 	}
-
-	Editor()->m_MultiMappingSession.NotifyFullSync();
 }
 
 // -------------------------------------------
+
+// bestclient
+int GetLayerSubType(const std::shared_ptr<CLayer> &pLayer)
+{
+	if(pLayer->m_Type != LAYERTYPE_TILES)
+		return 0;
+	auto pTiles = std::static_pointer_cast<CLayerTiles>(pLayer);
+	if(pTiles->m_HasFront)
+		return 1;
+	if(pTiles->m_HasTele)
+		return 2;
+	if(pTiles->m_HasSpeedup)
+		return 3;
+	if(pTiles->m_HasSwitch)
+		return 4;
+	if(pTiles->m_HasTune)
+		return 5;
+	return 0;
+}
+// bestclient
 
 CEditorActionQuadPlace::CEditorActionQuadPlace(CEditorMap *pMap, int GroupIndex, int LayerIndex, std::vector<CQuad> &vBrush) :
 	CEditorActionLayerBase(pMap, GroupIndex, LayerIndex), m_vBrush(vBrush)
@@ -262,6 +260,7 @@ CEditorActionQuadPlace::CEditorActionQuadPlace(CEditorMap *pMap, int GroupIndex,
 	str_format(m_aDisplayText, sizeof(m_aDisplayText), "Quad place (x%d)", (int)m_vBrush.size());
 }
 
+// bestclient
 void CEditorActionQuadPlace::Undo()
 {
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
@@ -286,6 +285,7 @@ void CEditorActionQuadPlace::Redo()
 
 	Map()->OnModify();
 }
+// bestclient
 
 CEditorActionSoundPlace::CEditorActionSoundPlace(CEditorMap *pMap, int GroupIndex, int LayerIndex, std::vector<CSoundSource> &vBrush) :
 	CEditorActionLayerBase(pMap, GroupIndex, LayerIndex), m_vBrush(vBrush)
@@ -293,6 +293,7 @@ CEditorActionSoundPlace::CEditorActionSoundPlace(CEditorMap *pMap, int GroupInde
 	str_format(m_aDisplayText, sizeof(m_aDisplayText), "Sound place (x%d)", (int)m_vBrush.size());
 }
 
+// bestclient
 void CEditorActionSoundPlace::Undo()
 {
 	std::shared_ptr<CLayerSounds> pLayerSounds = std::static_pointer_cast<CLayerSounds>(m_pLayer);
@@ -318,43 +319,59 @@ void CEditorActionSoundPlace::Redo()
 
 	Map()->OnModify();
 }
+// bestclient
 
 // ---------------------------------------------------------------------------------------
 
-CEditorActionDeleteQuad::CEditorActionDeleteQuad(CEditorMap *pMap, int GroupIndex, int LayerIndex, std::vector<int> const &vQuadsIndices, std::vector<CQuad> const &vDeletedQuads) :
-	CEditorActionLayerBase(pMap, GroupIndex, LayerIndex), m_vQuadsIndices(vQuadsIndices), m_vDeletedQuads(vDeletedQuads)
+CEditorActionDeleteQuad::CEditorActionDeleteQuad(CEditorMap *pMap, int GroupIndex, int LayerIndex) :
+	CEditorActionLayerBase(pMap, GroupIndex, LayerIndex)
 {
+	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
+	m_vQuadsIndices = Map()->m_vSelectedQuads;
+
+	// make sure the indices are descending
+	std::sort(m_vQuadsIndices.begin(), m_vQuadsIndices.end(), std::greater<>());
+
+	dbg_assert(m_vQuadsIndices[0] < (int)pLayerQuads->m_vQuads.size(), "Tried to delete quad with Id %d, while the layer only contains %d quads", m_vQuadsIndices[0], (int)pLayerQuads->m_vQuads.size());
+	dbg_assert(m_vQuadsIndices.back() >= 0, "Tried to delete quad with negative Id %d", m_vQuadsIndices.back());
+
+	m_vDeletedQuads.reserve(Map()->m_vSelectedQuads.size());
+	for(int QuadId : m_vQuadsIndices)
+	{
+		m_vDeletedQuads.emplace_back(pLayerQuads->m_vQuads[QuadId]);
+	}
+
 	str_format(m_aDisplayText, sizeof(m_aDisplayText), "Delete quad (x%d)", (int)m_vDeletedQuads.size());
 }
 
 void CEditorActionDeleteQuad::Undo()
 {
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
-	for(size_t k = 0; k < m_vQuadsIndices.size(); k++)
+
+	// Quad indices are in descending order, so we add them back in ascending order
+	for(int IndexId = (int)m_vQuadsIndices.size() - 1; IndexId >= 0; --IndexId)
 	{
-		pLayerQuads->m_vQuads.insert(pLayerQuads->m_vQuads.begin() + m_vQuadsIndices[k], m_vDeletedQuads[k]);
-		Editor()->m_MultiMappingSession.NotifyAddQuad(m_GroupIndex, m_LayerIndex, m_vQuadsIndices[k], m_vDeletedQuads[k]);
+		pLayerQuads->m_vQuads.insert(pLayerQuads->m_vQuads.begin() + m_vQuadsIndices[IndexId], m_vDeletedQuads[IndexId]);
+		Editor()->m_MultiMappingSession.NotifyAddQuad(m_GroupIndex, m_LayerIndex, m_vQuadsIndices[IndexId], m_vDeletedQuads[IndexId]); // bestclient
 	}
+	Map()->m_vSelectedQuads = m_vQuadsIndices;
+
 	Map()->OnModify();
 }
 
 void CEditorActionDeleteQuad::Redo()
 {
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
-	std::vector<int> vQuads(m_vQuadsIndices);
 
-	for(int i = 0; i < (int)vQuads.size(); ++i)
+	// Quad indices are in descending order
+	for(const int &QuadId : m_vQuadsIndices)
 	{
-		Editor()->m_MultiMappingSession.NotifyDelQuad(m_GroupIndex, m_LayerIndex, vQuads[i]);
-		pLayerQuads->m_vQuads.erase(pLayerQuads->m_vQuads.begin() + vQuads[i]);
-		for(int j = i + 1; j < (int)vQuads.size(); ++j)
-			if(vQuads[j] > vQuads[i])
-				vQuads[j]--;
-
-		vQuads.erase(vQuads.begin() + i);
-
-		i--;
+		Editor()->m_MultiMappingSession.NotifyDelQuad(m_GroupIndex, m_LayerIndex, QuadId); // bestclient
+		pLayerQuads->m_vQuads.erase(pLayerQuads->m_vQuads.begin() + QuadId);
 	}
+	Map()->m_vSelectedQuads.clear();
+
+	Map()->OnModify();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -381,7 +398,7 @@ void CEditorActionEditQuadPoint::Apply(const std::vector<CPoint> &vValue)
 	CQuad &Quad = pLayerQuads->m_vQuads[m_QuadIndex];
 	dbg_assert(std::size(Quad.m_aPoints) == vValue.size(), "Expected %d values, got %d", (int)std::size(Quad.m_aPoints), (int)vValue.size());
 	std::copy_n(vValue.begin(), std::size(Quad.m_aPoints), Quad.m_aPoints);
-	Editor()->m_MultiMappingSession.NotifyQuadPoints(m_GroupIndex, m_LayerIndex, m_QuadIndex, Quad.m_aPoints);
+	Editor()->m_MultiMappingSession.NotifyQuadPoints(m_GroupIndex, m_LayerIndex, m_QuadIndex, Quad.m_aPoints); // bestclient
 }
 
 CEditorActionEditQuadColor::CEditorActionEditQuadColor(CEditorMap *pMap, int GroupIndex, int LayerIndex, int QuadIndex, std::vector<CColor> const &vPreviousColors, std::vector<CColor> const &vCurrentColors) :
@@ -406,7 +423,7 @@ void CEditorActionEditQuadColor::Apply(std::vector<CColor> &vValue)
 	CQuad &Quad = pLayerQuads->m_vQuads[m_QuadIndex];
 	dbg_assert(std::size(Quad.m_aColors) == vValue.size(), "Expected %d values, got %d", (int)std::size(Quad.m_aColors), (int)vValue.size());
 	std::copy_n(vValue.begin(), std::size(Quad.m_aColors), Quad.m_aColors);
-	Editor()->m_MultiMappingSession.NotifyQuadColors(m_GroupIndex, m_LayerIndex, m_QuadIndex, Quad.m_aColors);
+	Editor()->m_MultiMappingSession.NotifyQuadColors(m_GroupIndex, m_LayerIndex, m_QuadIndex, Quad.m_aColors); // bestclient
 }
 
 CEditorActionEditQuadProp::CEditorActionEditQuadProp(CEditorMap *pMap, int GroupIndex, int LayerIndex, int QuadIndex, EQuadProp Prop, int Previous, int Current) :
@@ -448,7 +465,7 @@ void CEditorActionEditQuadProp::Apply(int Value)
 		Quad.m_ColorEnv = Value;
 	else if(m_Prop == EQuadProp::COLOR_ENV_OFFSET)
 		Quad.m_ColorEnvOffset = Value;
-	Editor()->m_MultiMappingSession.NotifyQuadProp(m_GroupIndex, m_LayerIndex, m_QuadIndex, (int)m_Prop, Value);
+	Editor()->m_MultiMappingSession.NotifyQuadProp(m_GroupIndex, m_LayerIndex, m_QuadIndex, (int)m_Prop, Value); // bestclient
 }
 
 CEditorActionEditQuadPointProp::CEditorActionEditQuadPointProp(CEditorMap *pMap, int GroupIndex, int LayerIndex, int QuadIndex, int PointIndex, EQuadPointProp Prop, int Previous, int Current) :
@@ -500,7 +517,7 @@ void CEditorActionEditQuadPointProp::Apply(int Value)
 	{
 		Quad.m_aTexcoords[m_PointIndex].y = Value;
 	}
-	Editor()->m_MultiMappingSession.NotifyQuadPointProp(m_GroupIndex, m_LayerIndex, m_QuadIndex, m_PointIndex, (int)m_Prop, Value);
+	Editor()->m_MultiMappingSession.NotifyQuadPointProp(m_GroupIndex, m_LayerIndex, m_QuadIndex, m_PointIndex, (int)m_Prop, Value); // bestclient
 }
 
 // ---------------------------------------------------------------------------------------
@@ -576,17 +593,18 @@ void CEditorActionTileChanges::Apply(bool Undo)
 	for(auto &Change : m_Changes)
 	{
 		int y = Change.first;
-		auto Line = Change.second;
-		for(auto &Tile : Line)
+		const auto &Line = Change.second; // bestclient
+		for(const auto &Tile : Line)
 		{
 			int x = Tile.first;
 			STileStateChange State = Tile.second;
 			pLayerTiles->SetTileIgnoreHistory(x, y, Undo ? State.m_Previous : State.m_Current);
+			if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+				Editor()->m_MultiMappingSession.NotifyTileChange(pLayerTiles.get(), x, y); // bestclient
 		}
 	}
 
 	Map()->OnModify();
-	Editor()->m_MultiMappingSession.NotifyFullSync();
 }
 
 void CEditorActionTileChanges::ComputeInfos()
@@ -638,7 +656,7 @@ void CEditorActionAddLayer::Undo()
 	if(m_LayerIndex >= (int)vLayers.size())
 		Map()->SelectLayer(vLayers.size() - 1, m_GroupIndex);
 
-	Editor()->m_MultiMappingSession.NotifyDelLayer(m_GroupIndex, m_LayerIndex);
+	Editor()->m_MultiMappingSession.NotifyDelLayer(m_GroupIndex, m_LayerIndex); // bestclient
 	Map()->OnModify();
 }
 
@@ -666,8 +684,10 @@ void CEditorActionAddLayer::Redo()
 
 	Map()->m_vpGroups[m_GroupIndex]->m_Collapse = false;
 	Map()->SelectLayer(m_LayerIndex, m_GroupIndex);
+	// bestclient
 	Editor()->m_MultiMappingSession.NotifyAddLayer(m_GroupIndex, m_LayerIndex, m_pLayer->m_Type, m_pLayer->m_aName, GetLayerSubType(m_pLayer));
 	Editor()->m_MultiMappingSession.SyncLayerContents(m_GroupIndex, m_LayerIndex);
+	// bestclient
 	Map()->OnModify();
 }
 
@@ -697,7 +717,7 @@ void CEditorActionDeleteLayer::Redo()
 			Map()->m_pTuneLayer = nullptr;
 	}
 
-	Editor()->m_MultiMappingSession.NotifyDelLayer(m_GroupIndex, m_LayerIndex);
+	Editor()->m_MultiMappingSession.NotifyDelLayer(m_GroupIndex, m_LayerIndex); // bestclient
 	Map()->m_vpGroups[m_GroupIndex]->DeleteLayer(m_LayerIndex);
 
 	Map()->m_vpGroups[m_GroupIndex]->m_Collapse = false;
@@ -731,8 +751,10 @@ void CEditorActionDeleteLayer::Undo()
 
 	Map()->m_vpGroups[m_GroupIndex]->m_Collapse = false;
 	Map()->SelectLayer(m_LayerIndex, m_GroupIndex);
+	// bestclient
 	Editor()->m_MultiMappingSession.NotifyAddLayer(m_GroupIndex, m_LayerIndex, m_pLayer->m_Type, m_pLayer->m_aName, GetLayerSubType(m_pLayer));
 	Editor()->m_MultiMappingSession.SyncLayerContents(m_GroupIndex, m_LayerIndex);
+	// bestclient
 	Map()->OnModify();
 }
 
@@ -743,7 +765,7 @@ CEditorActionGroup::CEditorActionGroup(CEditorMap *pMap, int GroupIndex, bool De
 	if(m_Delete)
 		str_format(m_aDisplayText, sizeof(m_aDisplayText), "Delete group %d", m_GroupIndex);
 	else
-		str_copy(m_aDisplayText, "New group", sizeof(m_aDisplayText));
+		str_copy(m_aDisplayText, "New group");
 }
 
 void CEditorActionGroup::Undo()
@@ -754,6 +776,7 @@ void CEditorActionGroup::Undo()
 		Map()->m_vpGroups.insert(Map()->m_vpGroups.begin() + m_GroupIndex, m_pGroup);
 		Map()->m_SelectedGroup = m_GroupIndex;
 		Map()->OnModify();
+		// bestclient
 		// Notify: recreate group and all its layers on the remote client
 		Editor()->m_MultiMappingSession.NotifyAddGroup(m_GroupIndex);
 		for(int l = 0; l < (int)m_pGroup->m_vpLayers.size(); l++)
@@ -762,13 +785,14 @@ void CEditorActionGroup::Undo()
 			Editor()->m_MultiMappingSession.NotifyAddLayer(m_GroupIndex, l, pLayer->m_Type, pLayer->m_aName, GetLayerSubType(pLayer));
 			Editor()->m_MultiMappingSession.SyncLayerContents(m_GroupIndex, l);
 		}
+		// bestclient
 	}
 	else
 	{
 		// Undo: delete the group
-		Editor()->m_MultiMappingSession.NotifyDelGroup(m_GroupIndex);
+		Editor()->m_MultiMappingSession.NotifyDelGroup(m_GroupIndex); // bestclient
 		Map()->DeleteGroup(m_GroupIndex);
-		Map()->m_SelectedGroup = maximum(0, m_GroupIndex - 1);
+		Map()->m_SelectedGroup = std::max(0, m_GroupIndex - 1);
 	}
 
 	Map()->OnModify();
@@ -781,6 +805,7 @@ void CEditorActionGroup::Redo()
 		// Redo: add back the group
 		Map()->m_vpGroups.insert(Map()->m_vpGroups.begin() + m_GroupIndex, m_pGroup);
 		Map()->m_SelectedGroup = m_GroupIndex;
+		// bestclient
 		Editor()->m_MultiMappingSession.NotifyAddGroup(m_GroupIndex);
 		for(int l = 0; l < (int)m_pGroup->m_vpLayers.size(); l++)
 		{
@@ -788,13 +813,14 @@ void CEditorActionGroup::Redo()
 			Editor()->m_MultiMappingSession.NotifyAddLayer(m_GroupIndex, l, pLayer->m_Type, pLayer->m_aName, GetLayerSubType(pLayer));
 			Editor()->m_MultiMappingSession.SyncLayerContents(m_GroupIndex, l);
 		}
+		// bestclient
 	}
 	else
 	{
 		// Redo: delete the group
-		Editor()->m_MultiMappingSession.NotifyDelGroup(m_GroupIndex);
+		Editor()->m_MultiMappingSession.NotifyDelGroup(m_GroupIndex); // bestclient
 		Map()->DeleteGroup(m_GroupIndex);
-		Map()->m_SelectedGroup = maximum(0, m_GroupIndex - 1);
+		Map()->m_SelectedGroup = std::max(0, m_GroupIndex - 1);
 	}
 
 	Map()->OnModify();
@@ -821,13 +847,13 @@ CEditorActionEditGroupProp::CEditorActionEditGroupProp(CEditorMap *pMap, int Gro
 
 void CEditorActionEditGroupProp::Undo()
 {
-	auto pGroup = Map()->m_vpGroups[m_GroupIndex];
-
 	if(m_Prop == EGroupProp::ORDER)
 	{
 		Map()->m_SelectedGroup = Map()->MoveGroup(m_Current, m_Previous);
+		// bestclient
 		// receiver does MoveGroup(GroupIdx, Value): GroupIdx = source index
 		Editor()->m_MultiMappingSession.NotifyGroupProp(m_Current, (int)EGroupProp::ORDER, m_Previous);
+		// bestclient
 	}
 	else
 		Apply(m_Previous);
@@ -835,12 +861,10 @@ void CEditorActionEditGroupProp::Undo()
 
 void CEditorActionEditGroupProp::Redo()
 {
-	auto pGroup = Map()->m_vpGroups[m_GroupIndex];
-
 	if(m_Prop == EGroupProp::ORDER)
 	{
 		Map()->m_SelectedGroup = Map()->MoveGroup(m_Previous, m_Current);
-		Editor()->m_MultiMappingSession.NotifyGroupProp(m_Previous, (int)EGroupProp::ORDER, m_Current);
+		Editor()->m_MultiMappingSession.NotifyGroupProp(m_Previous, (int)EGroupProp::ORDER, m_Current); // bestclient
 	}
 	else
 		Apply(m_Current);
@@ -870,7 +894,7 @@ void CEditorActionEditGroupProp::Apply(int Value)
 		pGroup->m_ClipH = Value;
 
 	Map()->OnModify();
-	Editor()->m_MultiMappingSession.NotifyGroupProp(m_GroupIndex, (int)m_Prop, Value);
+	Editor()->m_MultiMappingSession.NotifyGroupProp(m_GroupIndex, (int)m_Prop, Value); // bestclient
 }
 
 template<typename E>
@@ -897,7 +921,7 @@ void CEditorActionEditLayerProp::Undo()
 
 	if(m_Prop == ELayerProp::ORDER)
 	{
-		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_Current, (int)ELayerProp::ORDER, m_Previous);
+		Editor()->m_MultiMappingSession.NotifyLayerMove(m_GroupIndex, m_Current, m_Previous); // bestclient
 		Map()->SelectLayer(pCurrentGroup->MoveLayer(m_Current, m_Previous));
 	}
 	else
@@ -910,7 +934,7 @@ void CEditorActionEditLayerProp::Redo()
 
 	if(m_Prop == ELayerProp::ORDER)
 	{
-		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_Previous, (int)ELayerProp::ORDER, m_Current);
+		Editor()->m_MultiMappingSession.NotifyLayerMove(m_GroupIndex, m_Previous, m_Current); // bestclient
 		Map()->SelectLayer(pCurrentGroup->MoveLayer(m_Previous, m_Current));
 	}
 	else
@@ -921,11 +945,11 @@ void CEditorActionEditLayerProp::Apply(int Value)
 {
 	if(m_Prop == ELayerProp::GROUP)
 	{
+		// bestclient
 		int SrcGroupIdx = (Value == m_Previous) ? m_Current : m_Previous;
 		auto pCurrentGroup = Map()->m_vpGroups[SrcGroupIdx];
 		auto pPreviousGroup = Map()->m_vpGroups[Value];
 		int SrcLayerIdx = (int)pCurrentGroup->m_vpLayers.size() - 1;
-		Editor()->m_MultiMappingSession.NotifyDelLayer(SrcGroupIdx, SrcLayerIdx);
 		pCurrentGroup->m_vpLayers.erase(pCurrentGroup->m_vpLayers.begin() + SrcLayerIdx);
 		int DstLayerIdx;
 		if(Value == m_Previous)
@@ -938,8 +962,8 @@ void CEditorActionEditLayerProp::Apply(int Value)
 			pPreviousGroup->m_vpLayers.push_back(m_pLayer);
 			DstLayerIdx = (int)pPreviousGroup->m_vpLayers.size() - 1;
 		}
-		Editor()->m_MultiMappingSession.NotifyAddLayer(Value, DstLayerIdx, m_pLayer->m_Type, m_pLayer->m_aName, GetLayerSubType(m_pLayer));
-		Editor()->m_MultiMappingSession.SyncLayerContents(Value, DstLayerIdx);
+		Editor()->m_MultiMappingSession.NotifyLayersMove(SrcGroupIdx, {SrcLayerIdx}, Value, {DstLayerIdx});
+		// bestclient
 		Map()->m_SelectedGroup = Value;
 		Map()->SelectLayer(m_LayerIndex);
 	}
@@ -949,8 +973,10 @@ void CEditorActionEditLayerProp::Apply(int Value)
 	}
 
 	Map()->OnModify();
+	// bestclient
 	if(m_Prop == ELayerProp::HQ)
 		Editor()->m_MultiMappingSession.NotifyLayerFlags(m_GroupIndex, m_LayerIndex, m_pLayer->m_Flags);
+	// bestclient
 }
 
 CEditorActionEditLayerTilesProp::CEditorActionEditLayerTilesProp(CEditorMap *pMap, int GroupIndex, int LayerIndex, ETilesProp Prop, int Previous, int Current) :
@@ -1025,7 +1051,7 @@ void CEditorActionEditLayerTilesProp::Undo()
 		else
 		{
 			pLayerTiles->m_Image = m_Previous % Map()->m_vpImages.size();
-			pLayerTiles->m_AutoMapperConfig = -1;
+			pLayerTiles->m_AutomapperConfig = -1;
 		}
 	}
 	else if(m_Prop == ETilesProp::COLOR)
@@ -1051,7 +1077,7 @@ void CEditorActionEditLayerTilesProp::Undo()
 	}
 	else if(m_Prop == ETilesProp::AUTOMAPPER)
 	{
-		pLayerTiles->m_AutoMapperConfig = m_Previous;
+		pLayerTiles->m_AutomapperConfig = m_Previous;
 	}
 	else if(m_Prop == ETilesProp::LIVE_GAMETILES)
 	{
@@ -1063,13 +1089,18 @@ void CEditorActionEditLayerTilesProp::Undo()
 	}
 
 	Map()->OnModify();
+	// bestclient
 	if(m_Prop == ETilesProp::WIDTH || m_Prop == ETilesProp::HEIGHT)
 	{
 		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_LayerIndex, (int)m_Prop, m_Previous);
+		Editor()->m_MultiMappingSession.SyncTiles(m_GroupIndex, m_LayerIndex, m_Prop == ETilesProp::WIDTH ? m_Current : 0, m_Prop == ETilesProp::HEIGHT ? m_Current : 0);
 		const auto &&NotifyCascadedResize = [this](const std::shared_ptr<CLayerTiles> &pCascaded) {
 			int CascadedGroup, CascadedLayer;
 			if(pCascaded && Editor()->m_MultiMappingSession.FindGroupAndLayer(pCascaded.get(), CascadedGroup, CascadedLayer))
+			{
 				Editor()->m_MultiMappingSession.NotifyLayerProp(CascadedGroup, CascadedLayer, (int)m_Prop, m_Prop == ETilesProp::WIDTH ? pCascaded->m_Width : pCascaded->m_Height);
+				Editor()->m_MultiMappingSession.SyncTiles(CascadedGroup, CascadedLayer, m_Prop == ETilesProp::WIDTH ? m_Current : 0, m_Prop == ETilesProp::HEIGHT ? m_Current : 0);
+			}
 		};
 		if(pLayerTiles->m_HasGame || pLayerTiles->m_HasFront || pLayerTiles->m_HasSwitch || pLayerTiles->m_HasSpeedup || pLayerTiles->m_HasTune)
 		{
@@ -1088,11 +1119,12 @@ void CEditorActionEditLayerTilesProp::Undo()
 		}
 	}
 	else if(m_Prop == ETilesProp::SHIFT)
-		Editor()->m_MultiMappingSession.NotifyFullSync();
+		Editor()->m_MultiMappingSession.NotifyShift(m_GroupIndex, m_LayerIndex, m_Current, Map()->m_ShiftBy, true);
 	else if(m_Prop == ETilesProp::IMAGE)
 		Editor()->m_MultiMappingSession.NotifySetImage(m_GroupIndex, m_LayerIndex, pLayerTiles->m_Image);
 	else if(m_Prop == ETilesProp::COLOR || m_Prop == ETilesProp::COLOR_ENV || m_Prop == ETilesProp::COLOR_ENV_OFFSET || m_Prop == ETilesProp::AUTOMAPPER || m_Prop == ETilesProp::SEED || m_Prop == ETilesProp::LIVE_GAMETILES)
 		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_LayerIndex, (int)m_Prop, m_Previous);
+	// bestclient
 }
 
 void CEditorActionEditLayerTilesProp::Redo()
@@ -1139,7 +1171,7 @@ void CEditorActionEditLayerTilesProp::Redo()
 		else
 		{
 			pLayerTiles->m_Image = m_Current % Map()->m_vpImages.size();
-			pLayerTiles->m_AutoMapperConfig = -1;
+			pLayerTiles->m_AutomapperConfig = -1;
 		}
 	}
 	else if(m_Prop == ETilesProp::COLOR)
@@ -1165,7 +1197,7 @@ void CEditorActionEditLayerTilesProp::Redo()
 	}
 	else if(m_Prop == ETilesProp::AUTOMAPPER)
 	{
-		pLayerTiles->m_AutoMapperConfig = m_Current;
+		pLayerTiles->m_AutomapperConfig = m_Current;
 	}
 	else if(m_Prop == ETilesProp::LIVE_GAMETILES)
 	{
@@ -1177,6 +1209,7 @@ void CEditorActionEditLayerTilesProp::Redo()
 	}
 
 	Map()->OnModify();
+	// bestclient
 	if(m_Prop == ETilesProp::WIDTH || m_Prop == ETilesProp::HEIGHT)
 	{
 		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_LayerIndex, (int)m_Prop, m_Current);
@@ -1202,11 +1235,12 @@ void CEditorActionEditLayerTilesProp::Redo()
 		}
 	}
 	else if(m_Prop == ETilesProp::SHIFT)
-		Editor()->m_MultiMappingSession.NotifyFullSync();
+		Editor()->m_MultiMappingSession.NotifyShift(m_GroupIndex, m_LayerIndex, m_Current, Map()->m_ShiftBy);
 	else if(m_Prop == ETilesProp::IMAGE)
 		Editor()->m_MultiMappingSession.NotifySetImage(m_GroupIndex, m_LayerIndex, pLayerTiles->m_Image);
 	else if(m_Prop == ETilesProp::COLOR || m_Prop == ETilesProp::COLOR_ENV || m_Prop == ETilesProp::COLOR_ENV_OFFSET || m_Prop == ETilesProp::AUTOMAPPER || m_Prop == ETilesProp::SEED || m_Prop == ETilesProp::LIVE_GAMETILES)
 		Editor()->m_MultiMappingSession.NotifyLayerProp(m_GroupIndex, m_LayerIndex, (int)m_Prop, m_Current);
+	// bestclient
 }
 
 void CEditorActionEditLayerTilesProp::RestoreLayer(int Layer, const std::shared_ptr<CLayerTiles> &pLayerTiles)
@@ -1274,7 +1308,7 @@ void CEditorActionEditLayerQuadsProp::Apply(int Value)
 	}
 
 	Map()->OnModify();
-	Editor()->m_MultiMappingSession.NotifySetImage(m_GroupIndex, m_LayerIndex, pLayerQuads->m_Image);
+	Editor()->m_MultiMappingSession.NotifySetImage(m_GroupIndex, m_LayerIndex, pLayerQuads->m_Image); // bestclient
 }
 
 // --------------------------------------------------------------
@@ -1298,26 +1332,21 @@ void CEditorActionEditLayersGroupAndOrder::Undo()
 	for(auto &LayerIndex : m_NewLayerIndices)
 		vpLayers.push_back(pCurrentGroup->m_vpLayers[LayerIndex]);
 
+	for(auto &pLayer : vpLayers) // bestclient
+		pCurrentGroup->m_vpLayers.erase(std::find(pCurrentGroup->m_vpLayers.begin(), pCurrentGroup->m_vpLayers.end(), pLayer));
 	int k = 0;
 	for(auto &pLayer : vpLayers)
-	{
-		pCurrentGroup->m_vpLayers.erase(std::find(pCurrentGroup->m_vpLayers.begin(), pCurrentGroup->m_vpLayers.end(), pLayer));
+	{ // bestclient
 		pPreviousGroup->m_vpLayers.insert(pPreviousGroup->m_vpLayers.begin() + m_LayerIndices[k++], pLayer);
 	}
 
 	Map()->m_vSelectedLayers = m_LayerIndices;
 	Map()->m_SelectedGroup = m_GroupIndex;
 
-	// Sync to partner: delete from the new group (descending index order so the
-	// receiver's indices stay valid), then re-add into the old group (ascending).
-	for(int i = (int)m_NewLayerIndices.size() - 1; i >= 0; --i)
-		Editor()->m_MultiMappingSession.NotifyDelLayer(m_NewGroupIndex, m_NewLayerIndices[i]);
-	for(size_t s = 0; s < vpLayers.size(); ++s)
-	{
-		Editor()->m_MultiMappingSession.NotifyAddLayer(m_GroupIndex, m_LayerIndices[s], vpLayers[s]->m_Type, vpLayers[s]->m_aName, GetLayerSubType(vpLayers[s]));
-		Editor()->m_MultiMappingSession.SyncLayerContents(m_GroupIndex, m_LayerIndices[s]);
-	}
+	// bestclient
+	Editor()->m_MultiMappingSession.NotifyLayersMove(m_NewGroupIndex, m_NewLayerIndices, m_GroupIndex, m_LayerIndices);
 	Map()->OnModify();
+	// bestclient
 }
 
 void CEditorActionEditLayersGroupAndOrder::Redo()
@@ -1330,27 +1359,24 @@ void CEditorActionEditLayersGroupAndOrder::Redo()
 	for(auto &LayerIndex : m_LayerIndices)
 		vpLayers.push_back(pCurrentGroup->m_vpLayers[LayerIndex]);
 
+	for(auto &pLayer : vpLayers) // bestclient
+		pCurrentGroup->m_vpLayers.erase(std::find(pCurrentGroup->m_vpLayers.begin(), pCurrentGroup->m_vpLayers.end(), pLayer));
 	int k = 0;
 	for(auto &pLayer : vpLayers)
-	{
-		pCurrentGroup->m_vpLayers.erase(std::find(pCurrentGroup->m_vpLayers.begin(), pCurrentGroup->m_vpLayers.end(), pLayer));
+	{ // bestclient
 		pPreviousGroup->m_vpLayers.insert(pPreviousGroup->m_vpLayers.begin() + m_NewLayerIndices[k++], pLayer);
 	}
 
 	Map()->m_vSelectedLayers = m_NewLayerIndices;
 	Map()->m_SelectedGroup = m_NewGroupIndex;
 
-	// Sync to partner: delete from the old group (descending), re-add into the
-	// new group (ascending) so the receiver's indices stay valid each step.
-	for(int i = (int)m_LayerIndices.size() - 1; i >= 0; --i)
-		Editor()->m_MultiMappingSession.NotifyDelLayer(m_GroupIndex, m_LayerIndices[i]);
-	for(size_t s = 0; s < vpLayers.size(); ++s)
-	{
-		Editor()->m_MultiMappingSession.NotifyAddLayer(m_NewGroupIndex, m_NewLayerIndices[s], vpLayers[s]->m_Type, vpLayers[s]->m_aName, GetLayerSubType(vpLayers[s]));
-		Editor()->m_MultiMappingSession.SyncLayerContents(m_NewGroupIndex, m_NewLayerIndices[s]);
-	}
+	// bestclient
+	Editor()->m_MultiMappingSession.NotifyLayersMove(m_GroupIndex, m_LayerIndices, m_NewGroupIndex, m_NewLayerIndices);
 	Map()->OnModify();
+	// bestclient
 }
+
+// -----------------------------------
 
 CEditorActionAppendMap::CEditorActionAppendMap(CEditorMap *pMap, const char *pMapName, const SPrevInfo &PrevInfo, std::vector<int> &vImageIndexMap) :
 	IEditorAction(pMap), m_PrevInfo(PrevInfo), m_vImageIndexMap(vImageIndexMap)
@@ -1368,19 +1394,19 @@ void CEditorActionAppendMap::Undo()
 	// - delete added sounds
 
 	// Delete added groups
-	while((int)Map()->m_vpGroups.size() != m_PrevInfo.m_Groups)
+	while((int)Map()->m_vpGroups.size() > m_PrevInfo.m_Groups)
 	{
 		Map()->m_vpGroups.pop_back();
 	}
 
 	// Delete added envelopes
-	while((int)Map()->m_vpEnvelopes.size() != m_PrevInfo.m_Envelopes)
+	while((int)Map()->m_vpEnvelopes.size() > m_PrevInfo.m_Envelopes)
 	{
 		Map()->m_vpEnvelopes.pop_back();
 	}
 
 	// Delete added sounds
-	while((int)Map()->m_vpSounds.size() != m_PrevInfo.m_Sounds)
+	while((int)Map()->m_vpSounds.size() > m_PrevInfo.m_Sounds)
 	{
 		Map()->m_vpSounds.pop_back();
 	}
@@ -1412,11 +1438,13 @@ void CEditorActionAppendMap::Undo()
 		});
 	}
 
-	while((int)Map()->m_vpImages.size() != m_PrevInfo.m_Images)
+	while((int)Map()->m_vpImages.size() > m_PrevInfo.m_Images)
 	{
 		Map()->m_vpImages.pop_back();
 	}
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+
+	Map()->OnModify();
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 void CEditorActionAppendMap::Redo()
@@ -1427,16 +1455,16 @@ void CEditorActionAppendMap::Redo()
 	};
 	// Redo is just re-appending the same map
 	Map()->Append(m_aMapName, IStorage::TYPE_ALL, true, ErrorHandler);
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 // ---------------------------
 
-CEditorActionTileArt::CEditorActionTileArt(CEditorMap *pMap, int PreviousImageCount, const char *pTileArtFile, std::vector<int> &vImageIndexMap) :
+CEditorActionTileArt::CEditorActionTileArt(CEditorMap *pMap, int PreviousImageCount, const char *pFilename, std::vector<int> &vImageIndexMap) :
 	IEditorAction(pMap), m_PreviousImageCount(PreviousImageCount), m_vImageIndexMap(vImageIndexMap)
 {
-	str_copy(m_aTileArtFile, pTileArtFile);
-	str_copy(m_aDisplayText, "Tile art");
+	str_copy(m_aFilename, pFilename);
+	str_copy(m_aDisplayText, "Add tile art");
 }
 
 void CEditorActionTileArt::Undo()
@@ -1471,53 +1499,49 @@ void CEditorActionTileArt::Undo()
 		});
 	}
 
-	while((int)Map()->m_vpImages.size() != m_PreviousImageCount)
+	while((int)Map()->m_vpImages.size() > m_PreviousImageCount)
 	{
 		Map()->m_vpImages.pop_back();
 	}
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 void CEditorActionTileArt::Redo()
 {
-	if(!Graphics()->LoadPng(Editor()->m_TileArtImageInfo, m_aTileArtFile, IStorage::TYPE_ALL))
+	CImageInfo Image;
+	if(!Graphics()->LoadPng(Image, m_aFilename, IStorage::TYPE_ALL))
 	{
-		Editor()->ShowFileDialogError("Failed to load image from file '%s'.", m_aTileArtFile);
+		Editor()->ShowFileDialogError("Failed to load image from file '%s'.", m_aFilename);
 		return;
 	}
-
-	IStorage::StripPathAndExtension(m_aTileArtFile, Editor()->m_aTileArtFilename, sizeof(Editor()->m_aTileArtFilename));
-	Editor()->AddTileArt(true);
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+	Map()->AddTileArt(std::move(Image), m_aFilename, true);
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 // ---------------------------
 
-CEditorActionQuadArt::CEditorActionQuadArt(CEditorMap *pMap, CQuadArtParameters Parameters) :
-	IEditorAction(pMap), m_Parameters(Parameters)
+CEditorActionQuadArt::CEditorActionQuadArt(CEditorMap *pMap, const std::shared_ptr<CLayerGroup> &pGroup) :
+	IEditorAction(pMap), m_pGroup(pGroup)
 {
-	str_copy(m_aDisplayText, "Create quad art");
+	str_copy(m_aDisplayText, "Add quad art");
 }
 
 void CEditorActionQuadArt::Undo()
 {
-	// Delete added group
-	Map()->m_vpGroups.pop_back();
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+	// Delete added group (keep pointer for redo)
+	auto &vGroups = Map()->m_vpGroups;
+	auto It = std::find(vGroups.begin(), vGroups.end(), m_pGroup);
+	if(It != vGroups.end())
+		vGroups.erase(It);
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 void CEditorActionQuadArt::Redo()
 {
-	Editor()->m_QuadArtParameters = m_Parameters;
-	str_copy(Editor()->m_QuadArtParameters.m_aFilename, m_Parameters.m_aFilename, sizeof(Editor()->m_QuadArtParameters.m_aFilename));
-
-	if(!Graphics()->LoadPng(Editor()->m_QuadArtImageInfo, Editor()->m_QuadArtParameters.m_aFilename, IStorage::TYPE_ALL))
-	{
-		Editor()->ShowFileDialogError("Failed to load image from file '%s'.", Editor()->m_QuadArtParameters.m_aFilename);
-		return;
-	}
-	Editor()->AddQuadArt(true);
-	Editor()->m_MultiMappingSession.StartMapTransfer();
+	auto &vGroups = Map()->m_vpGroups;
+	if(std::find(vGroups.begin(), vGroups.end(), m_pGroup) == vGroups.end())
+		vGroups.push_back(m_pGroup);
+	Editor()->m_MultiMappingSession.StartMapTransfer(); // bestclient
 }
 
 // ---------------------------------
@@ -1561,35 +1585,35 @@ void CEditorCommandAction::Undo()
 	{
 		Map()->m_vSettings.insert(Map()->m_vSettings.begin() + m_CommandIndex, m_PreviousCommand.c_str());
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingAdd(m_PreviousCommand.c_str());
+		Editor()->m_MultiMappingSession.NotifySettingAdd(m_CommandIndex, m_PreviousCommand.c_str()); // bestclient
 		break;
 	}
 	case EType::ADD:
 	{
 		Map()->m_vSettings.erase(Map()->m_vSettings.begin() + m_CommandIndex);
 		*m_pSelectedCommandIndex = Map()->m_vSettings.size() - 1;
-		Editor()->m_MultiMappingSession.NotifySettingDel(m_CommandIndex);
+		Editor()->m_MultiMappingSession.NotifySettingDel(m_CommandIndex); // bestclient
 		break;
 	}
 	case EType::EDIT:
 	{
 		str_copy(Map()->m_vSettings[m_CommandIndex].m_aCommand, m_PreviousCommand.c_str());
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingEdit(m_CommandIndex, m_PreviousCommand.c_str());
+		Editor()->m_MultiMappingSession.NotifySettingEdit(m_CommandIndex, m_PreviousCommand.c_str()); // bestclient
 		break;
 	}
 	case EType::MOVE_DOWN:
 	{
 		std::swap(Map()->m_vSettings[m_CommandIndex], Map()->m_vSettings[m_CommandIndex + 1]);
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex + 1, -1);
+		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex + 1, -1); // bestclient
 		break;
 	}
 	case EType::MOVE_UP:
 	{
 		std::swap(Map()->m_vSettings[m_CommandIndex], Map()->m_vSettings[m_CommandIndex - 1]);
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex - 1, 1);
+		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex - 1, 1); // bestclient
 		break;
 	}
 	}
@@ -1603,35 +1627,35 @@ void CEditorCommandAction::Redo()
 	{
 		Map()->m_vSettings.erase(Map()->m_vSettings.begin() + m_CommandIndex);
 		*m_pSelectedCommandIndex = Map()->m_vSettings.size() - 1;
-		Editor()->m_MultiMappingSession.NotifySettingDel(m_CommandIndex);
+		Editor()->m_MultiMappingSession.NotifySettingDel(m_CommandIndex); // bestclient
 		break;
 	}
 	case EType::ADD:
 	{
 		Map()->m_vSettings.insert(Map()->m_vSettings.begin() + m_CommandIndex, m_PreviousCommand.c_str());
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingAdd(m_PreviousCommand.c_str());
+		Editor()->m_MultiMappingSession.NotifySettingAdd(m_CommandIndex, m_PreviousCommand.c_str()); // bestclient
 		break;
 	}
 	case EType::EDIT:
 	{
 		str_copy(Map()->m_vSettings[m_CommandIndex].m_aCommand, m_CurrentCommand.c_str());
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingEdit(m_CommandIndex, m_CurrentCommand.c_str());
+		Editor()->m_MultiMappingSession.NotifySettingEdit(m_CommandIndex, m_CurrentCommand.c_str()); // bestclient
 		break;
 	}
 	case EType::MOVE_DOWN:
 	{
 		std::swap(Map()->m_vSettings[m_CommandIndex], Map()->m_vSettings[m_CommandIndex + 1]);
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex, 1);
+		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex, 1); // bestclient
 		break;
 	}
 	case EType::MOVE_UP:
 	{
 		std::swap(Map()->m_vSettings[m_CommandIndex], Map()->m_vSettings[m_CommandIndex - 1]);
 		*m_pSelectedCommandIndex = m_CommandIndex;
-		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex, -1);
+		Editor()->m_MultiMappingSession.NotifySettingMove(m_CommandIndex, -1); // bestclient
 		break;
 	}
 	}
@@ -1650,7 +1674,10 @@ CEditorActionEnvelopeAdd::CEditorActionEnvelopeAdd(CEditorMap *pMap, CEnvelope::
 void CEditorActionEnvelopeAdd::Undo()
 {
 	// Undo is removing the envelope, which was added at the back of the list
-	Map()->m_vpEnvelopes.pop_back();
+	if(Editor()->m_MultiMappingSession.IsLive()) // bestclient
+		Map()->DeleteEnvelope((int)Map()->m_vpEnvelopes.size() - 1);
+	else
+		Map()->m_vpEnvelopes.pop_back(); // bestclient
 	Map()->OnModify();
 	Map()->m_SelectedEnvelope = m_PreviousSelectedEnvelope;
 }
@@ -1660,6 +1687,7 @@ void CEditorActionEnvelopeAdd::Redo()
 	// Redo is adding a new envelope at the back of the list
 	Map()->NewEnvelope(m_EnvelopeType);
 	Map()->m_SelectedEnvelope = Map()->m_vpEnvelopes.size() - 1;
+	Editor()->m_MultiMappingSession.NotifyEnvelopeInsert(Map()->m_SelectedEnvelope, false); // bestclient
 }
 
 CEditorActionEnvelopeDelete::CEditorActionEnvelopeDelete(CEditorMap *pMap, int EnvelopeIndex, std::vector<std::shared_ptr<IEditorEnvelopeReference>> &vpObjectReferences, std::shared_ptr<CEnvelope> &pEnvelope) :
@@ -1673,6 +1701,7 @@ void CEditorActionEnvelopeDelete::Undo()
 	// Undo is adding back the envelope
 	Map()->InsertEnvelope(m_EnvelopeIndex, m_pEnv);
 	Map()->UpdateEnvelopeReferences(m_EnvelopeIndex, m_pEnv, m_vpObjectReferences);
+	Editor()->m_MultiMappingSession.NotifyEnvelopeInsert(m_EnvelopeIndex, true); // bestclient
 }
 
 void CEditorActionEnvelopeDelete::Redo()
@@ -1697,6 +1726,7 @@ void CEditorActionEnvelopeEdit::Undo()
 	case EEditType::ORDER:
 	{
 		Map()->MoveEnvelope(m_Current, m_Previous);
+		Editor()->m_MultiMappingSession.NotifyEnvelopeMove(m_Current, m_Previous); // bestclient
 		break;
 	}
 	case EEditType::SYNC:
@@ -1716,6 +1746,7 @@ void CEditorActionEnvelopeEdit::Redo()
 	case EEditType::ORDER:
 	{
 		Map()->MoveEnvelope(m_Previous, m_Current);
+		Editor()->m_MultiMappingSession.NotifyEnvelopeMove(m_Previous, m_Current); // bestclient
 		break;
 	}
 	case EEditType::SYNC:
@@ -1909,7 +1940,7 @@ void CEditorActionDeleteEnvelopePoint::Redo()
 	std::shared_ptr<CEnvelope> pEnvelope = Map()->m_vpEnvelopes[m_EnvelopeIndex];
 	pEnvelope->m_vPoints.erase(pEnvelope->m_vPoints.begin() + m_PointIndex);
 
-	auto pSelectedPointIt = std::find_if(Map()->m_vSelectedEnvelopePoints.begin(), Map()->m_vSelectedEnvelopePoints.end(), [this](const std::pair<int, int> Pair) {
+	auto pSelectedPointIt = std::find_if(Map()->m_vSelectedEnvelopePoints.begin(), Map()->m_vSelectedEnvelopePoints.end(), [this](const std::pair<int, int> &Pair) {
 		return Pair.first == m_PointIndex;
 	});
 
@@ -1952,7 +1983,7 @@ void CEditorActionEditLayerSoundsProp::Apply(int Value)
 	}
 
 	Map()->OnModify();
-	Editor()->m_MultiMappingSession.NotifySetSound(m_GroupIndex, m_LayerIndex, pLayerSounds->m_Sound);
+	Editor()->m_MultiMappingSession.NotifySetSound(m_GroupIndex, m_LayerIndex, pLayerSounds->m_Sound); // bestclient
 }
 
 // ---
@@ -1971,14 +2002,14 @@ void CEditorActionDeleteSoundSource::Undo()
 	std::shared_ptr<CLayerSounds> pLayerSounds = std::static_pointer_cast<CLayerSounds>(m_pLayer);
 	pLayerSounds->m_vSources.insert(pLayerSounds->m_vSources.begin() + m_SourceIndex, m_Source);
 	Map()->m_SelectedSoundSource = m_SourceIndex;
-	Editor()->m_MultiMappingSession.NotifyAddSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex);
+	Editor()->m_MultiMappingSession.NotifyAddSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex); // bestclient
 	Map()->OnModify();
 }
 
 void CEditorActionDeleteSoundSource::Redo()
 {
 	std::shared_ptr<CLayerSounds> pLayerSounds = std::static_pointer_cast<CLayerSounds>(m_pLayer);
-	Editor()->m_MultiMappingSession.NotifyDelSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex);
+	Editor()->m_MultiMappingSession.NotifyDelSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex); // bestclient
 	pLayerSounds->m_vSources.erase(pLayerSounds->m_vSources.begin() + m_SourceIndex);
 	Map()->m_SelectedSoundSource--;
 	Map()->OnModify();
@@ -2009,10 +2040,12 @@ void CEditorActionEditSoundSourceShape::Undo()
 	pSource->m_Shape = m_SavedShape;
 
 	Map()->OnModify();
+	// bestclient
 	// sync restored shape type + size to partner (mirrors Redo)
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 20, pSource->m_Shape.m_Type);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, pSource->m_Shape.m_Circle.m_Radius);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 22, pSource->m_Shape.m_Rectangle.m_Height);
+	// bestclient
 }
 
 void CEditorActionEditSoundSourceShape::Redo()
@@ -2039,10 +2072,12 @@ void CEditorActionEditSoundSourceShape::Redo()
 	}
 
 	Map()->OnModify();
+	// bestclient
 	// sync shape type + default size to partner
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 20, pSource->m_Shape.m_Type);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, pSource->m_Shape.m_Circle.m_Radius);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 22, pSource->m_Shape.m_Rectangle.m_Height);
+	// bestclient
 }
 
 void CEditorActionEditSoundSourceShape::Save()
@@ -2128,7 +2163,7 @@ void CEditorActionEditSoundSourceProp::Apply(int Value)
 	}
 
 	Map()->OnModify();
-	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)m_Prop, Value);
+	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)m_Prop, Value); // bestclient
 }
 
 CEditorActionEditRectSoundSourceShapeProp::CEditorActionEditRectSoundSourceShapeProp(CEditorMap *pMap, int GroupIndex, int LayerIndex, int SourceIndex, ERectangleShapeProp Prop, int Previous, int Current) :
@@ -2159,12 +2194,12 @@ void CEditorActionEditRectSoundSourceShapeProp::Apply(int Value)
 	if(m_Prop == ERectangleShapeProp::RECTANGLE_WIDTH)
 	{
 		pSource->m_Shape.m_Rectangle.m_Width = Value;
-		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, Value);
+		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, Value); // bestclient
 	}
 	else if(m_Prop == ERectangleShapeProp::RECTANGLE_HEIGHT)
 	{
 		pSource->m_Shape.m_Rectangle.m_Height = Value;
-		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 22, Value);
+		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 22, Value); // bestclient
 	}
 
 	Map()->OnModify();
@@ -2197,7 +2232,7 @@ void CEditorActionEditCircleSoundSourceShapeProp::Apply(int Value)
 	if(m_Prop == ECircleShapeProp::CIRCLE_RADIUS)
 	{
 		pSource->m_Shape.m_Circle.m_Radius = Value;
-		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, Value);
+		Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, 21, Value); // bestclient
 	}
 
 	Map()->OnModify();
@@ -2215,8 +2250,10 @@ void CEditorActionNewEmptySound::Undo()
 {
 	// Undo is simply deleting the added source
 	std::shared_ptr<CLayerSounds> pLayerSounds = std::static_pointer_cast<CLayerSounds>(m_pLayer);
+	// bestclient
 	int SourceIdx = (int)pLayerSounds->m_vSources.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyDelSoundSource(m_GroupIndex, m_LayerIndex, SourceIdx);
+	// bestclient
 	pLayerSounds->m_vSources.pop_back();
 
 	Map()->OnModify();
@@ -2226,8 +2263,10 @@ void CEditorActionNewEmptySound::Redo()
 {
 	std::shared_ptr<CLayerSounds> pLayerSounds = std::static_pointer_cast<CLayerSounds>(m_pLayer);
 	pLayerSounds->NewSource(m_X, m_Y);
+	// bestclient
 	int SourceIdx = (int)pLayerSounds->m_vSources.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyAddSoundSource(m_GroupIndex, m_LayerIndex, SourceIdx);
+	// bestclient
 
 	Map()->OnModify();
 }
@@ -2242,8 +2281,10 @@ void CEditorActionNewEmptyQuad::Undo()
 {
 	// Undo is simply deleting the added quad
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
+	// bestclient
 	int QuadIdx = (int)pLayerQuads->m_vQuads.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyDelQuad(m_GroupIndex, m_LayerIndex, QuadIdx);
+	// bestclient
 	pLayerQuads->m_vQuads.pop_back();
 
 	Map()->OnModify();
@@ -2264,8 +2305,10 @@ void CEditorActionNewEmptyQuad::Redo()
 	pLayerQuads->NewQuad(m_X, m_Y, Width, Height);
 
 	Map()->OnModify();
+	// bestclient
 	int QuadIdx = (int)pLayerQuads->m_vQuads.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyAddQuad(m_GroupIndex, m_LayerIndex, QuadIdx, pLayerQuads->m_vQuads[QuadIdx]);
+	// bestclient
 }
 
 // -------------
@@ -2282,8 +2325,10 @@ CEditorActionNewQuad::CEditorActionNewQuad(CEditorMap *pMap, int GroupIndex, int
 void CEditorActionNewQuad::Undo()
 {
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
+	// bestclient
 	int QuadIdx = (int)pLayerQuads->m_vQuads.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyDelQuad(m_GroupIndex, m_LayerIndex, QuadIdx);
+	// bestclient
 	pLayerQuads->m_vQuads.pop_back();
 }
 
@@ -2291,8 +2336,10 @@ void CEditorActionNewQuad::Redo()
 {
 	std::shared_ptr<CLayerQuads> pLayerQuads = std::static_pointer_cast<CLayerQuads>(m_pLayer);
 	pLayerQuads->m_vQuads.emplace_back(m_Quad);
+	// bestclient
 	int QuadIdx = (int)pLayerQuads->m_vQuads.size() - 1;
 	Editor()->m_MultiMappingSession.NotifyAddQuad(m_GroupIndex, m_LayerIndex, QuadIdx, m_Quad);
+	// bestclient
 }
 
 // --------------
@@ -2307,14 +2354,18 @@ void CEditorActionMoveSoundSource::Undo()
 {
 	dbg_assert(m_pLayer->m_Type == LAYERTYPE_SOUNDS, "Layer type does not match a sound layer");
 	std::static_pointer_cast<CLayerSounds>(m_pLayer)->m_vSources[m_SourceIndex].m_Position = m_OriginalPosition;
+	// bestclient
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)ESoundProp::POS_X, m_OriginalPosition.x);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)ESoundProp::POS_Y, m_OriginalPosition.y);
+	// bestclient
 }
 
 void CEditorActionMoveSoundSource::Redo()
 {
 	dbg_assert(m_pLayer->m_Type == LAYERTYPE_SOUNDS, "Layer type does not match a sound layer");
 	std::static_pointer_cast<CLayerSounds>(m_pLayer)->m_vSources[m_SourceIndex].m_Position = m_CurrentPosition;
+	// bestclient
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)ESoundProp::POS_X, m_CurrentPosition.x);
 	Editor()->m_MultiMappingSession.NotifyEditSoundSource(m_GroupIndex, m_LayerIndex, m_SourceIndex, (int)ESoundProp::POS_Y, m_CurrentPosition.y);
+	// bestclient
 }

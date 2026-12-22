@@ -2,7 +2,6 @@
 extend-exclude = [
 	"build-*/",
 	"build/",
-	"data/BestClient/languages",
 	"data/countryflags",
 	"data/languages",
 	"data/tclient/languages",
@@ -10,10 +9,6 @@ extend-exclude = [
 	"ddnet-libs",
 	"noxy-libs",
 	"other/icons/*.icns",
-	"other/reshade/include",
-	"other/reshade/include_api18",
-	"other/reshade/ReShadePreset.ini",
-	"other/reshade/reshade-shaders",
 	"memcheck.supp",
 	"scripts/android/files/res",
 	"src/engine/external",
@@ -25,6 +20,8 @@ extend-exclude = [
 
 [default]
 extend-ignore-re = [
+	'(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----',
+	'TClient',
 	'lod',
 	'LOD',
 	'Lod',
@@ -37,10 +34,11 @@ extend-ignore-re = [
 	'iy',
 	'ba',
 	'cl_nameplates_ids_seperate_line',
+	'LWS_.*_WRITEABLE',
 	'0x510E527FUL',
 	'I\*\*nteger',
 	's\*\*tring',
-	'Weeknd',
-	'WRITEABLE',
-	'secur32\.lib',
 ]
+
+[default.extend-words]
+Weeknd = "Weeknd"

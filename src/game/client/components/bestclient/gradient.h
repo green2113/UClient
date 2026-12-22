@@ -2,10 +2,10 @@
 #ifndef GAME_CLIENT_COMPONENTS_BESTCLIENT_GRADIENT_H
 #define GAME_CLIENT_COMPONENTS_BESTCLIENT_GRADIENT_H
 
-#include <game/client/component.h>
-
 #include <engine/shared/protocol.h>
 #include <engine/textrender.h>
+
+#include <game/client/component.h>
 
 #include <vector>
 
@@ -18,6 +18,13 @@ enum
 	BC_GRADIENT_MODE_RAINBOW = 2,
 };
 
+enum
+{
+	BC_GRADIENT_TARGET_OWN = 0,
+	BC_GRADIENT_TARGET_OTHERS = 1,
+	BC_GRADIENT_TARGET_ALL = 2,
+};
+
 class CBcGradient : public CComponent
 {
 	ColorRGBA m_aOriginalBody[MAX_CLIENTS];
@@ -27,6 +34,7 @@ class CBcGradient : public CComponent
 	int m_LastEverything = -1;
 	int m_LastNick = -1;
 	int m_LastClan = -1;
+	int m_LastTarget = -1;
 	int m_LastMode = -1;
 	int m_LastColorCount = -1;
 	int m_LastAnimateSpeed = -1;
@@ -43,12 +51,11 @@ public:
 	void OnShutdown() override;
 	void OnRender() override;
 
+	static bool AppliesTo(int ClientId, const CGameClient *pGameClient);
 	static float AnimatePhase(double GlobalTime);
 	static ColorRGBA SampleRainbow(float Hue);
-	static ColorRGBA SampleCustomGradient(float Position);
 	static void GetSkinToneColors(int ClientId, const CGameClient *pGameClient, ColorRGBA &Body, ColorRGBA &Feet);
 	static void GetAnimatedEndpointColors(int ClientId, const CGameClient *pGameClient, float Phase, ColorRGBA &Color1, ColorRGBA &Color2);
-	static std::vector<STextColorSplit> BuildStaticColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2);
 	static std::vector<STextColorSplit> BuildAnimatedColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2, float Phase);
 	static std::vector<STextColorSplit> BuildAnimatedTextSplits(const char *pText, int ClientId, CGameClient *pGameClient, float Phase);
 	static void ApplyEverythingGradient(CTextCursor *pCursor, const char *pText, int Length, CGameClient *pGameClient);

@@ -8,9 +8,14 @@
 #include <engine/console.h>
 #include <engine/shared/config.h>
 
-#include <game/client/components/hud.h>
+#include <game/client/components/bestclient/music_player.h>
+
+// bestclient
+float GetKeystrokesKeyboardPresetWidthHudPx(int Preset);
+// bestclient
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace HudLayout
 {
@@ -18,41 +23,65 @@ namespace HudLayout
 	namespace
 	{
 
-		// Default layout per module, indexed by EModule. Positions are on the
-		// CANVAS_WIDTH x CANVAS_HEIGHT canvas unless HasDynamicDefault() applies.
-		static const SModuleLayout gs_aModuleLayouts[MODULE_COUNT] = {
-			{0.0f, 60.0f, 100, 0, true, true, 0x66000000U}, // MINI_VOTE
-			{304.0f, 0.0f, 100, 0, true, true, 0x66000000U}, // FROZEN_HUD
-			{470.0f, 205.0f, 100, 0, true, true, 0x66000000U}, // MOVEMENT_INFO
-			{100.0f, 3.0f, 100, 0, true, false, 0x66000000U}, // NOTIFY_LAST
-			{500.0f, 5.0f, 100, 0, true, false, 0x66000000U}, // FPS
-			{500.0f, 20.0f, 100, 0, true, false, 0x66000000U}, // PING
-			{233.0f, 64.0f, 100, 0, true, false, 0x66000000U}, // GAME_TIMER
-			{220.0f, 240.0f, 100, 0, true, false, 0x66000000U}, // HOOK_COMBO
-			{110.0f, 2.0f, 100, 0, true, true, 0x66000000U}, // LOCAL_TIME
-			{500.0f, 141.0f, 100, 0, true, true, 0x66000000U}, // SPECTATOR_COUNT
-			{460.0f, 229.0f, 100, 0, true, true, 0x40000000U}, // SCORE
-			{198.0f, 0.0f, 100, 0, true, false, 0x1E59A36BU}, // MUSIC_PLAYER
-			{0.0f, 100.0f, 100, 0, true, false, 0x66000000U}, // VOICE_TALKERS
-			{136.0f, 0.0f, 100, 0, true, false, 0x66000000U}, // VOICE_STATUS
-			{5.0f, 278.0f, 100, 0, true, false, 0x66000000U}, // CHAT
-			{0.0f, 60.0f, 100, 0, true, true, 0x66000000U}, // VOTES
-			{250.0f, 200.0f, 65, 0, true, true, 0x66000000U}, // LOCK_CAM
-			{490.0f, 5.0f, 100, 0, true, false, 0x66000000U}, // KILLFEED
-			{0.0f, 129.0f, 100, 0, true, true, 0x66000000U}, // FINISH_PREDICTION
-			{0.0f, 152.0f, 100, 0, true, false, 0x66000000U}, // KEYSTROKES_KEYBOARD
-			// KEYSTROKES_MOUSE: X/Y here are unused - see HasDynamicDefault()/DynamicDefaultLayout()
-			// below, which computes its default position directly in HUD-pixel space (not
-			// canvas-relative like most modules), offset past the keyboard's *current* preset
-			// width so it doesn't drift into the keyboard at non-widescreen aspect ratios or
-			// when the keyboard preset changes.
-			{84.5f, 152.0f, 100, 0, true, false, 0x66000000U}, // KEYSTROKES_MOUSE
-			{484.0f, 172.0f, 100, 0, true, true, 0x66000000U}, // DUMMY_ACTIONS
-			// NOTIFY_BACK: matches uc_back_notify_x/y defaults (20%, 8%) on the 500x300 canvas.
-			{100.0f, 24.0f, 100, 0, true, false, 0x66000000U}, // NOTIFY_BACK
+		const SModuleLayout gs_aModuleLayouts[MODULE_COUNT] = {
+			{0.0f, 60.0f, 100, 0, true, true, 0x66000000U, 100},
+			{304.0f, 0.0f, 100, 0, true, true, 0x66000000U, 100},
+			{470.0f, 205.0f, 100, 0, true, true, 0x66000000U, 100},
+			{100.0f, 3.0f, 100, 0, true, false, 0x66000000U, 100},
+			{500.0f, 5.0f, 100, 0, true, false, 0x66000000U, 100},
+			{500.0f, 20.0f, 100, 0, true, false, 0x66000000U, 100},
+			{233.0f, 64.0f, 100, 0, true, false, 0x66000000U, 100},
+			{220.0f, 240.0f, 100, 0, true, false, 0x66000000U, 100},
+			{110.0f, 2.0f, 100, 0, true, true, 0x66000000U, 100},
+			{500.0f, 141.0f, 100, 0, true, true, 0x66000000U, 100},
+			{460.0f, 229.0f, 100, 0, true, true, 0x40000000U, 100},
+			{198.0f, 0.0f, 100, 0, true, false, 0x1E59A36BU, 100},
+			{0.0f, 100.0f, 100, 0, true, false, 0x66000000U, 100},
+			{136.0f, 0.0f, 100, 0, true, false, 0x66000000U, 100},
+			{5.0f, 278.0f, 100, 0, true, false, 0x66000000U, 100},
+			{0.0f, 60.0f, 100, 0, true, true, 0x66000000U, 100},
+			{250.0f, 200.0f, 65, 0, true, true, 0x66000000U, 100},
+			{490.0f, 5.0f, 100, 0, true, false, 0x66000000U, 100},
+			{0.0f, 129.0f, 100, 0, true, true, 0x66000000U, 100},
+			{0.0f, 152.0f, 100, 0, true, false, 0x66000000U, 100},
+			{84.5f, 152.0f, 100, 0, true, false, 0x66000000U, 100},
+			{484.0f, 172.0f, 100, 0, true, true, 0x66000000U, 100},
+			{250.0f, 258.0f, 100, 0, true, true, 0x66000000U, 100},
+			{200.0f, 168.0f, 100, 0, true, true, 0xE6000033U, 100},
+			{5.0f, 5.0f, 100, 0, true, false, 0x66000000U, 100}, // bestclient
+			{-1.0f, 0.0f, 100, 0, false, false, 0x66000000U, 100}, // bestclient
 		};
 
-		static const char *gs_apModuleNames[MODULE_COUNT] = {
+		const char *gs_apModuleIds[MODULE_COUNT] = {
+			"mini_vote",
+			"frozen_hud",
+			"movement_info",
+			"notify_last",
+			"fps",
+			"ping",
+			"game_timer",
+			"hook_combo",
+			"local_time",
+			"spectator_count",
+			"score",
+			"music_player",
+			"voice_hud",
+			"voice_mute_icons",
+			"chat",
+			"votes",
+			"lock_cam",
+			"killfeed",
+			"finish_prediction",
+			"keystrokes_keyboard",
+			"keystrokes_mouse",
+			"dummy_actions",
+			"swap_timer",
+			"edge_info",
+			"player_state", // bestclient
+			"watermark", // bestclient
+		};
+
+		const char *gs_apModuleNames[MODULE_COUNT] = {
 			"Mini Vote",
 			"Frozen HUD",
 			"Movement Info",
@@ -76,12 +105,23 @@ namespace HudLayout
 			"Mouse",
 			"Dummy Actions",
 			"Notify Back",
+			"Swap timer",
+			"Edge Info",
+			"Player state", // bestclient
+			"Watermark", // bestclient
 		};
 
-		static SModuleLayout gs_aRuntimeModuleLayouts[MODULE_COUNT];
-		static bool gs_RuntimeLayoutsInitialized = false;
-		static bool gs_ConfigCallbackRegistered = false;
-		static bool gs_ConsoleCommandRegistered = false;
+		SModuleLayout gs_aRuntimeModuleLayouts[MODULE_COUNT];
+		bool gs_RuntimeLayoutsInitialized = false;
+		bool gs_ConfigCallbackRegistered = false;
+		bool gs_ConsoleCommandRegistered = false;
+		bool gs_LegacyMigrated = false;
+		bool gs_MusicPlayerHasLegacySource = false;
+		float gs_MusicPlayerLegacyCanvasX = 198.0f;
+		float gs_MusicPlayerLegacyCanvasY = 0.0f;
+		int gs_MusicPlayerLegacyScale = 100;
+		float gs_MusicPlayerResolvedDefaultX = 0.0f;
+		float gs_MusicPlayerResolvedHudWidth = -1.0f;
 
 		void EnsureRuntimeLayouts()
 		{
@@ -103,47 +143,27 @@ namespace HudLayout
 			       Runtime.m_Mode != Default.m_Mode ||
 			       Runtime.m_Enabled != Default.m_Enabled ||
 			       Runtime.m_BackgroundEnabled != Default.m_BackgroundEnabled ||
-			       Runtime.m_BackgroundColor != Default.m_BackgroundColor;
+			       Runtime.m_BackgroundColor != Default.m_BackgroundColor ||
+			       Runtime.m_Alpha != Default.m_Alpha;
 		}
 
-		bool IsLegacyConfigModule(EModule Module)
-		{
-			return Module == MODULE_MUSIC_PLAYER ||
-			       Module == MODULE_VOICE_TALKERS ||
-			       Module == MODULE_VOICE_STATUS ||
-			       Module == MODULE_CHAT ||
-			       Module == MODULE_VOTES ||
-			       Module == MODULE_NOTIFY_LAST ||
-			       Module == MODULE_NOTIFY_BACK;
-		}
-
-		bool HasLegacyConfigOverride(EModule Module)
+		bool HasDynamicDefault(EModule Module)
 		{
 			switch(Module)
 			{
-			case MODULE_MUSIC_PLAYER:
-				return g_Config.m_BcHudMusicPlayerX != (int)gs_aModuleLayouts[Module].m_X ||
-				       g_Config.m_BcHudMusicPlayerY != (int)gs_aModuleLayouts[Module].m_Y ||
-				       g_Config.m_BcHudMusicPlayerScale != gs_aModuleLayouts[Module].m_Scale;
-			case MODULE_VOICE_TALKERS:
-				return g_Config.m_BcHudVoiceHudX != (int)gs_aModuleLayouts[Module].m_X ||
-				       g_Config.m_BcHudVoiceHudY != (int)gs_aModuleLayouts[Module].m_Y ||
-				       g_Config.m_BcHudVoiceHudScale != gs_aModuleLayouts[Module].m_Scale;
-			case MODULE_VOICE_STATUS:
-				return g_Config.m_BcHudVoiceMuteIconsX != (int)gs_aModuleLayouts[Module].m_X ||
-				       g_Config.m_BcHudVoiceMuteIconsY != (int)gs_aModuleLayouts[Module].m_Y ||
-				       g_Config.m_BcHudVoiceMuteIconsScale != gs_aModuleLayouts[Module].m_Scale;
-			case MODULE_CHAT:
-				return g_Config.m_BcHudChatX != (int)gs_aModuleLayouts[Module].m_X ||
-				       g_Config.m_BcHudChatY != (int)gs_aModuleLayouts[Module].m_Y ||
-				       g_Config.m_BcHudChatScale != gs_aModuleLayouts[Module].m_Scale;
-			case MODULE_VOTES:
-				return g_Config.m_BcHudVotesX != (int)gs_aModuleLayouts[Module].m_X ||
-				       g_Config.m_BcHudVotesY != (int)gs_aModuleLayouts[Module].m_Y ||
-				       g_Config.m_BcHudVotesScale != gs_aModuleLayouts[Module].m_Scale;
+			case MODULE_MINI_VOTE:
+			case MODULE_FROZEN_HUD:
+			case MODULE_MOVEMENT_INFO:
 			case MODULE_NOTIFY_LAST:
-				// Percentage + font-size settings are always the source of truth so the
-				// tclient scrollbars and the HUD editor stay in sync both ways.
+			case MODULE_FPS:
+			case MODULE_PING:
+			case MODULE_GAME_TIMER:
+			case MODULE_HOOK_COMBO:
+			case MODULE_LOCAL_TIME:
+			case MODULE_KEYSTROKES_MOUSE:
+			case MODULE_DUMMY_ACTIONS:
+			case MODULE_SWAP_TIMER:
+			case MODULE_MUSIC_PLAYER:
 				return true;
 			case MODULE_NOTIFY_BACK:
 				// Same as Notify Last: uc_back_notify_x/y (%) stay the source of truth.
@@ -153,141 +173,6 @@ namespace HudLayout
 			}
 		}
 
-		SModuleLayout LegacyConfigLayout(EModule Module)
-		{
-			EnsureRuntimeLayouts();
-			SModuleLayout Layout = gs_aRuntimeModuleLayouts[Module];
-			switch(Module)
-			{
-			case MODULE_MUSIC_PLAYER:
-				Layout.m_X = (float)g_Config.m_BcHudMusicPlayerX;
-				Layout.m_Y = (float)g_Config.m_BcHudMusicPlayerY;
-				Layout.m_Scale = g_Config.m_BcHudMusicPlayerScale;
-				break;
-			case MODULE_VOICE_TALKERS:
-				Layout.m_X = (float)g_Config.m_BcHudVoiceHudX;
-				Layout.m_Y = (float)g_Config.m_BcHudVoiceHudY;
-				Layout.m_Scale = g_Config.m_BcHudVoiceHudScale;
-				break;
-			case MODULE_VOICE_STATUS:
-				Layout.m_X = (float)g_Config.m_BcHudVoiceMuteIconsX;
-				Layout.m_Y = (float)g_Config.m_BcHudVoiceMuteIconsY;
-				Layout.m_Scale = g_Config.m_BcHudVoiceMuteIconsScale;
-				break;
-			case MODULE_CHAT:
-				Layout.m_X = (float)g_Config.m_BcHudChatX;
-				Layout.m_Y = (float)g_Config.m_BcHudChatY;
-				Layout.m_Scale = g_Config.m_BcHudChatScale;
-				break;
-			case MODULE_VOTES:
-				Layout.m_X = (float)g_Config.m_BcHudVotesX;
-				Layout.m_Y = (float)g_Config.m_BcHudVotesY;
-				Layout.m_Scale = g_Config.m_BcHudVotesScale;
-				break;
-			case MODULE_NOTIFY_LAST:
-				// tc_last_notify_x/y are % of the HUD canvas; map them into the same
-				// canvas-space storage the other legacy modules use (X scaled via
-				// CanvasXToHud in ResolveBaseLayout, Y already in HUD pixels at height 300).
-				// Font size stays on tc_last_notify_size (absolute) so the 1..50 range
-				// is preserved; Layout.m_Scale remains an editor-only multiplier.
-				Layout.m_X = (g_Config.m_TcNotifyWhenLastX / 100.0f) * CANVAS_WIDTH;
-				Layout.m_Y = (g_Config.m_TcNotifyWhenLastY / 100.0f) * CANVAS_HEIGHT;
-				// Keep runtime in sync when the settings scrollbars change so
-				// hud_layout_set saves the same position the player sees.
-				gs_aRuntimeModuleLayouts[Module].m_X = Layout.m_X;
-				gs_aRuntimeModuleLayouts[Module].m_Y = Layout.m_Y;
-				break;
-			case MODULE_NOTIFY_BACK:
-				Layout.m_X = (g_Config.m_UcNotifyWhenBackX / 100.0f) * CANVAS_WIDTH;
-				Layout.m_Y = (g_Config.m_UcNotifyWhenBackY / 100.0f) * CANVAS_HEIGHT;
-				gs_aRuntimeModuleLayouts[Module].m_X = Layout.m_X;
-				gs_aRuntimeModuleLayouts[Module].m_Y = Layout.m_Y;
-				break;
-			default:
-				break;
-			}
-			return Layout;
-		}
-
-		void WriteLegacyConfigLayout(EModule Module, const SModuleLayout &Layout)
-		{
-			if(!IsLegacyConfigModule(Module))
-				return;
-
-			gs_aRuntimeModuleLayouts[Module] = Layout;
-			switch(Module)
-			{
-			case MODULE_MUSIC_PLAYER:
-				g_Config.m_BcHudMusicPlayerX = round_to_int(Layout.m_X);
-				g_Config.m_BcHudMusicPlayerY = round_to_int(Layout.m_Y);
-				g_Config.m_BcHudMusicPlayerScale = Layout.m_Scale;
-				break;
-			case MODULE_VOICE_TALKERS:
-				g_Config.m_BcHudVoiceHudX = round_to_int(Layout.m_X);
-				g_Config.m_BcHudVoiceHudY = round_to_int(Layout.m_Y);
-				g_Config.m_BcHudVoiceHudScale = Layout.m_Scale;
-				break;
-			case MODULE_VOICE_STATUS:
-				g_Config.m_BcHudVoiceMuteIconsX = round_to_int(Layout.m_X);
-				g_Config.m_BcHudVoiceMuteIconsY = round_to_int(Layout.m_Y);
-				g_Config.m_BcHudVoiceMuteIconsScale = Layout.m_Scale;
-				break;
-			case MODULE_CHAT:
-				g_Config.m_BcHudChatX = round_to_int(Layout.m_X);
-				g_Config.m_BcHudChatY = round_to_int(Layout.m_Y);
-				g_Config.m_BcHudChatScale = Layout.m_Scale;
-				break;
-			case MODULE_VOTES:
-				g_Config.m_BcHudVotesX = round_to_int(Layout.m_X);
-				g_Config.m_BcHudVotesY = round_to_int(Layout.m_Y);
-				g_Config.m_BcHudVotesScale = Layout.m_Scale;
-				break;
-			case MODULE_NOTIFY_LAST:
-				g_Config.m_TcNotifyWhenLastX = std::clamp(round_to_int((Layout.m_X / CANVAS_WIDTH) * 100.0f), 0, 100);
-				g_Config.m_TcNotifyWhenLastY = std::clamp(round_to_int((Layout.m_Y / CANVAS_HEIGHT) * 100.0f), 0, 100);
-				break;
-			case MODULE_NOTIFY_BACK:
-				g_Config.m_UcNotifyWhenBackX = std::clamp(round_to_int((Layout.m_X / CANVAS_WIDTH) * 100.0f), 0, 100);
-				g_Config.m_UcNotifyWhenBackY = std::clamp(round_to_int((Layout.m_Y / CANVAS_HEIGHT) * 100.0f), 0, 100);
-				break;
-			default:
-				break;
-			}
-		}
-
-		// Modules whose default position is computed directly in HUD-pixel space (as
-		// opposed to a fixed canvas coordinate that scales with aspect ratio via
-		// CanvasXToHud()) until the user drags them for the first time. Most of these are
-		// right/center anchored; KEYSTROKES_MOUSE instead needs an aspect-independent
-		// offset from the keyboard so the two don't drift into each other - see
-		// DynamicDefaultLayout() below.
-		bool HasDynamicDefault(EModule Module)
-		{
-			switch(Module)
-			{
-			case MODULE_MINI_VOTE:
-			case MODULE_FROZEN_HUD:
-			case MODULE_MOVEMENT_INFO:
-			case MODULE_NOTIFY_LAST:
-			case MODULE_NOTIFY_BACK:
-			case MODULE_FPS:
-			case MODULE_PING:
-			case MODULE_GAME_TIMER:
-			case MODULE_HOOK_COMBO:
-			case MODULE_LOCAL_TIME:
-			case MODULE_KEYSTROKES_MOUSE:
-			case MODULE_DUMMY_ACTIONS:
-				return true;
-			default:
-				return false;
-			}
-		}
-
-		// The default layout for a module at a given HUD size, as if it had never been
-		// overridden - used both by ResolveBaseLayout() below and by the public GetDefault()
-		// (see hud_layout.h), which the HUD editor uses as the animation target for
-		// "reset position"/"reset scale". Modules outside HasDynamicDefault() just keep
-		// gs_aModuleLayouts[Module] unchanged (the switch's default case).
 		SModuleLayout DynamicDefaultLayout(EModule Module, float HudWidth, float HudHeight)
 		{
 			SModuleLayout Layout = gs_aModuleLayouts[Module];
@@ -298,7 +183,6 @@ namespace HudLayout
 				Layout.m_Y = 60.0f;
 				break;
 			case MODULE_FROZEN_HUD:
-				// Matches CHud's pre-editor default frozen-tee-strip anchor, nudged right a bit.
 				Layout.m_X = HudWidth / 2.0f + 60.0f * (HudWidth / HudHeight) / 1.78f;
 				Layout.m_Y = 0.0f;
 				break;
@@ -331,24 +215,43 @@ namespace HudLayout
 				Layout.m_Y = 0.0f;
 				break;
 			case MODULE_KEYSTROKES_MOUSE:
-				// A fixed HUD-pixel gap past the keyboard's own default (100% scale) width for
-				// whichever keyboard preset is currently selected, not canvas-relative -
-				// CanvasXToHud() would shrink this offset at narrower aspect ratios while the
-				// keyboard's own pixel width stays fixed, drifting the two into each other.
-				// Recomputed from the live preset (rather than assuming the minimal preset) so
-				// switching keyboard presets doesn't make the mouse module overlap or drift away.
-				// Only chases the keyboard like this while the keyboard is also still at its own
-				// default (X = 0) - once it's been dragged, this offset is no longer measured
-				// from where the keyboard actually renders, so keep the flat fallback instead of
-				// sending the mouse to an unrelated spot.
+				// bestclient
 				if(!HasRuntimeOverrideInternal(MODULE_KEYSTROKES_KEYBOARD))
 					Layout.m_X = GetKeystrokesKeyboardPresetWidthHudPx(g_Config.m_BcKeystrokesKeyboardPreset) + 5.0f;
+				// bestclient
 				Layout.m_Y = 152.0f;
 				break;
 			case MODULE_DUMMY_ACTIONS:
 				Layout.m_X = (float)round_to_int(HudWidth - 16.0f);
 				Layout.m_Y = 172.0f;
 				break;
+			case MODULE_SWAP_TIMER:
+				Layout.m_X = (float)round_to_int(HudWidth * 0.5f);
+				Layout.m_Y = 258.0f;
+				break;
+			case MODULE_MUSIC_PLAYER:
+			{
+				const float Scale = 1.0f;
+				const float WidthScale = HudWidth / CANVAS_WIDTH;
+				const float TitleFont = 6.0f * Scale;
+				const float TextSlot = TitleFont * 4.8f + 3.6f * Scale * WidthScale;
+				const float CompactH = std::max(9.0f * Scale, TitleFont + 3.0f * Scale);
+				const float PadX = 2.35f * Scale * WidthScale;
+				const float CoverGap = 1.35f * Scale * WidthScale;
+				const float VisualGap = 1.25f * Scale * WidthScale;
+				const int NumBars = 5;
+				const float InnerPadX = 0.82f * Scale * WidthScale;
+				const float Gap = 0.88f * Scale * WidthScale;
+				const float BarW = 1.65f * Scale * WidthScale;
+				const float VisualW = InnerPadX * 2.0f + NumBars * BarW + (NumBars - 1) * Gap;
+				const float ArtSize = std::max(0.0f, CompactH - 1.7f * Scale);
+				const float CompactW = std::min(HudWidth, std::max(18.0f * Scale * WidthScale,
+										  PadX * 2.0f + TextSlot + VisualGap + VisualW + ArtSize + CoverGap));
+				const float WindowW = std::max(1.0f, (float)g_Config.m_GfxScreenWidth);
+				Layout.m_X = HudWidth * 0.5f - CompactW * 0.5f + HudWidth / WindowW * 2.5f;
+				Layout.m_Y = 0.0f;
+				break;
+			}
 			default:
 				break;
 			}
@@ -357,13 +260,6 @@ namespace HudLayout
 
 		SModuleLayout ResolveBaseLayout(EModule Module, float HudWidth, float HudHeight)
 		{
-			if(IsLegacyConfigModule(Module) && HasLegacyConfigOverride(Module))
-			{
-				SModuleLayout Layout = LegacyConfigLayout(Module);
-				Layout.m_X = CanvasXToHud(Layout.m_X, HudWidth);
-				return Layout;
-			}
-
 			SModuleLayout Layout;
 			if(HasDynamicDefault(Module) && !HasRuntimeOverrideInternal(Module))
 			{
@@ -375,87 +271,286 @@ namespace HudLayout
 				Layout = gs_aRuntimeModuleLayouts[Module];
 				Layout.m_X = CanvasXToHud(Layout.m_X, HudWidth);
 			}
+			if(Module == MODULE_MUSIC_PLAYER && !HasPositionOverride(Module) && gs_MusicPlayerResolvedHudWidth > 0.0f && absolute(gs_MusicPlayerResolvedHudWidth - HudWidth) < 0.51f)
+				Layout.m_X = gs_MusicPlayerResolvedDefaultX;
 			return Layout;
+		}
+
+		void ApplyLayout(EModule Module, const SModuleLayout &Layout)
+		{
+			EnsureRuntimeLayouts();
+			gs_aRuntimeModuleLayouts[Module] = Layout;
+			gs_aRuntimeModuleLayouts[Module].m_Scale = std::clamp(Layout.m_Scale, 25, 300);
+			gs_aRuntimeModuleLayouts[Module].m_Alpha = std::clamp(Layout.m_Alpha, 0, 100);
+			if(Module == MODULE_CHAT)
+				g_Config.m_BcHudChatScale = gs_aRuntimeModuleLayouts[Module].m_Scale;
 		}
 
 		void ConHudLayoutSet(IConsole::IResult *pResult, void *pUserData)
 		{
 			(void)pUserData;
-
-			const int ModuleIndex = pResult->GetInteger(0);
-			if(ModuleIndex < 0 || ModuleIndex >= MODULE_COUNT)
+			if(pResult->NumArguments() < 7)
 				return;
-			if(ModuleIndex == MODULE_GAME_TIMER)
+
+			EModule Module = MODULE_COUNT;
+			const char *pModuleArg = pResult->GetString(0);
+			if(pModuleArg && pModuleArg[0] != '\0')
+			{
+				char *pEnd = nullptr;
+				const long Index = std::strtol(pModuleArg, &pEnd, 10);
+				if(pEnd != pModuleArg && *pEnd == '\0')
+				{
+					if(Index < 0 || Index >= MODULE_COUNT)
+						return;
+					Module = (EModule)Index;
+				}
+				else
+				{
+					Module = ModuleFromId(pModuleArg);
+					if(Module == MODULE_COUNT)
+						return;
+				}
+			}
+			if(Module == MODULE_COUNT || Module == MODULE_GAME_TIMER)
 				return;
 
 			EnsureRuntimeLayouts();
-			const EModule Module = (EModule)ModuleIndex;
 			SModuleLayout Layout = gs_aRuntimeModuleLayouts[Module];
 			Layout.m_X = pResult->GetFloat(1);
 			Layout.m_Y = pResult->GetFloat(2);
+			if(Module == MODULE_WATERMARK && Layout.m_X == -1.0f && Layout.m_Y == 4.0f) // bestclient
+				Layout.m_Y = gs_aModuleLayouts[MODULE_WATERMARK].m_Y; // bestclient
 			Layout.m_Scale = std::clamp(pResult->GetInteger(3), 25, 300);
 			Layout.m_Mode = pResult->GetInteger(4);
 			Layout.m_BackgroundEnabled = pResult->GetInteger(5) != 0;
-			Layout.m_BackgroundColor = (unsigned)pResult->GetInteger(6);
+			// bestclient
+			Layout.m_BackgroundColor = (unsigned)str_toulong_base(pResult->GetString(6), 10);
+			// bestclient
 			if(pResult->NumArguments() > 7)
 				Layout.m_Enabled = pResult->GetInteger(7) != 0;
+			if(pResult->NumArguments() > 8)
+				Layout.m_Alpha = std::clamp(pResult->GetInteger(8), 0, 100);
+			ApplyLayout(Module, Layout);
+		}
 
-			if(IsLegacyConfigModule(Module))
-				WriteLegacyConfigLayout(Module, Layout);
-			else
-				gs_aRuntimeModuleLayouts[Module] = Layout;
+		void MigrateFromLegacyConfigs();
+
+		void EnsureLegacyMigrated()
+		{
+			MigrateFromLegacyConfigs();
 		}
 
 		void ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData)
 		{
 			(void)pUserData;
+			EnsureLegacyMigrated();
 			EnsureRuntimeLayouts();
 
-			char aLine[256];
+			char aLine[320];
 			for(int Module = 0; Module < MODULE_COUNT; ++Module)
 			{
-				if(Module == MODULE_GAME_TIMER)
+				if(!IsPersistedModule((EModule)Module))
 					continue;
 				const SModuleLayout &Layout = gs_aRuntimeModuleLayouts[Module];
 				str_format(
 					aLine,
 					sizeof(aLine),
-					"hud_layout_set %d %.3f %.3f %d %d %d %u %d",
-					Module,
+					"hud_layout_set %s %.3f %.3f %d %d %d %u %d %d",
+					Id((EModule)Module),
 					Layout.m_X,
 					Layout.m_Y,
 					Layout.m_Scale,
 					Layout.m_Mode,
 					Layout.m_BackgroundEnabled ? 1 : 0,
 					Layout.m_BackgroundColor,
-					Layout.m_Enabled ? 1 : 0);
+					Layout.m_Enabled ? 1 : 0,
+					Layout.m_Alpha);
 				pConfigManager->WriteLine(aLine, ConfigDomain::HUDLAYOUT);
 			}
 		}
 
-		void MigrateLegacyConfigLayouts()
+		void MigrateFromLegacyConfigs()
 		{
+			if(gs_LegacyMigrated)
+				return;
 			EnsureRuntimeLayouts();
-			for(int Module = 0; Module < MODULE_COUNT; ++Module)
+
+			const bool MusicPlayerLegacyBcOverride =
+				g_Config.m_BcHudMusicPlayerX != (int)gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_X ||
+				g_Config.m_BcHudMusicPlayerY != (int)gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_Y ||
+				g_Config.m_BcHudMusicPlayerScale != gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_Scale;
+			if(MusicPlayerLegacyBcOverride)
 			{
-				const EModule ModuleId = (EModule)Module;
-				if(!IsLegacyConfigModule(ModuleId) || !HasLegacyConfigOverride(ModuleId) || HasRuntimeOverrideInternal(ModuleId))
-					continue;
-				gs_aRuntimeModuleLayouts[ModuleId] = LegacyConfigLayout(ModuleId);
+				gs_MusicPlayerHasLegacySource = true;
+				gs_MusicPlayerLegacyCanvasX = (float)g_Config.m_BcHudMusicPlayerX;
+				gs_MusicPlayerLegacyCanvasY = (float)g_Config.m_BcHudMusicPlayerY;
+				gs_MusicPlayerLegacyScale = g_Config.m_BcHudMusicPlayerScale;
 			}
+
+			auto MigrateIfDefault = [](EModule Module, float X, float Y, int Scale) {
+				if(HasRuntimeOverrideInternal(Module))
+					return;
+				SModuleLayout Layout = gs_aModuleLayouts[Module];
+				Layout.m_X = X;
+				Layout.m_Y = Y;
+				Layout.m_Scale = std::clamp(Scale, 25, 300);
+				ApplyLayout(Module, Layout);
+			};
+
+			MigrateIfDefault(MODULE_MUSIC_PLAYER, (float)g_Config.m_BcHudMusicPlayerX, (float)g_Config.m_BcHudMusicPlayerY, g_Config.m_BcHudMusicPlayerScale);
+			MigrateIfDefault(MODULE_VOICE_TALKERS, (float)g_Config.m_BcHudVoiceHudX, (float)g_Config.m_BcHudVoiceHudY, g_Config.m_BcHudVoiceHudScale);
+			MigrateIfDefault(MODULE_VOICE_STATUS, (float)g_Config.m_BcHudVoiceMuteIconsX, (float)g_Config.m_BcHudVoiceMuteIconsY, g_Config.m_BcHudVoiceMuteIconsScale);
+			MigrateIfDefault(MODULE_CHAT, (float)g_Config.m_BcHudChatX, (float)g_Config.m_BcHudChatY, g_Config.m_BcHudChatScale);
+			MigrateIfDefault(MODULE_VOTES, (float)g_Config.m_BcHudVotesX, (float)g_Config.m_BcHudVotesY, g_Config.m_BcHudVotesScale);
+
+			if(!HasRuntimeOverrideInternal(MODULE_EDGE_INFO))
+			{
+				SModuleLayout Layout = gs_aModuleLayouts[MODULE_EDGE_INFO];
+				Layout.m_X = g_Config.m_RiEdgeInfoPosX * 4.0f;
+				Layout.m_Y = g_Config.m_RiEdgeInfoPosY * 3.0f;
+				ApplyLayout(MODULE_EDGE_INFO, Layout);
+			}
+
+			if(!HasRuntimeOverrideInternal(MODULE_NOTIFY_LAST))
+			{
+				SModuleLayout Layout = gs_aModuleLayouts[MODULE_NOTIFY_LAST];
+				Layout.m_X = (g_Config.m_TcNotifyWhenLastX / 100.0f) * CANVAS_WIDTH;
+				Layout.m_Y = (g_Config.m_TcNotifyWhenLastY / 100.0f) * CANVAS_HEIGHT;
+				ApplyLayout(MODULE_NOTIFY_LAST, Layout);
+			}
+
+			g_Config.m_BcHudMusicPlayerX = (int)gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_X;
+			g_Config.m_BcHudMusicPlayerY = (int)gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_Y;
+			g_Config.m_BcHudMusicPlayerScale = gs_aModuleLayouts[MODULE_MUSIC_PLAYER].m_Scale;
+			g_Config.m_BcHudVoiceHudX = (int)gs_aModuleLayouts[MODULE_VOICE_TALKERS].m_X;
+			g_Config.m_BcHudVoiceHudY = (int)gs_aModuleLayouts[MODULE_VOICE_TALKERS].m_Y;
+			g_Config.m_BcHudVoiceHudScale = gs_aModuleLayouts[MODULE_VOICE_TALKERS].m_Scale;
+			g_Config.m_BcHudVoiceMuteIconsX = (int)gs_aModuleLayouts[MODULE_VOICE_STATUS].m_X;
+			g_Config.m_BcHudVoiceMuteIconsY = (int)gs_aModuleLayouts[MODULE_VOICE_STATUS].m_Y;
+			g_Config.m_BcHudVoiceMuteIconsScale = gs_aModuleLayouts[MODULE_VOICE_STATUS].m_Scale;
+			g_Config.m_BcHudChatX = (int)gs_aModuleLayouts[MODULE_CHAT].m_X;
+			g_Config.m_BcHudChatY = (int)gs_aModuleLayouts[MODULE_CHAT].m_Y;
+			g_Config.m_BcHudChatScale = gs_aModuleLayouts[MODULE_CHAT].m_Scale;
+			g_Config.m_BcHudVotesX = (int)gs_aModuleLayouts[MODULE_VOTES].m_X;
+			g_Config.m_BcHudVotesY = (int)gs_aModuleLayouts[MODULE_VOTES].m_Y;
+			g_Config.m_BcHudVotesScale = gs_aModuleLayouts[MODULE_VOTES].m_Scale;
+			g_Config.m_RiEdgeInfoPosX = 50;
+			g_Config.m_RiEdgeInfoPosY = 56;
+			g_Config.m_TcNotifyWhenLastX = 20;
+			g_Config.m_TcNotifyWhenLastY = 1;
+
+			gs_LegacyMigrated = true;
 		}
 
 	} // namespace
 
+	void SetMusicPlayerResolvedDefaultX(float HudX, float HudWidth)
+	{
+		gs_MusicPlayerResolvedDefaultX = HudX;
+		gs_MusicPlayerResolvedHudWidth = HudWidth;
+	}
+
+	void TryApplyMusicPlayerLegacyPositionFix(float HudWidth, float HudHeight, ITextRender *pTextRender)
+	{
+		EnsureLegacyMigrated();
+		if(!gs_MusicPlayerHasLegacySource)
+		{
+			if(g_Config.m_BcHudMusicPlayerLayoutMigrated < 5)
+				g_Config.m_BcHudMusicPlayerLayoutMigrated = 5;
+			return;
+		}
+		if(!pTextRender)
+			return;
+
+		EnsureRuntimeLayouts();
+		SModuleLayout Layout = gs_aRuntimeModuleLayouts[MODULE_MUSIC_PLAYER];
+		if(g_Config.m_BcHudMusicPlayerLayoutMigrated >= 5 && absolute(Layout.m_X - gs_MusicPlayerLegacyCanvasX) >= 0.51f)
+			return;
+
+		const float Aspect = HudWidth / std::max(HudHeight, 0.001f);
+		if(Aspect < 1.25f || Aspect > 3.6f)
+			return;
+
+		bool OffsetReady = false;
+		const float TextScale = std::clamp(g_Config.m_BcMusicPlayerTextScale / 100.0f, 0.7f, 1.5f);
+		Layout.m_Scale = std::clamp(gs_MusicPlayerLegacyScale, 25, 300);
+		const float Offset = MusicPlayerLegacyHudAnchorOffsetCanvasX(pTextRender, Layout.m_Scale, HudWidth, TextScale, &OffsetReady);
+		if(!OffsetReady)
+			return;
+
+		Layout.m_X = gs_MusicPlayerLegacyCanvasX + Offset;
+		Layout.m_Y = gs_MusicPlayerLegacyCanvasY;
+		ApplyLayout(MODULE_MUSIC_PLAYER, Layout);
+		g_Config.m_BcHudMusicPlayerLayoutMigrated = 5;
+	}
+
+	bool IsEditorModule(EModule Module)
+	{
+		switch(Module)
+		{
+		case MODULE_SCORE:
+		// bestclient
+		case MODULE_FPS:
+		case MODULE_PING:
+		case MODULE_PLAYER_STATE:
+		case MODULE_WATERMARK:
+		// bestclient
+		case MODULE_SPECTATOR_COUNT:
+		case MODULE_MOVEMENT_INFO:
+		case MODULE_DUMMY_ACTIONS:
+		case MODULE_CHAT:
+		case MODULE_VOTES:
+		case MODULE_LOCAL_TIME:
+		case MODULE_FROZEN_HUD:
+		case MODULE_NOTIFY_LAST:
+		case MODULE_MUSIC_PLAYER:
+		// bestclient
+		case MODULE_VOICE_TALKERS:
+		case MODULE_VOICE_STATUS:
+		// bestclient
+		case MODULE_EDGE_INFO:
+		// bestclient
+		case MODULE_FINISH_PREDICTION:
+		case MODULE_KEYSTROKES_KEYBOARD:
+		case MODULE_KEYSTROKES_MOUSE:
+			// bestclient
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	bool IsPersistedModule(EModule Module)
+	{
+		return Module >= 0 && Module < MODULE_COUNT && Module != MODULE_GAME_TIMER;
+	}
+
+	const char *Id(EModule Module)
+	{
+		return Module >= 0 && Module < MODULE_COUNT ? gs_apModuleIds[Module] : "unknown";
+	}
+
+	const char *Name(EModule Module)
+	{
+		return Module >= 0 && Module < MODULE_COUNT ? gs_apModuleNames[Module] : "HUD Module";
+	}
+
+	EModule ModuleFromId(const char *pId)
+	{
+		if(!pId || pId[0] == '\0')
+			return MODULE_COUNT;
+		for(int i = 0; i < MODULE_COUNT; ++i)
+		{
+			if(str_comp(gs_apModuleIds[i], pId) == 0)
+				return (EModule)i;
+		}
+		return MODULE_COUNT;
+	}
+
 	SModuleLayout Get(EModule Module, float HudWidth, float HudHeight)
 	{
-		SModuleLayout Layout = ResolveBaseLayout(Module, HudWidth, HudHeight);
-		if(Module == MODULE_HOOK_COMBO)
-		{
-			const float UserScale = std::clamp(g_Config.m_BcHookComboSize / 100.0f, 0.5f, 2.0f);
-			Layout.m_Scale = round_to_int(Layout.m_Scale * UserScale);
-		}
-		return Layout;
+		EnsureLegacyMigrated();
+		return ResolveBaseLayout(Module, HudWidth, HudHeight);
 	}
 
 	SModuleLayout GetDefault(EModule Module, float HudWidth, float HudHeight)
@@ -475,38 +570,15 @@ namespace HudLayout
 	{
 		if(Module < 0 || Module >= MODULE_COUNT)
 			return false;
-
 		EnsureRuntimeLayouts();
-		const SModuleLayout Layout = IsLegacyConfigModule(Module) && HasLegacyConfigOverride(Module) ?
-						     LegacyConfigLayout(Module) :
-						     gs_aRuntimeModuleLayouts[Module];
+		const SModuleLayout &Layout = gs_aRuntimeModuleLayouts[Module];
 		const SModuleLayout &Default = gs_aModuleLayouts[Module];
-		return Layout.m_X != Default.m_X ||
-		       Layout.m_Y != Default.m_Y ||
-		       Layout.m_Mode != Default.m_Mode;
-	}
-
-	bool IsEditableModule(EModule Module)
-	{
-		return Module >= 0 && Module < MODULE_COUNT;
-	}
-
-	const char *Name(EModule Module)
-	{
-		return Module >= 0 && Module < MODULE_COUNT ? gs_apModuleNames[Module] : "HUD Module";
+		return Layout.m_X != Default.m_X || Layout.m_Y != Default.m_Y || Layout.m_Mode != Default.m_Mode;
 	}
 
 	void SetPosition(EModule Module, float X, float Y)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_X = X;
-			Layout.m_Y = Y;
-			WriteLegacyConfigLayout(Module, Layout);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module].m_X = X;
 		gs_aRuntimeModuleLayouts[Module].m_Y = Y;
 	}
@@ -514,15 +586,6 @@ namespace HudLayout
 	void SetPosition(EModule Module, float X, float Y, EPositionMode PositionMode)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_X = X;
-			Layout.m_Y = Y;
-			Layout.m_Mode = PositionMode;
-			WriteLegacyConfigLayout(Module, Layout);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module].m_X = X;
 		gs_aRuntimeModuleLayouts[Module].m_Y = Y;
 		gs_aRuntimeModuleLayouts[Module].m_Mode = PositionMode;
@@ -531,47 +594,52 @@ namespace HudLayout
 	void SetScale(EModule Module, int Scale)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_Scale = std::clamp(Scale, 25, 300);
-			WriteLegacyConfigLayout(Module, Layout);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module].m_Scale = std::clamp(Scale, 25, 300);
+		if(Module == MODULE_CHAT)
+			g_Config.m_BcHudChatScale = gs_aRuntimeModuleLayouts[Module].m_Scale;
 	}
 
 	void SetEnabled(EModule Module, bool Enabled)
 	{
-		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
+		// bestclient
+		if(Module == MODULE_WATERMARK)
 		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_Enabled = Enabled;
-			WriteLegacyConfigLayout(Module, Layout);
+			g_Config.m_BcWatermark = Enabled;
 			return;
 		}
+		// bestclient
+		EnsureRuntimeLayouts();
 		gs_aRuntimeModuleLayouts[Module].m_Enabled = Enabled;
+	}
+
+	void SetAlpha(EModule Module, int Alpha)
+	{
+		EnsureRuntimeLayouts();
+		gs_aRuntimeModuleLayouts[Module].m_Alpha = std::clamp(Alpha, 0, 100);
 	}
 
 	bool IsEnabled(EModule Module)
 	{
+		if(Module == MODULE_WATERMARK) // bestclient
+			return g_Config.m_BcWatermark != 0; // bestclient
 		EnsureRuntimeLayouts();
 		return gs_aRuntimeModuleLayouts[Module].m_Enabled;
+	}
+
+	int Alpha(EModule Module)
+	{
+		EnsureRuntimeLayouts();
+		return gs_aRuntimeModuleLayouts[Module].m_Alpha;
+	}
+
+	float AlphaFactor(EModule Module)
+	{
+		return std::clamp(Alpha(Module) / 100.0f, 0.0f, 1.0f);
 	}
 
 	void ResetPosition(EModule Module)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_X = gs_aModuleLayouts[Module].m_X;
-			Layout.m_Y = gs_aModuleLayouts[Module].m_Y;
-			Layout.m_Mode = gs_aModuleLayouts[Module].m_Mode;
-			WriteLegacyConfigLayout(Module, Layout);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module].m_X = gs_aModuleLayouts[Module].m_X;
 		gs_aRuntimeModuleLayouts[Module].m_Y = gs_aModuleLayouts[Module].m_Y;
 		gs_aRuntimeModuleLayouts[Module].m_Mode = gs_aModuleLayouts[Module].m_Mode;
@@ -580,32 +648,26 @@ namespace HudLayout
 	void ResetScale(EModule Module)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			SModuleLayout Layout = LegacyConfigLayout(Module);
-			Layout.m_Scale = gs_aModuleLayouts[Module].m_Scale;
-			WriteLegacyConfigLayout(Module, Layout);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module].m_Scale = gs_aModuleLayouts[Module].m_Scale;
+		if(Module == MODULE_CHAT)
+			g_Config.m_BcHudChatScale = gs_aRuntimeModuleLayouts[Module].m_Scale;
 	}
 
 	void ResetSettings(EModule Module)
 	{
 		EnsureRuntimeLayouts();
-		if(IsLegacyConfigModule(Module))
-		{
-			WriteLegacyConfigLayout(Module, gs_aModuleLayouts[Module]);
-			return;
-		}
 		gs_aRuntimeModuleLayouts[Module] = gs_aModuleLayouts[Module];
+		if(Module == MODULE_WATERMARK) // bestclient
+			SetEnabled(Module, gs_aModuleLayouts[Module].m_Enabled); // bestclient
+		if(Module == MODULE_CHAT)
+			g_Config.m_BcHudChatScale = gs_aRuntimeModuleLayouts[Module].m_Scale;
 	}
 
 	void ResetEditableModules()
 	{
 		for(int Module = 0; Module < MODULE_COUNT; ++Module)
 		{
-			if(IsEditableModule((EModule)Module))
+			if(IsEditorModule((EModule)Module))
 				ResetSettings((EModule)Module);
 		}
 	}
@@ -613,8 +675,8 @@ namespace HudLayout
 	SModuleRect ClampRectToScreen(const SModuleRect &Rect, float HudWidth, float HudHeight)
 	{
 		SModuleRect Result = Rect;
-		Result.m_X = std::clamp(Result.m_X, 0.0f, maximum(0.0f, HudWidth - Result.m_W));
-		Result.m_Y = std::clamp(Result.m_Y, 0.0f, maximum(0.0f, HudHeight - Result.m_H));
+		Result.m_X = std::clamp(Result.m_X, 0.0f, std::max(0.0f, HudWidth - Result.m_W));
+		Result.m_Y = std::clamp(Result.m_Y, 0.0f, std::max(0.0f, HudHeight - Result.m_H));
 		return Result;
 	}
 
@@ -629,7 +691,6 @@ namespace HudLayout
 		const float Eps = 0.01f;
 		if(RectW <= 0.0f || RectH <= 0.0f)
 			return Corners;
-
 		if(RectX <= Eps)
 			Corners &= ~IGraphics::CORNER_L;
 		if(RectX + RectW >= CanvasWidth - Eps)
@@ -643,13 +704,13 @@ namespace HudLayout
 
 	void OnConsoleInit(IConsole *pConsole, IConfigManager *pConfigManager)
 	{
-		MigrateLegacyConfigLayouts();
-
 		if(!gs_ConsoleCommandRegistered && pConsole)
 		{
 			pConsole->Register(
 				"hud_layout_set",
-				"i[module] f[x] f[y] i[scale] i[mode] i[background_enabled] i[background_color] ?i[enabled]",
+				// bestclient
+				"s[module] f[x] f[y] i[scale] i[mode] i[background_enabled] s[background_color] ?i[enabled] ?i[alpha]",
+				// bestclient
 				CFGFLAG_CLIENT,
 				ConHudLayoutSet,
 				nullptr,

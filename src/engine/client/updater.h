@@ -1,14 +1,7 @@
-/* Copyright © 2026 BestProject Team */
 #ifndef ENGINE_CLIENT_UPDATER_H
 #define ENGINE_CLIENT_UPDATER_H
 
 #include <base/detect.h>
-#include <base/lock.h>
-#include <base/system.h>
-
-#include <engine/updater.h>
-
-#include <memory>
 
 #define CLIENT_EXEC "DDNet"
 #define SERVER_EXEC "DDNet-Server"
@@ -39,66 +32,8 @@
 #define PLAT_CLIENT_EXEC CLIENT_EXEC PLAT_EXT
 #define PLAT_SERVER_EXEC SERVER_EXEC PLAT_EXT
 
-class CHttpRequest;
-
-class CUpdater : public IUpdater
-{
-	enum class ETaskKind
-	{
-		NONE,
-		FETCH_RELEASE,
-		DOWNLOAD_ARCHIVE,
-	};
-
-	class IClient *m_pClient;
-	class IStorage *m_pStorage;
-	class CHttp *m_pHttp;
-
-	CLock m_Lock;
-
-	EUpdaterState m_State GUARDED_BY(m_Lock);
-	char m_aStatus[256] GUARDED_BY(m_Lock);
-	int m_Percent GUARDED_BY(m_Lock);
-
-	std::shared_ptr<CHttpRequest> m_pCurrentTask;
-	ETaskKind m_TaskKind = ETaskKind::NONE;
-
-	bool m_CheckCompleted = false;
-	bool m_TriedFallbackLatest = false;
-
-	char m_aLatestVersion[64];
-	char m_aArchiveName[128];
-	char m_aArchiveUrl[2048];
-	char m_aArchivePath[IO_MAX_PATH_LENGTH];
-	int64_t m_ExpectedArchiveSize = 0;
-
-	void ResetTask() REQUIRES(!m_Lock);
-	void StartReleaseFetch() REQUIRES(!m_Lock);
-	void StartReleaseFetchFrom(const char *pUrl) REQUIRES(!m_Lock);
-	void ParseReleaseTask() REQUIRES(!m_Lock);
-	void StartArchiveDownload() REQUIRES(!m_Lock);
-	bool ValidateDownloadedArchive() REQUIRES(!m_Lock);
-	bool WriteApplyScript(char *pScriptPath, int ScriptPathSize, char *pInstallDir, int InstallDirSize, char *pExePath, int ExePathSize);
-	bool LaunchApplyScriptAndQuit() REQUIRES(!m_Lock);
-
-	void SetCurrentState(EUpdaterState NewState) REQUIRES(!m_Lock);
-	void SetStatus(const char *pStatus) REQUIRES(!m_Lock);
-	void SetPercent(int Percent) REQUIRES(!m_Lock);
-
-public:
-	CUpdater();
-
-	EUpdaterState GetCurrentState() override REQUIRES(!m_Lock);
-	void GetCurrentFile(char *pBuf, int BufSize) override REQUIRES(!m_Lock);
-	int GetCurrentPercent() override REQUIRES(!m_Lock);
-
-	void CheckForUpdate() REQUIRES(!m_Lock) override;
-	void InitiateUpdate() REQUIRES(!m_Lock) override;
-	void ApplyUpdateAndRestart() REQUIRES(!m_Lock) override;
-	const char *GetLatestVersionString() override REQUIRES(!m_Lock);
-	bool HasCompletedCheck() override;
-	void Init(CHttp *pHttp);
-	void Update() REQUIRES(!m_Lock) override;
-};
+// bestclient
+#include <game/client/components/bestclient/updater.h>
+// bestclient
 
 #endif

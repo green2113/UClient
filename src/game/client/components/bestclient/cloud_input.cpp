@@ -38,14 +38,20 @@ const CNetObj_PlayerInput &CCloudInput::Input(int Dummy) const
 	return m_aInput[Dummy];
 }
 
-bool CCloudInput::CheckNewInput(CControls &Controls)
+bool CCloudInput::CheckNewInput(const CControls &Controls)
 {
 	bool NewInput[2] = {};
 	for(int Dummy = 0; Dummy < NUM_DUMMIES; Dummy++)
 	{
 		CNetObj_PlayerInput NextInput = Controls.m_aInputData[Dummy];
 		if(Dummy == g_Config.m_ClDummy)
-			NextInput.m_Direction = Controls.MovementDirectionForPrediction(Dummy);
+		{
+			const bool LeftPressed = Controls.m_aInputDirectionLeft[Dummy] != 0;
+			const bool RightPressed = Controls.m_aInputDirectionRight[Dummy] != 0;
+			NextInput.m_Direction = GameClient()->m_SnapTap.ResolveMovementDirection(Dummy, LeftPressed, RightPressed, false);
+			if(g_Config.m_BcInputDebounce && NextInput.m_Direction == 0 && Controls.m_aInputDebounce[Dummy].m_Direction && Controls.IsInputDebounceAllowed())
+				NextInput.m_Direction = Controls.m_aInputDebounce[Dummy].m_Direction;
+		}
 
 		if(m_aInput[Dummy].m_Direction != NextInput.m_Direction)
 			NewInput[Dummy] = true;
@@ -85,14 +91,10 @@ void CCloudInput::ApplyOffset(const CGameClient &GameClient, int ClientId, int &
 	if(Offset <= 0.0f)
 		return;
 
-	const float TotalSmoothTick = (Tick - 1) + Intra + Offset;
-	Tick = (int)TotalSmoothTick + 1;
-	Intra = TotalSmoothTick - (int)TotalSmoothTick;
-	if(Intra < 0.0f && Tick > 0)
-	{
-		Tick -= 1;
-		Intra += 1.0f;
-	}
+	const float ShiftedIntra = Intra + Offset;
+	const int WholeTicks = (int)std::floor(ShiftedIntra);
+	Tick += WholeTicks;
+	Intra = ShiftedIntra - WholeTicks;
 }
 
 bool CCloudInput::TryGetPredPos(const CGameClient &GameClient, int ClientId, int Tick, float Intra, vec2 &OutPos) const
