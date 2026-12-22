@@ -11,8 +11,10 @@ class CGoresAI : public CComponent
 {
 	class CRun;
 	std::unique_ptr<CRun> m_pRun;
+	bool m_WaitingForSpawn = false;
 	static void ConGoresAI(IConsole::IResult *pResult, void *pUserData);
 	bool CanPlay() const;
+	void Start(int Mode, bool Replan);
 	void Stop(const char *pReason);
 
 public:

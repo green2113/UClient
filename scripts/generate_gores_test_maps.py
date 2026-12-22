@@ -10,7 +10,7 @@ from pathlib import Path
 WIDTH, HEIGHT = 68, 14
 CEILING, FLOOR = 2, 11
 GAP_START = 12
-SOLID, NOHOOK, FREEZE = 1, 3, 9
+SOLID, NOHOOK, FREEZE, UNFREEZE = 1, 3, 9, 11
 START, FINISH, SPAWN = 33, 34, 191 + 1
 GAME_FLAG, FRONT_FLAG = 1, 8
 
@@ -52,6 +52,21 @@ def double_gap():
     # The second gap needs more clearance on approach.
     for x in range(40, 51):
         game[(FLOOR - 2) * WIDTH + x] = FREEZE
+    return game, front
+
+
+def freeze_pass():
+    game, front = terrain()
+    # Walk through a freeze gate, then leave on unfreeze. The ceiling stays low
+    # so the tee cannot simply jump over the gate.
+    for x in range(GAP_START, WIDTH - GAP_START):
+        game[(FLOOR - 1) * WIDTH + x] = 0
+    for x in range(28, 31):
+        for y in range(CEILING + 1, FLOOR):
+            game[y * WIDTH + x] = FREEZE
+        game[(FLOOR - 1) * WIDTH + x] = FREEZE
+    for y in range(CEILING + 1, FLOOR):
+        game[y * WIDTH + 31] = UNFREEZE
     return game, front
 
 
@@ -156,7 +171,7 @@ def tile_layer(width, flags, data, front=-1):
             + ints(-1, -1, front, -1, -1))
 
 
-def encode_map(game, front):
+def encode_map(game, front, front_flags=None):
     width = len(game) // HEIGHT
     layers = [tile_layer(width, GAME_FLAG, 0)]
     raw = [tiles(game)]
@@ -164,6 +179,8 @@ def encode_map(game, front):
         # DDNet stores a blank m_Data alongside the actual m_Front tiles.
         layers.append(tile_layer(width, FRONT_FLAG, 1, front=2))
         raw.extend([bytes(len(raw[0])), tiles(front)])
+        if front_flags is not None:
+            raw[-1][1::4] = front_flags
 
     groups = [
         (0, [ints(1)]),  # Map version
@@ -206,6 +223,7 @@ def main():
         ("gores_double", double_gap()),
         ("gores_climb", climb()),
         ("gores_blocked", terrain(blocked=True)),
+        ("gores_freeze_pass", freeze_pass()),
         *numbered_courses(),
     ):
         path = output_dir / f"{name}.map"
