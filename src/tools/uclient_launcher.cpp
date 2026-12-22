@@ -3264,11 +3264,6 @@ static std::wstring AccountAuthHeaders(const std::string &InstallId, const std::
 	return L"Authorization: Bearer " + Utf8ToWide(Secret.c_str()) + L"\r\nx-uclient-install-id: " + Utf8ToWide(InstallId.c_str()) + L"\r\n";
 }
 
-#ifdef UCLIENT_LAUNCHER_WEBVIEW
-static std::atomic<bool> g_AiAbort{false};
-static std::atomic<bool> g_AiBusy{false};
-static std::vector<std::string> g_AiEvents;
-
 static bool SettingNameLooksSecret(const std::string &Name)
 {
 	auto Has = [&](const char *pNeedle) {
@@ -3286,6 +3281,12 @@ static bool SettingNameLooksSecret(const std::string &Name)
 		Has("giphy");
 }
 
+#ifdef UCLIENT_LAUNCHER_WEBVIEW
+static std::atomic<bool> g_AiAbort{false};
+static std::atomic<bool> g_AiBusy{false};
+static std::vector<std::string> g_AiEvents;
+
+
 static std::wstring GetAiSettingsRequestPath()
 {
 	const std::wstring Root = ResolveGameUserDataRoot();
@@ -3297,6 +3298,7 @@ static std::wstring GetAiSettingsLivePath()
 	const std::wstring Root = ResolveGameUserDataRoot();
 	return Root.empty() ? std::wstring{} : JoinPath(Root, L"uclient_ai_settings_live.json");
 }
+#endif
 
 static void ParseCfgAssignments(const std::string &Text, std::map<std::string, std::string> &Out)
 {
@@ -3333,6 +3335,8 @@ static void ParseCfgAssignments(const std::string &Text, std::map<std::string, s
 		LineStart = LineEnd + 1;
 	}
 }
+
+#ifdef UCLIENT_LAUNCHER_WEBVIEW
 
 static std::string SettingsMapToJson(const std::map<std::string, std::string> &Values)
 {

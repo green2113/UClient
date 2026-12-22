@@ -435,7 +435,11 @@ void CUClientDrawMode::RemoveStrokes(const CUuid &Owner, const std::vector<uint3
 void CUClientDrawMode::WorldScreen(float *pPoints) const
 {
 	const vec2 Center = GameClient()->m_Camera.m_Center;
-	Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom, pPoints);
+	const CScreenRect WorldRect = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0.0f, 0.0f, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
+	pPoints[0] = WorldRect.m_TopLeft.x;
+	pPoints[1] = WorldRect.m_TopLeft.y;
+	pPoints[2] = WorldRect.m_BottomRight.x;
+	pPoints[3] = WorldRect.m_BottomRight.y;
 }
 
 vec2 CUClientDrawMode::MouseWorldPos() const
@@ -1339,8 +1343,8 @@ void CUClientDrawMode::OnRender()
 	float aPoints[4];
 	WorldScreen(aPoints);
 	float PrevX0, PrevY0, PrevX1, PrevY1;
-	Graphics()->GetScreen(&PrevX0, &PrevY0, &PrevX1, &PrevY1);
-	Graphics()->MapScreen(aPoints[0], aPoints[1], aPoints[2], aPoints[3]);
+	{ const CScreenRect ScreenRect = Graphics()->GetScreen(); PrevX0 = ScreenRect.m_TopLeft.x; PrevY0 = ScreenRect.m_TopLeft.y; PrevX1 = ScreenRect.m_BottomRight.x; PrevY1 = ScreenRect.m_BottomRight.y; };
+	Graphics()->MapScreen(CScreenRect(aPoints[0], aPoints[1], (aPoints[2]) - (aPoints[0]), (aPoints[3]) - (aPoints[1])));
 	Graphics()->ClipDisable();
 	Graphics()->BlendNormal();
 	Graphics()->TextureClear();
@@ -1457,7 +1461,7 @@ void CUClientDrawMode::OnRender()
 	}
 
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-	Graphics()->MapScreen(PrevX0, PrevY0, PrevX1, PrevY1);
+	Graphics()->MapScreen(CScreenRect(PrevX0, PrevY0, (PrevX1) - (PrevX0), (PrevY1) - (PrevY0)));
 }
 
 bool CUClientDrawMode::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
@@ -1562,11 +1566,10 @@ CUi::EPopupMenuFunctionResult CUClientDrawMode::PopupLoadDrawing(void *pContext,
 	static CButtonContainer s_aDelete[64];
 	vec2 ScrollOffset(0.0f, 0.0f);
 	CScrollRegionParams ScrollParams;
-	ScrollParams.m_ScrollbarWidth = 10.0f;
+	ScrollParams.m_ScrollbarThickness = 10.0f;
 	ScrollParams.m_ScrollbarMargin = 2.0f;
 	ScrollParams.m_ScrollUnit = 20.0f;
-	s_ScrollRegion.Begin(&View, &ScrollOffset, &ScrollParams);
-	View.y += ScrollOffset.y;
+	s_ScrollRegion.Begin(&View, &ScrollParams);
 
 	if(pSelf->m_vDrawingNames.empty())
 	{
@@ -1637,7 +1640,7 @@ void CUClientDrawMode::RenderToolbar()
 		CUIRect Button;
 		ToolRow.VSplitLeft(ToolRow.h, &Button, &ToolRow);
 		ToolRow.VSplitLeft(3.0f, nullptr, &ToolRow);
-		GameClient()->m_Tooltips.DoToolTip(pButton, &Button, pTooltip);
+		Ui()->DoToolTip(pButton, &Button, pTooltip);
 		if(Ui()->DoButton_FontIcon(pButton, pIcon, m_Tool == Tool ? 1 : 0, &Button, BUTTONFLAG_LEFT) && m_Tool != Tool)
 		{
 			if(Tool == ETool::LASSO || m_Tool == ETool::LASSO)
@@ -1746,7 +1749,7 @@ void CUClientDrawMode::RenderToolbar()
 		CUIRect CustomInner;
 		Custom.Margin(m_UseCustomColor ? 2.0f : 1.0f, &CustomInner);
 		CustomInner.Draw(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UcDrawCustomColor, false)), IGraphics::CORNER_ALL, 3.0f);
-		GameClient()->m_Tooltips.DoToolTip(&m_CustomColorButton, &Custom, Localize("Custom color"));
+		Ui()->DoToolTip(&m_CustomColorButton, &Custom, Localize("Custom color"));
 		if(Ui()->DoButtonLogic(&m_CustomColorButton, 0, &Custom, BUTTONFLAG_LEFT))
 		{
 			m_UseCustomColor = true;
@@ -1767,7 +1770,7 @@ void CUClientDrawMode::RenderToolbar()
 		StyleRow.VSplitLeft(3.0f, nullptr, &StyleRow);
 		CUIRect Dropper;
 		StyleRow.VSplitLeft(20.0f, &Dropper, &StyleRow);
-		GameClient()->m_Tooltips.DoToolTip(&m_EyedropperButton, &Dropper, Localize("Eyedropper"));
+		Ui()->DoToolTip(&m_EyedropperButton, &Dropper, Localize("Eyedropper"));
 		if(Ui()->DoButton_FontIcon(&m_EyedropperButton, FontIcon::EYE_DROPPER, m_Eyedropper ? 1 : 0, &Dropper, BUTTONFLAG_LEFT))
 		{
 			m_Eyedropper = !m_Eyedropper;

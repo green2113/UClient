@@ -33,6 +33,7 @@ class CUpdater : public IUpdater
 	std::shared_ptr<IHttpRequest> m_pCurrentTask;
 	ETaskKind m_TaskKind = ETaskKind::NONE;
 	bool m_AutoCheckPending = false;
+	bool m_CheckCompleted = false;
 
 	char m_aLatestVersion[64];
 	char m_aArchiveName[128];
@@ -61,6 +62,7 @@ public:
 	void InitiateUpdate() REQUIRES(!m_Lock) override;
 	void ApplyUpdateAndRestart() REQUIRES(!m_Lock) override;
 	const char *GetLatestVersionString() override REQUIRES(!m_Lock);
+	bool HasCompletedCheck() override;
 	void Init();
 	void Update() REQUIRES(!m_Lock) override;
 };

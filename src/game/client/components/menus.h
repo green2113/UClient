@@ -37,6 +37,8 @@
 #include <array>
 #include <chrono>
 #include <memory>
+
+class IHttpRequest;
 #include <optional>
 #include <set>
 #include <string>
@@ -226,6 +228,35 @@ protected:
 	void RemoveCustomAssetFromList(int Tab, const char *pName);
 	void MarkCustomAssetsDeletable(int Tab);
 	void PopupConfirmDeleteAsset();
+
+	enum class EShareAssetState
+	{
+		NONE = 0,
+		UPLOADING,
+		SENT,
+		FAILED,
+	};
+	SPopupMenuId m_ShareAssetPopupId;
+	CUi::SDropDownState m_ShareAssetUserDropDownState;
+	CUi::SDropDownState m_ShareAssetNameDropDownState;
+	CButtonContainer m_ShareAssetConfirmButton;
+	CButtonContainer m_ShareAssetCancelButton;
+	int m_ShareAssetTab = -1;
+	char m_aShareAssetName[64] = "";
+	char m_aShareAssetTargetName[64] = "";
+	bool m_ShareAssetToAll = false;
+	bool m_ShareAssetToUClientChat = false;
+	bool m_ShareAssetAgree = false;
+	std::vector<std::string> m_vShareAssetUserNames;
+	std::vector<std::string> m_vShareAssetAssetNames;
+	std::shared_ptr<IHttpRequest> m_pShareAssetUploadRequest;
+	EShareAssetState m_ShareAssetState = EShareAssetState::NONE;
+	char m_aShareAssetStatus[128] = "";
+	void OpenShareAssetPopup(int Tab);
+	bool ResolveAssetSharePng(int Tab, const char *pName, void **ppData, unsigned *pLen) const;
+	void BeginShareAssetUpload();
+	void UpdateShareAssetUpload();
+	static CUi::EPopupMenuFunctionResult PopupShareAsset(void *pContext, CUIRect View, bool Active);
 
 	std::array<std::set<std::string>, NUM_ASSET_FAVORITE_TABS> m_aAssetFavorites;
 	char m_aDeleteAssetName[50] = "";

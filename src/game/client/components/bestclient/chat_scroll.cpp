@@ -271,7 +271,7 @@ void CChatScroll::MeasureHeights(CChat &Chat, float TextBegin, float FontSize, f
 		else
 			str_format(aCount, sizeof(aCount), " [%d]", Line.m_TimesRepeated + 1);
 
-		const char *pText = Line.m_aText;
+		const char *pText = Line.m_aDisplayText[0] != '\0' ? Line.m_aDisplayText : Line.m_aText;
 		if(g_Config.m_ClStreamerMode && Line.m_ClientId == CChat::SERVER_MSG)
 		{
 			if(str_startswith(Line.m_aText, "Team save in progress. You'll be able to load with '/load ") && str_endswith(Line.m_aText, "'"))

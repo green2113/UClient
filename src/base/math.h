@@ -140,6 +140,28 @@ constexpr T absolute(T a)
 	return a < T(0) ? -a : a;
 }
 
+// UClient: v3.2 removed these helpers. Keep them so existing UClient call sites compile.
+template<typename T>
+constexpr T minimum(T a, T b)
+{
+	return a < b ? a : b;
+}
+template<typename T>
+constexpr T minimum(T a, T b, T c)
+{
+	return minimum(minimum(a, b), c);
+}
+template<typename T>
+constexpr T maximum(T a, T b)
+{
+	return a > b ? a : b;
+}
+template<typename T>
+constexpr T maximum(T a, T b, T c)
+{
+	return maximum(maximum(a, b), c);
+}
+
 template<Numeric T>
 constexpr bool in_range(T a, T lower, T upper)
 {

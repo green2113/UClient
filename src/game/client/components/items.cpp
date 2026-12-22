@@ -512,6 +512,7 @@ void CItems::OnRender()
 	int GunStartTick = (Client()->GameTick(g_Config.m_ClDummy) / 7) * 7;
 
 	bool UsePredicted = GameClient()->Predict() && GameClient()->AntiPingGunfire();
+	const bool HideTeeShots = GameClient()->m_DrawMode.HideTees();
 	// bestclient
 	auto &Practice = GameClient()->m_FastPractice;
 	auto &aSwitchers = Practice.Active() ? Practice.PracticeWorld().Switchers() : GameClient()->Switchers();

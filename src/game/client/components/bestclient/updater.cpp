@@ -354,6 +354,11 @@ const char *CUpdater::GetLatestVersionString()
 	return m_aLatestVersion;
 }
 
+bool CUpdater::HasCompletedCheck()
+{
+	return m_CheckCompleted;
+}
+
 void CUpdater::ResetTask()
 {
 	if(m_pCurrentTask)
@@ -561,6 +566,7 @@ void CUpdater::Update()
 		ResetTask();
 		SetStatus("Update check failed");
 		SetCurrentState(IUpdater::FAIL);
+		m_CheckCompleted = true;
 		return;
 	}
 
@@ -568,6 +574,7 @@ void CUpdater::Update()
 	{
 		ParseReleaseTask();
 		ResetTask();
+		m_CheckCompleted = true;
 		return;
 	}
 

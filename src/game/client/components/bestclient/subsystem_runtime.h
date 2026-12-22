@@ -4,6 +4,15 @@
 
 #include <base/types.h>
 
+// UClient indicator still records this runtime state.
+enum class ESubsystemRuntimeState
+{
+	DISABLED = 0,
+	ARMED,
+	ACTIVE,
+	COOLDOWN,
+};
+
 class CSubsystemTicker
 {
 public:

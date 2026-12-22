@@ -3,6 +3,7 @@
 
 #include <engine/graphics.h>
 #include <engine/input.h>
+#include <engine/shared/http.h>
 
 #include <engine/client/clipboard_image.h>
 
@@ -14,7 +15,7 @@
 #include <vector>
 
 class CChat;
-class CHttpRequest;
+class IHttpRequest;
 
 class CUClientChatPasteImage
 {

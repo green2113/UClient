@@ -1718,7 +1718,7 @@ std::string CAutomation::GetGamePropertyValue(const char *pProperty) const
 	if(str_comp(pProperty, "server_name") == 0)
 	{
 		CServerInfo ServerInfo;
-		Client()->GetServerInfo(&ServerInfo);
+		ServerInfo = Client()->ServerInfo();
 		return ServerInfo.m_aName[0] ? ServerInfo.m_aName : std::string();
 	}
 	if(str_comp(pProperty, "map") == 0)

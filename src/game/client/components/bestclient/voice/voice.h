@@ -5,12 +5,14 @@
 #include "protocol.h"
 
 #include <base/net.h>
+#include <base/types.h>
 #include <base/vmath.h>
 
 #include <engine/console.h>
 #include <engine/shared/host_lookup.h>
 
 #include <game/client/component.h>
+#include <game/client/lineinput.h>
 #include <game/client/ui.h>
 
 #include <SDL_audio.h>
@@ -21,6 +23,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -74,19 +77,38 @@ public:
 	void OnReset() override;
 	void OnStateChange(int NewState, int OldState) override;
 	void OnUpdate() override;
+	void OnRelease() override;
+	void OnRender() override;
+	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
+	bool OnInput(const IInput::CEvent &Event) override;
 	void OnShutdown() override;
 	bool IsClientTalking(int ClientId) const;
 	bool IsNameMuted(const char *pName) const;
 	int GetNameVolumePercent(const char *pName) const;
+	std::optional<int> GetClientVolumePercent(int ClientId) const;
+	void SetClientVolumePercent(int ClientId, int VolumePercent);
 	void RenderHudTalkingIndicator(float HudWidth, float HudHeight, bool ForcePreview = false);
 	void RenderHudMuteStatusIndicator(float HudWidth, float HudHeight, bool ForcePreview = false);
 	CUIRect GetHudTalkingIndicatorRect(float HudWidth, float HudHeight, bool ForcePreview = false) const;
 	CUIRect GetHudMuteStatusIndicatorRect(float HudWidth, float HudHeight, bool ForcePreview = false) const;
+	void RenderMenuPanel(const CUIRect &View);
 	void RenderMenuSettingsBlock(const CUIRect &View, float RevealPhase = 1.0f);
 	float GetMenuSettingsBlockHeight(float RevealPhase = 1.0f) const;
+	void RenderMenuControlBinds(const CUIRect &View);
+	void RenderMenuPanelToggleBind(const CUIRect &View);
 	bool TryHandleChatCommand(const char *pLine);
 
+	void RequestSoundboardDeleteConfirm(int Index);
+	void ConfirmSoundboardDelete();
+	void CancelSoundboardDelete();
+	bool IsSoundboardDeleteLocal() const { return m_SoundboardDeleteIsLocal; }
+
 private:
+	enum class ESoundboardItemSource
+	{
+		REMOTE = 0,
+		LOCAL_VOICE_RECORD,
+	};
 	enum ERuntimeState
 	{
 		RUNTIME_STOPPED = 0,
@@ -336,12 +358,163 @@ private:
 	void SendModPlayerListReq();
 	void SendModMuteReq(uint16_t SessionId, bool Mute);
 
+	std::unordered_map<uint16_t, CButtonContainer> m_PeerVolumeSliderButtons;
+	float m_VadNoiseFloor = 0.0f;
+	float m_VadSpeechScore = 0.0f;
+	float m_VadLastActivationLevel = 0.0f;
+	bool m_WasEnabled = false;
+	bool m_PanelActive = false;
+	bool m_SoundboardPanelActive = false;
+	bool m_SoundboardPanelRestoreAfterDeleteConfirm = false;
+	bool m_DeactivateMenusAfterDeleteConfirm = false;
+	bool m_MouseUnlocked = false;
+	std::optional<vec2> m_LastMousePos;
+	int m_ActiveSection = 0;
+	std::vector<std::string> m_vOnlineServers;
+	int m_SelectedServerIndex = -1;
+	CLineInputBuffered<128> m_ModKeyInput;
+	std::vector<CButtonContainer> m_vModMuteButtons;
+
+	CButtonContainer m_SectionRoomButton;
+	CButtonContainer m_SectionMembersButton;
+	CButtonContainer m_SectionSettingsButton;
+	CButtonContainer m_SectionModButton;
+	CButtonContainer m_ClosePanelButton;
+	CButtonContainer m_ModAuthButton;
+	CButtonContainer m_ModRefreshButton;
+	CButtonContainer m_MicMuteButton;
+	CButtonContainer m_HeadphonesMuteButton;
+	CButtonContainer m_ActivationModeButton;
+	CButtonContainer m_ReconnectButton;
+	CButtonContainer m_DisconnectButton;
+	CButtonContainer m_PttBindReaderButton;
+	CButtonContainer m_PttBindClearButton;
+	CButtonContainer m_PanelBindReaderButton;
+	CButtonContainer m_PanelBindClearButton;
+	CButtonContainer m_SoundboardPanelBindReaderButton;
+	CButtonContainer m_SoundboardPanelBindClearButton;
+	CButtonContainer m_MicMuteBindReaderButton;
+	CButtonContainer m_MicMuteBindClearButton;
+	CButtonContainer m_HeadphonesMuteBindReaderButton;
+	CButtonContainer m_HeadphonesMuteBindClearButton;
+	CButtonContainer m_SoundboardClosePanelButton;
+	std::vector<CButtonContainer> m_vSoundboardItemButtons;
+	std::vector<CButtonContainer> m_vSoundboardItemDeleteButtons;
+	int m_SoundboardDeleteConfirmIndex = -1;
+	bool m_SoundboardDeleteIsLocal = false;
+	std::shared_ptr<IHttpRequest> m_pSoundboardDeleteTask;
+	int m_SoundboardDeleteTaskIndex = -1;
+	CButtonContainer m_SoundboardDeleteConfirmBtn;
+	CButtonContainer m_SoundboardDeleteCancelBtn;
+
+	struct SSoundboardItem
+	{
+		ESoundboardItemSource m_Source = ESoundboardItemSource::REMOTE;
+		std::string m_Id;
+		std::string m_Title;
+		std::string m_Url;
+		std::string m_OwnerId;
+		std::string m_OwnerName;
+		std::string m_Scope;
+		int m_DurationMs = 0;
+		char m_aLocalPath[IO_MAX_PATH_LENGTH] = "";
+	};
+	struct SVoiceRecordSession
+	{
+		int m_TargetClientId = -1;
+		bool m_Active = false;
+		bool m_WasTalking = false;
+		std::vector<int16_t> m_vPcm;
+	};
+	struct SSoundboardCachedAudio
+	{
+		std::vector<int16_t> m_vPcm;
+		bool m_Loaded = false;
+		bool m_Loading = false;
+		bool m_Error = false;
+		int m_PendingPlayToVoice = 0;
+		int m_PendingPlayLocal = 0;
+		std::shared_ptr<IHttpRequest> m_pTask;
+	};
+	struct SSoundboardPlayInstance
+	{
+		std::vector<int16_t> m_vPcm;
+		size_t m_LocalPlayQueued = 0;
+		size_t m_VoiceInjectPos = 0;
+		bool m_SendToVoice = false;
+		int m_ItemIndex = -1;
+		int64_t m_StartTick = 0;
+	};
+	std::vector<SSoundboardItem> m_vSoundboardItems;
+	std::unordered_map<std::string, bool> m_SoundboardGroupExpanded;
+	std::unordered_map<std::string, CButtonContainer> m_SoundboardGroupButtons;
+	std::shared_ptr<IHttpRequest> m_pSoundboardListTask;
+	int m_SoundboardLoadState = 0;
+	std::unordered_map<int, SSoundboardCachedAudio> m_SoundboardAudioCache;
+	std::vector<SSoundboardPlayInstance> m_vSoundboardPlayInstances;
+	enum class ESoundboardUploadState { IDLE = 0, UPLOADING, DONE, ERROR };
+	struct SSoundboardUploadState
+	{
+		ESoundboardUploadState m_State = ESoundboardUploadState::IDLE;
+		std::shared_ptr<IHttpRequest> m_pTask;
+		char m_aError[128] = {};
+		char m_aTitleBuf[128] = {};
+		char m_aPathBuf[512] = {};
+	};
+	SSoundboardUploadState m_SoundboardUpload;
+	SVoiceRecordSession m_VoiceRecord;
+	CButtonContainer m_SoundboardUploadButton;
+	CButtonContainer m_SoundboardBrowseFileButton;
+	CButtonContainer m_SoundboardUploadRefreshButton;
+
+	bool HasRecentVoiceActivity(int64_t Now) const;
+	void SetPanelActive(bool Active);
+	void SetSoundboardPanelActive(bool Active);
+	void SetUiMousePos(vec2 Pos);
+	void RenderPanel(const CUIRect &Screen, bool ShowCloseButton);
+	void RenderSoundboardPanel(const CUIRect &Screen);
+	void RenderServersSection(CUIRect View);
+	void RenderMembersSection(CUIRect View);
+	void RenderSettingsSection(CUIRect View);
+	void RenderModSection(CUIRect View);
+	std::vector<uint16_t> SortedPeerIds() const;
+	void FetchSoundboardList();
+	void FinishSoundboardList();
+	void ReloadLocalVoiceRecordItems();
+	void StartSoundboardItemDownload(int Index);
+	void StartSoundboardItemDelete(int Index);
+	void TickSoundboardDelete();
+	void TickSoundboard();
+	void PlaySoundboardItem(int Index, bool SendToVoice);
+	void StopSoundboard();
+	void ProcessSoundboardVoiceInject();
+	bool IsSoundboardItemPlaying(int ItemIndex) const;
+	void StartSoundboardUpload();
+	void TickSoundboardUpload();
+	static bool TryDecodeWav(const uint8_t *pData, int DataSize, int NativeSampleRate, int NativeChannels, std::vector<int16_t> &vPcmOut);
+	void ArmVoiceRecord(int ClientId);
+	void CancelVoiceRecord(bool Notify);
+	void TickVoiceRecord();
+	void AppendVoiceRecordSamples(int ClientId, const int16_t *pSamples, size_t SampleCount);
+	void FinalizeVoiceRecord();
+	bool SaveVoiceRecordWav(const std::vector<int16_t> &vPcm, const char *pPlayerName, int ClientId, char *pOutTitle, int TitleSize);
+	void DeleteLocalVoiceRecordItem(int Index);
+	void AppendHelloAuthProof(std::vector<uint8_t> &vPacket) const;
+	bool IsUcTeamOverrideMode() const;
+	int UcTargetVoiceTeam() const;
+	bool IsUcIncludeOwnTeamMode() const;
+	void SendModAuthReq();
+
 	static void ConVoiceConnect(IConsole::IResult *pResult, void *pUserData);
 	static void ConVoiceDisconnect(IConsole::IResult *pResult, void *pUserData);
 	static void ConVoiceStatus(IConsole::IResult *pResult, void *pUserData);
+	static void ConToggleVoicePanel(IConsole::IResult *pResult, void *pUserData);
 	static void ConKeyVoiceTalk(IConsole::IResult *pResult, void *pUserData);
 	static void ConToggleVoiceMicMute(IConsole::IResult *pResult, void *pUserData);
 	static void ConToggleVoiceHeadphonesMute(IConsole::IResult *pResult, void *pUserData);
+	static void ConToggleVoiceSoundboardPanel(IConsole::IResult *pResult, void *pUserData);
+	static void ConRecordVoice(IConsole::IResult *pResult, void *pUserData);
+	static void ConRecordVoiceStop(IConsole::IResult *pResult, void *pUserData);
 };
 
 #endif

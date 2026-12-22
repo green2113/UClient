@@ -1597,7 +1597,7 @@ void CMenus::RenderSettingsAssets(CUIRect MainView)
 		else
 			OpenShareAssetPopup(s_CurCustomTab);
 	}
-	GameClient()->m_Tooltips.DoToolTip(&s_ShareAssetId, &ShareButton, Localize("Share the selected asset with a player on this server"));
+	Ui()->DoToolTip(&s_ShareAssetId, &ShareButton, Localize("Share the selected asset with a player on this server"));
 
 	static CButtonContainer s_AssetsDirId;
 	if(DoButton_Menu(&s_AssetsDirId, Localize("Assets directory"), 0, &DirectoryButton))
@@ -1741,4 +1741,469 @@ void CMenus::ConchainSndPack(IConsole::IResult *pResult, void *pUserData, IConso
 		if(str_comp(aOldSndPack, g_Config.m_SndPack) != 0)
 			pThis->GameClient()->m_Sounds.Clear();
 	}
+}
+
+// UClient: share the selected asset to a player on the current server
+void CMenus::OpenShareAssetPopup(int Tab)
+{
+	const char *pName = "";
+	switch(Tab)
+	{
+	case ASSETS_TAB_ENTITIES: pName = g_Config.m_ClAssetsEntities; break;
+	case ASSETS_TAB_GAME: pName = g_Config.m_ClAssetGame; break;
+	case ASSETS_TAB_EMOTICONS: pName = g_Config.m_ClAssetEmoticons; break;
+	case ASSETS_TAB_PARTICLES: pName = g_Config.m_ClAssetParticles; break;
+	case ASSETS_TAB_HUD: pName = g_Config.m_ClAssetHud; break;
+	case ASSETS_TAB_EXTRAS: pName = g_Config.m_ClAssetExtras; break;
+	case ASSETS_TAB_CURSOR: pName = g_Config.m_ClAssetCursor; break;
+	case ASSETS_TAB_ARROW: pName = g_Config.m_ClAssetArrow; break;
+	default: return;
+	}
+
+	m_ShareAssetTab = Tab;
+	str_copy(m_aShareAssetName, pName);
+	m_ShareAssetAgree = g_Config.m_UcShareAgreed != 0;
+	m_ShareAssetState = EShareAssetState::NONE;
+	m_aShareAssetStatus[0] = '\0';
+	m_aShareAssetTargetName[0] = '\0';
+	m_ShareAssetToAll = true;
+	m_ShareAssetToUClientChat = false;
+	if(m_pShareAssetUploadRequest)
+	{
+		m_pShareAssetUploadRequest->Abort();
+		m_pShareAssetUploadRequest.reset();
+	}
+
+	const float Width = 420.0f;
+	const float Height = 150.0f;
+	const float X = (Ui()->Screen()->w - Width) / 2.0f;
+	const float Y = (Ui()->Screen()->h - Height) / 2.0f;
+	Ui()->DoPopupMenu(&m_ShareAssetPopupId, X, Y, Width, Height, this, PopupShareAsset);
+}
+
+bool CMenus::ResolveAssetSharePng(int Tab, const char *pName, void **ppData, unsigned *pLen) const
+{
+	*ppData = nullptr;
+	*pLen = 0;
+	if(pName[0] == '\0' || str_comp(pName, "default") == 0)
+		return false;
+
+	const char *pDir = "";
+	switch(Tab)
+	{
+	case ASSETS_TAB_ENTITIES: pDir = "entities"; break;
+	case ASSETS_TAB_GAME: pDir = "game"; break;
+	case ASSETS_TAB_EMOTICONS: pDir = "emoticons"; break;
+	case ASSETS_TAB_PARTICLES: pDir = "particles"; break;
+	case ASSETS_TAB_HUD: pDir = "hud"; break;
+	case ASSETS_TAB_EXTRAS: pDir = "extras"; break;
+	case ASSETS_TAB_CURSOR: pDir = "cursor"; break;
+	case ASSETS_TAB_ARROW: pDir = "arrow"; break;
+	default: return false;
+	}
+
+	char aaCandidates[5][IO_MAX_PATH_LENGTH];
+	int NumCandidates = 0;
+	str_format(aaCandidates[NumCandidates++], IO_MAX_PATH_LENGTH, "assets/%s/%s.png", pDir, pName);
+	str_format(aaCandidates[NumCandidates++], IO_MAX_PATH_LENGTH, "assets/%s/%s/%s.png", pDir, pName, pDir);
+	if(Tab == ASSETS_TAB_CURSOR)
+	{
+		str_format(aaCandidates[NumCandidates++], IO_MAX_PATH_LENGTH, "assets/cursor/%s/gui_cursor.png", pName);
+		str_format(aaCandidates[NumCandidates++], IO_MAX_PATH_LENGTH, "assets/cursor/%s/cursor.png", pName);
+	}
+	else if(Tab == ASSETS_TAB_ENTITIES)
+	{
+		str_format(aaCandidates[NumCandidates++], IO_MAX_PATH_LENGTH, "assets/entities/%s/%s.png", pName, gs_apModEntitiesNames[0]);
+	}
+
+	for(int i = 0; i < NumCandidates; i++)
+	{
+		if(Storage()->ReadFile(aaCandidates[i], IStorage::TYPE_ALL, ppData, pLen) && *ppData != nullptr && *pLen > 0)
+			return true;
+		if(*ppData != nullptr)
+		{
+			free(*ppData);
+			*ppData = nullptr;
+			*pLen = 0;
+		}
+	}
+	return false;
+}
+
+void CMenus::BeginShareAssetUpload()
+{
+	if(!m_ShareAssetToAll && !m_ShareAssetToUClientChat && m_aShareAssetTargetName[0] == '\0')
+	{
+		m_ShareAssetState = EShareAssetState::FAILED;
+		str_copy(m_aShareAssetStatus, Localize("Select a player first."));
+		return;
+	}
+	if(m_ShareAssetToUClientChat && !g_Config.m_UcChat)
+	{
+		m_ShareAssetState = EShareAssetState::FAILED;
+		str_copy(m_aShareAssetStatus, "UClient chat is disabled.");
+		return;
+	}
+
+	// Remember the agreement so future shares default to checked.
+	g_Config.m_UcShareAgreed = 1;
+
+	void *pData = nullptr;
+	unsigned Len = 0;
+	if(!ResolveAssetSharePng(m_ShareAssetTab, m_aShareAssetName, &pData, &Len))
+	{
+		m_ShareAssetState = EShareAssetState::FAILED;
+		str_copy(m_aShareAssetStatus, Localize("Could not find the asset image file."));
+		return;
+	}
+
+	if(g_Config.m_UcChatPasteUploadUrl[0] == '\0')
+	{
+		free(pData);
+		m_ShareAssetState = EShareAssetState::FAILED;
+		str_copy(m_aShareAssetStatus, Localize("Upload URL is not configured."));
+		return;
+	}
+
+	// Embed the asset category in the upload name (e.g. entities/foo) so receivers
+	// can pre-select the matching tab when using "Save to Assets".
+	const char *pCategoryDir = nullptr;
+	switch(m_ShareAssetTab)
+	{
+	case ASSETS_TAB_ENTITIES: pCategoryDir = "entities"; break;
+	case ASSETS_TAB_GAME: pCategoryDir = "game"; break;
+	case ASSETS_TAB_EMOTICONS: pCategoryDir = "emoticons"; break;
+	case ASSETS_TAB_PARTICLES: pCategoryDir = "particles"; break;
+	case ASSETS_TAB_HUD: pCategoryDir = "hud"; break;
+	case ASSETS_TAB_EXTRAS: pCategoryDir = "extras"; break;
+	case ASSETS_TAB_CURSOR: pCategoryDir = "cursor"; break;
+	case ASSETS_TAB_ARROW: pCategoryDir = "arrow"; break;
+	default: break;
+	}
+
+	char aUploadName[160];
+	if(pCategoryDir)
+		str_format(aUploadName, sizeof(aUploadName), "%s/%s", pCategoryDir, m_aShareAssetName);
+	else
+		str_copy(aUploadName, m_aShareAssetName, sizeof(aUploadName));
+
+	char aEscapedName[256];
+	EscapeUrl(aEscapedName, sizeof(aEscapedName), aUploadName);
+	char aUploadUrl[768];
+	const char *pSep = str_find(g_Config.m_UcChatPasteUploadUrl, "?") != nullptr ? "&" : "?";
+	str_format(aUploadUrl, sizeof(aUploadUrl), "%s%sname=%s", g_Config.m_UcChatPasteUploadUrl, pSep, aEscapedName);
+
+	std::shared_ptr<IHttpRequest> pPost = HttpPost(aUploadUrl, (const unsigned char *)pData, Len);
+	pPost->Header("Content-Type: image/png");
+	pPost->Header("Accept: application/json");
+	pPost->FailOnErrorStatus(false);
+	pPost->MaxResponseSize(64 * 1024);
+	pPost->LogProgress(HTTPLOG::FAILURE);
+	free(pData);
+
+	m_pShareAssetUploadRequest = pPost;
+	m_ShareAssetState = EShareAssetState::UPLOADING;
+	str_copy(m_aShareAssetStatus, Localize("Uploading..."));
+	Http()->Run(pPost);
+}
+
+void CMenus::UpdateShareAssetUpload()
+{
+	if(!m_pShareAssetUploadRequest || !m_pShareAssetUploadRequest->Done())
+		return;
+
+	std::shared_ptr<IHttpRequest> pRequest = m_pShareAssetUploadRequest;
+	m_pShareAssetUploadRequest.reset();
+
+	char aUrl[512] = "";
+	if(pRequest->State() == EHttpState::DONE && pRequest->StatusCode() >= 200 && pRequest->StatusCode() < 400)
+	{
+		json_value *pRoot = pRequest->ResultJson();
+		if(pRoot != nullptr && pRoot->type == json_object)
+		{
+			const json_value &UrlValue = (*pRoot)["url"];
+			if(UrlValue.type == json_string)
+				str_copy(aUrl, UrlValue.u.string.ptr);
+			if(aUrl[0] == '\0')
+			{
+				const json_value &PublicUrlValue = (*pRoot)["publicUrl"];
+				if(PublicUrlValue.type == json_string)
+					str_copy(aUrl, PublicUrlValue.u.string.ptr);
+			}
+		}
+	}
+
+	if(aUrl[0] == '\0')
+	{
+		m_ShareAssetState = EShareAssetState::FAILED;
+		str_format(m_aShareAssetStatus, sizeof(m_aShareAssetStatus), Localize("Upload failed (HTTP %d)"), pRequest->StatusCode());
+		return;
+	}
+
+	// media.under1111.com flattens "hud/name" into "hud_name.png" and drops the
+	// category path. Append uc_asset= so Save to Assets can pre-select the tab.
+	const char *pCategoryDir = nullptr;
+	switch(m_ShareAssetTab)
+	{
+	case ASSETS_TAB_ENTITIES: pCategoryDir = "entities"; break;
+	case ASSETS_TAB_GAME: pCategoryDir = "game"; break;
+	case ASSETS_TAB_EMOTICONS: pCategoryDir = "emoticons"; break;
+	case ASSETS_TAB_PARTICLES: pCategoryDir = "particles"; break;
+	case ASSETS_TAB_HUD: pCategoryDir = "hud"; break;
+	case ASSETS_TAB_EXTRAS: pCategoryDir = "extras"; break;
+	case ASSETS_TAB_CURSOR: pCategoryDir = "cursor"; break;
+	case ASSETS_TAB_ARROW: pCategoryDir = "arrow"; break;
+	default: break;
+	}
+	char aShareUrl[768];
+	if(pCategoryDir && str_find(aUrl, "uc_asset=") == nullptr)
+	{
+		const char *pSep = str_find(aUrl, "?") != nullptr ? "&" : "?";
+		str_format(aShareUrl, sizeof(aShareUrl), "%s%suc_asset=%s", aUrl, pSep, pCategoryDir);
+	}
+	else
+		str_copy(aShareUrl, aUrl, sizeof(aShareUrl));
+
+	if(m_ShareAssetToUClientChat)
+	{
+		// Respects uc_chat_send_same_server_only / receive filter on peers.
+		GameClient()->m_ClientIndicator.SendUClientChat(aShareUrl);
+	}
+	else if(m_ShareAssetToAll)
+	{
+		// Broadcast the link to everyone via public chat.
+		GameClient()->m_Chat.SendChat(0, aShareUrl);
+	}
+	else
+	{
+		char aMsg[600];
+		str_format(aMsg, sizeof(aMsg), "/w %s %s", m_aShareAssetTargetName, aShareUrl);
+		GameClient()->m_Chat.SendChat(0, aMsg);
+	}
+
+	m_ShareAssetState = EShareAssetState::SENT;
+	str_copy(m_aShareAssetStatus, Localize("Shared!"));
+	Ui()->ClosePopupMenu(&m_ShareAssetPopupId);
+}
+
+CUi::EPopupMenuFunctionResult CMenus::PopupShareAsset(void *pContext, CUIRect View, bool Active)
+{
+	CMenus *pThis = static_cast<CMenus *>(pContext);
+	pThis->UpdateShareAssetUpload();
+
+	const float FontSize = 14.0f;
+	const float SmallFontSize = 10.0f;
+	CUIRect Row;
+
+	// gather the players currently on this server (excluding ourselves), and whether they use UClient.
+	// Index 0 = "All" (public chat). Index 1 = "UClient chat" when enabled. Then per-player whispers.
+	bool aUserUsesUClient[MAX_CLIENTS + 2] = {false};
+	pThis->m_vShareAssetUserNames.clear();
+	const int LocalId = pThis->GameClient()->m_Snap.m_LocalClientId;
+	const bool OfferUClientChat = g_Config.m_UcChat != 0;
+	const int FirstPlayerIndex = OfferUClientChat ? 2 : 1;
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		if(i == LocalId)
+			continue;
+		if(!pThis->GameClient()->m_aClients[i].m_Active)
+			continue;
+		if(pThis->GameClient()->m_aClients[i].m_aName[0] == '\0')
+			continue;
+		const size_t Slot = pThis->m_vShareAssetUserNames.size();
+		if((int)Slot + FirstPlayerIndex <= MAX_CLIENTS + 1)
+			aUserUsesUClient[Slot + FirstPlayerIndex] = pThis->GameClient()->m_ClientIndicator.IsPlayerUClient(i);
+		pThis->m_vShareAssetUserNames.emplace_back(pThis->GameClient()->m_aClients[i].m_aName);
+	}
+
+	std::vector<const char *> vpNames;
+	vpNames.reserve(pThis->m_vShareAssetUserNames.size() + 2);
+	vpNames.push_back("All");
+	if(OfferUClientChat)
+	{
+		vpNames.push_back("UClient chat");
+		aUserUsesUClient[1] = true;
+	}
+	for(const auto &Name : pThis->m_vShareAssetUserNames)
+		vpNames.push_back(Name.c_str());
+
+	int CurSelection = 0; // default: "All" (broadcast)
+	if(pThis->m_ShareAssetToUClientChat && OfferUClientChat)
+		CurSelection = 1;
+	else if(!pThis->m_ShareAssetToAll)
+	{
+		for(size_t i = 0; i < pThis->m_vShareAssetUserNames.size(); i++)
+		{
+			if(str_comp(pThis->m_vShareAssetUserNames[i].c_str(), pThis->m_aShareAssetTargetName) == 0)
+			{
+				CurSelection = (int)i + FirstPlayerIndex;
+				break;
+			}
+		}
+	}
+	else if(pThis->m_ShareAssetToUClientChat && !OfferUClientChat)
+	{
+		pThis->m_ShareAssetToUClientChat = false;
+		pThis->m_ShareAssetToAll = true;
+	}
+
+	// gather the shareable assets in the current tab (skip the built-in "default")
+	pThis->m_vShareAssetAssetNames.clear();
+	const auto AddAssetNames = [&](const auto &vList) {
+		for(const auto &It : vList)
+		{
+			if(str_comp(It.m_aName, "default") == 0)
+				continue;
+			pThis->m_vShareAssetAssetNames.emplace_back(It.m_aName);
+		}
+	};
+	switch(pThis->m_ShareAssetTab)
+	{
+	case ASSETS_TAB_ENTITIES: AddAssetNames(pThis->m_vEntitiesList); break;
+	case ASSETS_TAB_GAME: AddAssetNames(pThis->m_vGameList); break;
+	case ASSETS_TAB_EMOTICONS: AddAssetNames(pThis->m_vEmoticonList); break;
+	case ASSETS_TAB_PARTICLES: AddAssetNames(pThis->m_vParticlesList); break;
+	case ASSETS_TAB_HUD: AddAssetNames(pThis->m_vHudList); break;
+	case ASSETS_TAB_EXTRAS: AddAssetNames(pThis->m_vExtrasList); break;
+	case ASSETS_TAB_CURSOR: AddAssetNames(pThis->m_vCursorList); break;
+	case ASSETS_TAB_ARROW: AddAssetNames(pThis->m_vArrowList); break;
+	default: break;
+	}
+
+	std::vector<const char *> vpAssetNames;
+	vpAssetNames.reserve(pThis->m_vShareAssetAssetNames.size());
+	for(const auto &Name : pThis->m_vShareAssetAssetNames)
+		vpAssetNames.push_back(Name.c_str());
+
+	int AssetSelection = -1;
+	for(size_t i = 0; i < pThis->m_vShareAssetAssetNames.size(); i++)
+	{
+		if(str_comp(pThis->m_vShareAssetAssetNames[i].c_str(), pThis->m_aShareAssetName) == 0)
+		{
+			AssetSelection = (int)i;
+			break;
+		}
+	}
+	if(AssetSelection < 0 && !pThis->m_vShareAssetAssetNames.empty())
+	{
+		AssetSelection = 0;
+		str_copy(pThis->m_aShareAssetName, pThis->m_vShareAssetAssetNames[0].c_str());
+	}
+
+	// single line: Share [asset v] with [player v]
+	View.HSplitTop(22.0f, &Row, &View);
+	CUIRect ShareRect, R0, AssetDropRect, R1, WithRect, PlayerDropRect;
+	const float AssetDropW = 100.0f;
+	const float PlayerDropW = 120.0f;
+	const float ShareW = pThis->TextRender()->TextWidth(FontSize, "Share ") + 4.0f;
+	const float WithW = pThis->TextRender()->TextWidth(FontSize, " with ") + 4.0f;
+	Row.VSplitLeft(ShareW, &ShareRect, &R0);
+	R0.VSplitLeft(AssetDropW, &AssetDropRect, &R1);
+	R1.VSplitLeft(WithW, &WithRect, &PlayerDropRect);
+	PlayerDropRect.VSplitLeft(PlayerDropW, &PlayerDropRect, nullptr);
+
+	CUIRect AssetDropSmall, PlayerDropSmall;
+	AssetDropRect.HMargin((AssetDropRect.h - 17.0f) / 2.0f, &AssetDropSmall);
+	PlayerDropRect.HMargin((PlayerDropRect.h - 17.0f) / 2.0f, &PlayerDropSmall);
+
+	pThis->Ui()->DoLabel(&ShareRect, "Share", FontSize, TEXTALIGN_ML);
+
+	// asset selector
+	static CScrollRegion s_ShareAssetScrollRegion;
+	pThis->m_ShareAssetNameDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ShareAssetScrollRegion;
+	if(!vpAssetNames.empty())
+	{
+		const int NewAsset = pThis->Ui()->DoDropDown(&AssetDropSmall, AssetSelection, vpAssetNames.data(), (int)vpAssetNames.size(), pThis->m_ShareAssetNameDropDownState);
+		if(NewAsset >= 0 && NewAsset < (int)pThis->m_vShareAssetAssetNames.size())
+			str_copy(pThis->m_aShareAssetName, pThis->m_vShareAssetAssetNames[NewAsset].c_str());
+	}
+	else
+	{
+		SLabelProperties AssetProps;
+		AssetProps.m_MaxWidth = AssetDropSmall.w;
+		AssetProps.m_EllipsisAtEnd = true;
+		pThis->Ui()->DoLabel(&AssetDropSmall, pThis->m_aShareAssetName, SmallFontSize, TEXTALIGN_ML, AssetProps);
+	}
+
+	pThis->Ui()->DoLabel(&WithRect, "with", FontSize, TEXTALIGN_MC);
+
+	// player selector: All / UClient chat / players
+	static CScrollRegion s_ShareUserScrollRegion;
+	pThis->m_ShareAssetUserDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ShareUserScrollRegion;
+	{
+		const int NewSelection = pThis->Ui()->DoDropDown(&PlayerDropSmall, CurSelection, vpNames.data(), (int)vpNames.size(), pThis->m_ShareAssetUserDropDownState, aUserUsesUClient, pThis->m_UcLogoTexture);
+		if(NewSelection == 0)
+		{
+			pThis->m_ShareAssetToAll = true;
+			pThis->m_ShareAssetToUClientChat = false;
+			pThis->m_aShareAssetTargetName[0] = '\0';
+		}
+		else if(OfferUClientChat && NewSelection == 1)
+		{
+			pThis->m_ShareAssetToAll = false;
+			pThis->m_ShareAssetToUClientChat = true;
+			pThis->m_aShareAssetTargetName[0] = '\0';
+		}
+		else if(NewSelection >= FirstPlayerIndex && NewSelection - FirstPlayerIndex < (int)pThis->m_vShareAssetUserNames.size())
+		{
+			pThis->m_ShareAssetToAll = false;
+			pThis->m_ShareAssetToUClientChat = false;
+			str_copy(pThis->m_aShareAssetTargetName, pThis->m_vShareAssetUserNames[NewSelection - FirstPlayerIndex].c_str());
+		}
+	}
+
+	// status line (errors / progress) just below the sentence
+	View.HSplitTop(6.0f, nullptr, &View);
+	View.HSplitTop(14.0f, &Row, &View);
+	if(pThis->m_aShareAssetStatus[0] != '\0')
+	{
+		if(pThis->m_ShareAssetState == EShareAssetState::FAILED)
+			pThis->TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
+		else
+			pThis->TextRender()->TextColor(0.6f, 0.8f, 1.0f, 1.0f);
+		pThis->Ui()->DoLabel(&Row, pThis->m_aShareAssetStatus, SmallFontSize, TEXTALIGN_ML);
+		pThis->TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+	}
+
+	// bottom-anchored block: [checkbox] / [disclaimer] / (gap) / [buttons]
+	CUIRect ButtonRow, CancelRect, ConfirmRect, DisclaimerRow, CheckRow;
+	View.HSplitBottom(20.0f, &View, &ButtonRow);
+	View.HSplitBottom(8.0f, &View, nullptr);
+	View.HSplitBottom(24.0f, &View, &DisclaimerRow);
+	View.HSplitBottom(4.0f, &View, nullptr);
+	View.HSplitBottom(20.0f, &View, &CheckRow);
+
+	// agreement checkbox (above the disclaimer)
+	if(pThis->DoButton_CheckBox(&pThis->m_ShareAssetAgree, "I agree to upload this asset to media.under1111.com.", pThis->m_ShareAssetAgree ? 1 : 0, &CheckRow))
+		pThis->m_ShareAssetAgree = !pThis->m_ShareAssetAgree;
+
+	// disclaimer (small, dim) directly above the buttons
+	{
+		SLabelProperties Props;
+		Props.m_MaxWidth = DisclaimerRow.w;
+		pThis->TextRender()->TextColor(0.6f, 0.6f, 0.6f, 1.0f);
+		pThis->Ui()->DoLabel(&DisclaimerRow, "If the receiving player is not using UClient, the image may not be displayed.", SmallFontSize, TEXTALIGN_ML, Props);
+		pThis->TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+	}
+
+	// buttons
+	ButtonRow.VSplitMid(&CancelRect, &ConfirmRect, 10.0f);
+	if(pThis->DoButton_Menu(&pThis->m_ShareAssetCancelButton, Localize("Cancel"), 0, &CancelRect))
+	{
+		if(pThis->m_pShareAssetUploadRequest)
+		{
+			pThis->m_pShareAssetUploadRequest->Abort();
+			pThis->m_pShareAssetUploadRequest.reset();
+		}
+		return CUi::POPUP_CLOSE_CURRENT;
+	}
+
+	const bool Uploading = pThis->m_ShareAssetState == EShareAssetState::UPLOADING;
+	const bool HasTarget = pThis->m_ShareAssetToAll || pThis->m_ShareAssetToUClientChat || pThis->m_aShareAssetTargetName[0] != '\0';
+	const bool CanConfirm = pThis->m_ShareAssetAgree && !Uploading && HasTarget && !pThis->m_vShareAssetAssetNames.empty();
+	const char *pConfirmText = Uploading ? Localize("Uploading...") : Localize("Confirm");
+	if(pThis->DoButton_Menu(&pThis->m_ShareAssetConfirmButton, pConfirmText, 0, &ConfirmRect) && CanConfirm)
+		pThis->BeginShareAssetUpload();
+
+	return CUi::POPUP_KEEP_OPEN;
 }

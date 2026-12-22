@@ -282,6 +282,7 @@ public:
 	// bestclient
 	void UpdateServerBestClients(CServerInfo *pInfo) const;
 	void SetBestClientPlayers(const std::vector<CBestClientPlayerEntry> &vPlayers) override;
+	void SetUcClientPlayers(const std::unordered_map<std::string, std::unordered_set<std::string>> &UcPlayersByServer) override;
 	// bestclient
 	void UpdateServerCommunity(CServerInfo *pInfo) const;
 	void UpdateServerRank(CServerInfo *pInfo) const;
@@ -363,6 +364,7 @@ private:
 		bool m_Ego = false; // bestclient
 	};
 	std::unordered_map<std::string, std::unordered_map<std::string, CBestClientBrowserFlags>> m_BestClientPlayersByServer;
+	std::unordered_map<std::string, std::unordered_set<std::string>> m_UcClientPlayersByServer;
 	// bestclient
 
 	int m_OwnLocation = CServerInfo::LOC_UNKNOWN;
@@ -406,6 +408,7 @@ private:
 	bool SortCompareNumFriends(int Index1, int Index2) const;
 	// bestclient
 	bool SortCompareNumBestClientPlayers(int Index1, int Index2) const;
+	bool SortCompareNumUcClientPlayers(int Index1, int Index2) const;
 	bool SortCompareNumRushiePlayers(int Index1, int Index2) const;
 	// bestclient
 	bool SortCompareNumPlayersAndPing(int Index1, int Index2) const;

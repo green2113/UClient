@@ -97,8 +97,7 @@ bool CUClientWeaponTrajPolicy::IsBlockedForCurrentServer() const
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return false;
 
-	CServerInfo Info;
-	Client()->GetServerInfo(&Info);
+	const CServerInfo &Info = Client()->ServerInfo();
 	const char *pGameType = Info.m_aGameType[0] != '\0' ? Info.m_aGameType : GameClient()->m_GameInfo.m_aGameType;
 	return !IsAllowed(Client()->ServerAddress(), pGameType);
 }

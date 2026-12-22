@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <queue>
 #include <string>
 #include <vector>
 
@@ -2672,3 +2673,1073 @@ void CHud::RenderRecord()
 		}
 	}
 }
+
+bool CHud::RebuildFinishPredictionPathData() const
+{
+	m_vFinishPredictionDistances.clear();
+	m_vRacePathToFinishDistances.clear();
+	m_vFinishPredictionFromStartDistances.clear();
+	m_vFinishPredictionPassable.clear();
+	m_vFinishPredictionStartTiles.clear();
+	m_vFinishPredictionFinishTiles.clear();
+	m_FinishPredictionMapWidth = 0;
+	m_FinishPredictionMapHeight = 0;
+	m_FinishPredictionFreezePenalty = g_Config.m_UcRacePathFreezePenalty;
+	m_FinishPredictionRaceLength = -1;
+	m_FinishPredictionRaceStartDistance = -1.0f;
+	m_FinishPredictionLastProgress = 0.0f;
+	m_FinishPredictionSmoothedFinishTimeMs = -1;
+	m_FinishPredictionLastPredictTick = -1;
+	m_FinishPredictionFinishedRaceTick = -1;
+
+	if(!Collision() || Collision()->GetWidth() <= 0 || Collision()->GetHeight() <= 0)
+		return false;
+
+	m_FinishPredictionMapWidth = Collision()->GetWidth();
+	m_FinishPredictionMapHeight = Collision()->GetHeight();
+	const int MapSize = m_FinishPredictionMapWidth * m_FinishPredictionMapHeight;
+	m_vFinishPredictionDistances.assign(MapSize, -1);
+	m_vRacePathToFinishDistances.assign(MapSize, -1);
+	m_vFinishPredictionFromStartDistances.assign(MapSize, -1);
+	m_vFinishPredictionPassable.assign(MapSize, 0);
+	const int FreezePenalty = maximum(0, g_Config.m_UcRacePathFreezePenalty);
+
+	auto IsFreezeTileIndex = [&](int Index) {
+		if(Index < 0 || Index >= MapSize)
+			return false;
+		const int GameTile = Collision()->GetTileIndex(Index);
+		const int FrontTile = Collision()->GetFrontTileIndex(Index);
+		auto IsFreezeType = [](int Tile) {
+			return Tile == TILE_FREEZE || Tile == TILE_DFREEZE || Tile == TILE_LFREEZE;
+		};
+		return IsFreezeType(GameTile) || IsFreezeType(FrontTile);
+	};
+
+	auto IsPassableTile = [&](int TileX, int TileY) {
+		if(TileX < 0 || TileX >= m_FinishPredictionMapWidth || TileY < 0 || TileY >= m_FinishPredictionMapHeight)
+			return false;
+		const int Index = TileY * m_FinishPredictionMapWidth + TileX;
+		if(m_vFinishPredictionPassable[Index] != 0)
+			return true;
+		const vec2 TileCenter(TileX * 32.0f + 16.0f, TileY * 32.0f + 16.0f);
+		return !Collision()->TestBox(TileCenter, vec2(CCharacterCore::PhysicalSize(), CCharacterCore::PhysicalSize()));
+	};
+
+	for(int y = 0; y < m_FinishPredictionMapHeight; ++y)
+	{
+		for(int x = 0; x < m_FinishPredictionMapWidth; ++x)
+		{
+			const int Index = y * m_FinishPredictionMapWidth + x;
+			m_vFinishPredictionPassable[Index] = IsPassableTile(x, y) ? 1 : 0;
+		}
+	}
+
+	using TDistanceNode = std::pair<int, int>;
+	struct SFinishPredictionDir
+	{
+		ivec2 m_Dir;
+		int m_Cost;
+	};
+	static const SFinishPredictionDir s_aDirs[] = {
+		{{1, 0}, 10},
+		{{-1, 0}, 10},
+		{{0, 1}, 10},
+		{{0, -1}, 10},
+		{{1, 1}, 14},
+		{{1, -1}, 14},
+		{{-1, 1}, 14},
+		{{-1, -1}, 14},
+	};
+
+	auto StepCost = [&](int NextIndex, int BaseCost) {
+		int Cost = BaseCost;
+		// Soft cost only: required freeze drops must stay traversable.
+		if(FreezePenalty > 0 && IsFreezeTileIndex(NextIndex))
+			Cost += FreezePenalty;
+		return Cost;
+	};
+
+	auto PosToTileIndex = [&](vec2 Pos) -> int {
+		const int X = (int)std::floor(Pos.x / 32.0f);
+		const int Y = (int)std::floor(Pos.y / 32.0f);
+		if(X < 0 || X >= m_FinishPredictionMapWidth || Y < 0 || Y >= m_FinishPredictionMapHeight)
+			return -1;
+		return Y * m_FinishPredictionMapWidth + X;
+	};
+
+	auto RunDijkstra = [&](std::vector<int> &vDistances, auto &&SeedTiles, auto &&ExpandTeleports, bool AllowDiagonals) {
+		vDistances.assign(MapSize, -1);
+		std::priority_queue<TDistanceNode, std::vector<TDistanceNode>, std::greater<>> PriorityQueue;
+		SeedTiles(vDistances, PriorityQueue);
+		if(PriorityQueue.empty())
+			return false;
+
+		auto TryRelax = [&](int NextIndex, int NextDistance) {
+			if(NextIndex < 0 || NextIndex >= MapSize)
+				return;
+			if(m_vFinishPredictionPassable[NextIndex] == 0)
+				return;
+			if(vDistances[NextIndex] >= 0 && vDistances[NextIndex] <= NextDistance)
+				return;
+			vDistances[NextIndex] = NextDistance;
+			PriorityQueue.emplace(NextDistance, NextIndex);
+		};
+
+		while(!PriorityQueue.empty())
+		{
+			const auto [CurDist, Index] = PriorityQueue.top();
+			PriorityQueue.pop();
+			if(Index < 0 || Index >= MapSize || vDistances[Index] != CurDist)
+				continue;
+			const int TileX = Index % m_FinishPredictionMapWidth;
+			const int TileY = Index / m_FinishPredictionMapWidth;
+			for(const SFinishPredictionDir &DirInfo : s_aDirs)
+			{
+				const ivec2 Dir = DirInfo.m_Dir;
+				if(!AllowDiagonals && Dir.x != 0 && Dir.y != 0)
+					continue;
+				const int NextX = TileX + Dir.x;
+				const int NextY = TileY + Dir.y;
+				if(NextX < 0 || NextX >= m_FinishPredictionMapWidth || NextY < 0 || NextY >= m_FinishPredictionMapHeight)
+					continue;
+				const int NextIndex = NextY * m_FinishPredictionMapWidth + NextX;
+				if(Dir.x != 0 && Dir.y != 0)
+				{
+					const int SideIndexX = TileY * m_FinishPredictionMapWidth + NextX;
+					const int SideIndexY = NextY * m_FinishPredictionMapWidth + TileX;
+					if(m_vFinishPredictionPassable[SideIndexX] == 0 || m_vFinishPredictionPassable[SideIndexY] == 0)
+						continue;
+				}
+				TryRelax(NextIndex, CurDist + StepCost(NextIndex, DirInfo.m_Cost));
+			}
+			ExpandTeleports(CurDist, Index, TryRelax);
+		}
+		return true;
+	};
+
+	constexpr int TeleportCost = 10;
+
+	// Collect start/finish tiles first.
+	for(int y = 0; y < m_FinishPredictionMapHeight; ++y)
+	{
+		for(int x = 0; x < m_FinishPredictionMapWidth; ++x)
+		{
+			const int Index = y * m_FinishPredictionMapWidth + x;
+			const bool StartTile = Collision()->GetTileIndex(Index) == TILE_START || Collision()->GetFrontTileIndex(Index) == TILE_START;
+			const bool FinishTile = Collision()->GetTileIndex(Index) == TILE_FINISH || Collision()->GetFrontTileIndex(Index) == TILE_FINISH;
+			if(StartTile)
+				m_vFinishPredictionStartTiles.emplace_back(x, y);
+			if(FinishTile && m_vFinishPredictionPassable[Index] != 0)
+				m_vFinishPredictionFinishTiles.emplace_back(x, y);
+		}
+	}
+
+	const bool HasFinishDistances = RunDijkstra(
+		m_vFinishPredictionDistances,
+		[&](std::vector<int> &vDistances, auto &PriorityQueue) {
+			for(const ivec2 &FinishTile : m_vFinishPredictionFinishTiles)
+			{
+				const int Index = FinishTile.y * m_FinishPredictionMapWidth + FinishTile.x;
+				vDistances[Index] = 0;
+				PriorityQueue.emplace(0, Index);
+			}
+		},
+		[&](int CurDist, int Index, auto &&TryRelax) {
+			// Reverse teleport edges: OUT -> matching INs.
+			const CTeleTile *pTele = Collision()->TeleLayer();
+			if(!pTele)
+				return;
+			const int TeleType = pTele[Index].m_Type;
+			const int TeleNumber = pTele[Index].m_Number;
+			if(TeleNumber <= 0)
+				return;
+			const int TeleKey = TeleNumber - 1;
+			auto ExpandEntrances = [&](const std::vector<vec2> &vEntrances, auto &&IsEntrance) {
+				for(const vec2 &EntrancePos : vEntrances)
+				{
+					const int EntranceIndex = PosToTileIndex(EntrancePos);
+					if(EntranceIndex < 0 || !IsEntrance(EntranceIndex))
+						continue;
+					TryRelax(EntranceIndex, CurDist + StepCost(EntranceIndex, TeleportCost));
+				}
+			};
+			if(TeleType == TILE_TELEOUT)
+			{
+				ExpandEntrances(Collision()->TeleIns(TeleKey), [&](int EntranceIndex) {
+					return Collision()->IsTeleport(EntranceIndex) == TeleNumber;
+				});
+				ExpandEntrances(Collision()->TeleOthers(TeleKey), [&](int EntranceIndex) {
+					return Collision()->IsEvilTeleport(EntranceIndex) == TeleNumber ||
+						Collision()->IsTeleportWeapon(EntranceIndex) == TeleNumber ||
+						Collision()->IsTeleportHook(EntranceIndex) == TeleNumber;
+				});
+			}
+			else if(TeleType == TILE_TELECHECKOUT)
+			{
+				ExpandEntrances(Collision()->TeleOthers(TeleKey), [&](int EntranceIndex) {
+					return Collision()->IsCheckTeleport(EntranceIndex) || Collision()->IsCheckEvilTeleport(EntranceIndex);
+				});
+			}
+		},
+		true);
+
+	if(!HasFinishDistances)
+		return false;
+
+	auto NoTeleportExpand = [](int, int, auto &&) {
+	};
+
+	// Race progress ignores teleports and diagonals. Gap/tele shortcuts otherwise make the
+	// shortest RaceLength tiny, so the real walking route looks like 0% off-path.
+	RunDijkstra(
+		m_vRacePathToFinishDistances,
+		[&](std::vector<int> &vDistances, auto &PriorityQueue) {
+			for(const ivec2 &FinishTile : m_vFinishPredictionFinishTiles)
+			{
+				const int Index = FinishTile.y * m_FinishPredictionMapWidth + FinishTile.x;
+				vDistances[Index] = 0;
+				PriorityQueue.emplace(0, Index);
+			}
+		},
+		NoTeleportExpand,
+		false);
+
+	RunDijkstra(
+		m_vFinishPredictionFromStartDistances,
+		[&](std::vector<int> &vDistances, auto &PriorityQueue) {
+			for(const ivec2 &StartTile : m_vFinishPredictionStartTiles)
+			{
+				const int Index = StartTile.y * m_FinishPredictionMapWidth + StartTile.x;
+				if(m_vFinishPredictionPassable[Index] == 0)
+					continue;
+				vDistances[Index] = 0;
+				PriorityQueue.emplace(0, Index);
+			}
+		},
+		NoTeleportExpand,
+		false);
+
+	// Keep freeze traversable for required drops. For display/progress, snap each freeze tile
+	// to its nearest safe shore (tie -> earliest from-start) so a map-wide freeze blob
+	// doesn't collapse every freeze cell to 0% at the start shore.
+	if(FreezePenalty > 0)
+	{
+		static const ivec2 s_aOrthoDirs[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+		std::vector<int> vFreezeBfs(MapSize, -1);
+		std::vector<int> vFreezeShore(MapSize, -1);
+		std::queue<int> Queue;
+
+		auto ShoreFromStartOf = [&](int ShoreIndex) {
+			return m_vFinishPredictionFromStartDistances[ShoreIndex];
+		};
+
+		for(int Index = 0; Index < MapSize; ++Index)
+		{
+			if(!IsFreezeTileIndex(Index) || m_vFinishPredictionPassable[Index] == 0)
+				continue;
+
+			const int TileX = Index % m_FinishPredictionMapWidth;
+			const int TileY = Index / m_FinishPredictionMapWidth;
+			int BestShoreIndex = -1;
+			int BestShoreFromStart = -1;
+			for(const ivec2 &Dir : s_aOrthoDirs)
+			{
+				const int NextX = TileX + Dir.x;
+				const int NextY = TileY + Dir.y;
+				if(NextX < 0 || NextX >= m_FinishPredictionMapWidth || NextY < 0 || NextY >= m_FinishPredictionMapHeight)
+					continue;
+				const int ShoreIndex = NextY * m_FinishPredictionMapWidth + NextX;
+				if(IsFreezeTileIndex(ShoreIndex) || m_vFinishPredictionPassable[ShoreIndex] == 0)
+					continue;
+				if(m_vFinishPredictionFromStartDistances[ShoreIndex] < 0 || m_vRacePathToFinishDistances[ShoreIndex] < 0)
+					continue;
+				const int ShoreFromStart = m_vFinishPredictionFromStartDistances[ShoreIndex];
+				if(BestShoreIndex < 0 || ShoreFromStart < BestShoreFromStart)
+				{
+					BestShoreIndex = ShoreIndex;
+					BestShoreFromStart = ShoreFromStart;
+				}
+			}
+			if(BestShoreIndex < 0)
+				continue;
+			vFreezeBfs[Index] = 0;
+			vFreezeShore[Index] = BestShoreIndex;
+			Queue.push(Index);
+		}
+
+		while(!Queue.empty())
+		{
+			const int Index = Queue.front();
+			Queue.pop();
+			const int TileX = Index % m_FinishPredictionMapWidth;
+			const int TileY = Index / m_FinishPredictionMapWidth;
+			const int ShoreIndex = vFreezeShore[Index];
+			for(const ivec2 &Dir : s_aOrthoDirs)
+			{
+				const int NextX = TileX + Dir.x;
+				const int NextY = TileY + Dir.y;
+				if(NextX < 0 || NextX >= m_FinishPredictionMapWidth || NextY < 0 || NextY >= m_FinishPredictionMapHeight)
+					continue;
+				const int NextIndex = NextY * m_FinishPredictionMapWidth + NextX;
+				if(!IsFreezeTileIndex(NextIndex) || m_vFinishPredictionPassable[NextIndex] == 0)
+					continue;
+
+				const int NextBfs = vFreezeBfs[Index] + 1;
+				if(vFreezeBfs[NextIndex] < 0 || NextBfs < vFreezeBfs[NextIndex])
+				{
+					vFreezeBfs[NextIndex] = NextBfs;
+					vFreezeShore[NextIndex] = ShoreIndex;
+					Queue.push(NextIndex);
+				}
+				else if(NextBfs == vFreezeBfs[NextIndex] &&
+					ShoreFromStartOf(ShoreIndex) < ShoreFromStartOf(vFreezeShore[NextIndex]))
+				{
+					vFreezeShore[NextIndex] = ShoreIndex;
+					Queue.push(NextIndex);
+				}
+			}
+		}
+
+		for(int Index = 0; Index < MapSize; ++Index)
+		{
+			const int ShoreIndex = vFreezeShore[Index];
+			if(ShoreIndex < 0)
+				continue;
+			m_vRacePathToFinishDistances[Index] = m_vRacePathToFinishDistances[ShoreIndex];
+			m_vFinishPredictionFromStartDistances[Index] = m_vFinishPredictionFromStartDistances[ShoreIndex];
+		}
+	}
+
+	// Walking-route race length (no tele shortcuts). Off-route / opposite branches stay 0%.
+	for(const ivec2 &StartTile : m_vFinishPredictionStartTiles)
+	{
+		const int Index = StartTile.y * m_FinishPredictionMapWidth + StartTile.x;
+		if(Index < 0 || Index >= MapSize)
+			continue;
+		const int ToFinish = m_vRacePathToFinishDistances[Index];
+		if(ToFinish < 0)
+			continue;
+		if(m_FinishPredictionRaceLength < 0 || ToFinish < m_FinishPredictionRaceLength)
+			m_FinishPredictionRaceLength = ToFinish;
+	}
+	if(m_FinishPredictionRaceLength < 0)
+	{
+		for(const ivec2 &FinishTile : m_vFinishPredictionFinishTiles)
+		{
+			const int Index = FinishTile.y * m_FinishPredictionMapWidth + FinishTile.x;
+			if(Index < 0 || Index >= MapSize)
+				continue;
+			const int FromStart = m_vFinishPredictionFromStartDistances[Index];
+			if(FromStart < 0)
+				continue;
+			if(m_FinishPredictionRaceLength < 0 || FromStart < m_FinishPredictionRaceLength)
+				m_FinishPredictionRaceLength = FromStart;
+		}
+	}
+
+	return true;
+}
+
+bool CHud::IsRacePathTileIndex(int Index) const
+{
+	// Reachable from start and finish is enough. Do not require shortest-path equality:
+	// maze gaps create shortcuts that make the played route look "off-path" (all 0%).
+	if(Index < 0)
+		return false;
+	if(Index >= (int)m_vRacePathToFinishDistances.size() || Index >= (int)m_vFinishPredictionFromStartDistances.size())
+		return false;
+	return m_vFinishPredictionFromStartDistances[Index] >= 0 && m_vRacePathToFinishDistances[Index] >= 0;
+}
+
+bool CHud::EnsureFinishPredictionPathData() const
+{
+	if(!Collision() || Collision()->GetWidth() <= 0 || Collision()->GetHeight() <= 0)
+		return false;
+
+	const int MapWidth = Collision()->GetWidth();
+	const int MapHeight = Collision()->GetHeight();
+	const int FreezePenalty = g_Config.m_UcRacePathFreezePenalty;
+
+	if(m_FinishPredictionMapWidth == MapWidth &&
+		m_FinishPredictionMapHeight == MapHeight &&
+		m_FinishPredictionFreezePenalty == FreezePenalty &&
+		m_FinishPredictionRaceLength >= 0 &&
+		!m_vFinishPredictionDistances.empty() &&
+		!m_vRacePathToFinishDistances.empty() &&
+		!m_vFinishPredictionFromStartDistances.empty())
+	{
+		return true;
+	}
+
+	// Same broken map/settings: do not thrash full Dijkstra every frame (Back / prediction).
+	if(m_FinishPredictionBuildFailed &&
+		m_FinishPredictionFailedWidth == MapWidth &&
+		m_FinishPredictionFailedHeight == MapHeight &&
+		m_FinishPredictionFailedPenalty == FreezePenalty)
+	{
+		return false;
+	}
+
+	if(!RebuildFinishPredictionPathData() || m_FinishPredictionRaceLength < 0)
+	{
+		m_FinishPredictionBuildFailed = true;
+		m_FinishPredictionFailedWidth = MapWidth;
+		m_FinishPredictionFailedHeight = MapHeight;
+		m_FinishPredictionFailedPenalty = FreezePenalty;
+		return false;
+	}
+
+	m_FinishPredictionBuildFailed = false;
+	m_FinishPredictionFailedWidth = -1;
+	m_FinishPredictionFailedHeight = -1;
+	m_FinishPredictionFailedPenalty = -1;
+	return true;
+}
+
+float CHud::SampleRacePathDistanceField(const std::vector<int> &vDistances, vec2 Pos, bool RequireRacePath) const
+{
+	if(vDistances.empty() || m_FinishPredictionMapWidth <= 0 || m_FinishPredictionMapHeight <= 0)
+		return -1.0f;
+	if((int)vDistances.size() != m_FinishPredictionMapWidth * m_FinishPredictionMapHeight)
+		return -1.0f;
+
+	const int TileX = std::clamp((int)std::floor(Pos.x / 32.0f), 0, m_FinishPredictionMapWidth - 1);
+	const int TileY = std::clamp((int)std::floor(Pos.y / 32.0f), 0, m_FinishPredictionMapHeight - 1);
+
+	auto IsFreezeTileIndex = [&](int Index) {
+		const int GameTile = Collision()->GetTileIndex(Index);
+		const int FrontTile = Collision()->GetFrontTileIndex(Index);
+		auto IsFreezeType = [](int Tile) {
+			return Tile == TILE_FREEZE || Tile == TILE_DFREEZE || Tile == TILE_LFREEZE;
+		};
+		return IsFreezeType(GameTile) || IsFreezeType(FrontTile);
+	};
+
+	// Prefer nearby non-freeze corridor tiles. On freeze this keeps BACK/progress aligned
+	// with the path next to the death, not a snapped 0% freeze cell.
+	auto SampleDistance = [&](bool SkipFreezeTiles) -> float {
+		float BestDistance = -1.0f;
+		const int MaxRadius = SkipFreezeTiles ? 4 : 2;
+		for(int Radius = 0; Radius <= MaxRadius; ++Radius)
+		{
+			for(int y = maximum(0, TileY - Radius); y <= minimum(m_FinishPredictionMapHeight - 1, TileY + Radius); ++y)
+			{
+				for(int x = maximum(0, TileX - Radius); x <= minimum(m_FinishPredictionMapWidth - 1, TileX + Radius); ++x)
+				{
+					const int Index = y * m_FinishPredictionMapWidth + x;
+					const int Dist = vDistances[Index];
+					if(Dist < 0)
+						continue;
+					if(RequireRacePath && !IsRacePathTileIndex(Index))
+						continue;
+					if(SkipFreezeTiles && IsFreezeTileIndex(Index))
+						continue;
+					const float OffsetCost = distance(Pos, vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f)) / 32.0f;
+					const float Total = Dist / 10.0f + OffsetCost;
+					if(BestDistance < 0.0f || Total < BestDistance)
+						BestDistance = Total;
+				}
+			}
+			if(BestDistance >= 0.0f)
+				break;
+		}
+		return BestDistance;
+	};
+
+	if(m_FinishPredictionFreezePenalty > 0)
+	{
+		const float SafeDistance = SampleDistance(true);
+		if(SafeDistance >= 0.0f)
+			return SafeDistance;
+	}
+	const float AnyDistance = SampleDistance(false);
+	if(AnyDistance >= 0.0f)
+		return AnyDistance;
+	// Off-route / opposite-direction areas count as the start of the race for BACK.
+	return RequireRacePath ? 0.0f : -1.0f;
+}
+
+float CHud::GetFinishPredictionDistanceAtPos(vec2 Pos) const
+{
+	return SampleRacePathDistanceField(m_vFinishPredictionDistances, Pos, false);
+}
+
+float CHud::GetRacePathFromStartAtPos(vec2 Pos) const
+{
+	return SampleRacePathDistanceField(m_vFinishPredictionFromStartDistances, Pos, true);
+}
+
+float CHud::GetRacePathProgressAtPos(vec2 Pos) const
+{
+	if(m_vRacePathToFinishDistances.empty() || m_vFinishPredictionFromStartDistances.empty() ||
+		m_FinishPredictionMapWidth <= 0 || m_FinishPredictionMapHeight <= 0 ||
+		m_FinishPredictionRaceLength < 0)
+		return -1.0f;
+
+	const int TileX = std::clamp((int)std::floor(Pos.x / 32.0f), 0, m_FinishPredictionMapWidth - 1);
+	const int TileY = std::clamp((int)std::floor(Pos.y / 32.0f), 0, m_FinishPredictionMapHeight - 1);
+
+	auto IsFreezeTileIndex = [&](int Index) {
+		const int GameTile = Collision()->GetTileIndex(Index);
+		const int FrontTile = Collision()->GetFrontTileIndex(Index);
+		auto IsFreezeType = [](int Tile) {
+			return Tile == TILE_FREEZE || Tile == TILE_DFREEZE || Tile == TILE_LFREEZE;
+		};
+		return IsFreezeType(GameTile) || IsFreezeType(FrontTile);
+	};
+
+	// Only tiles on the walking start->finish route. Opposite-direction branches stay 0%.
+	auto FindReferenceIndex = [&](bool SkipFreezeTiles) -> int {
+		int BestIndex = -1;
+		int BestFromStart = -1;
+		float BestOffset = -1.0f;
+		const int MaxRadius = SkipFreezeTiles ? 4 : 2;
+		for(int Radius = 0; Radius <= MaxRadius; ++Radius)
+		{
+			for(int y = maximum(0, TileY - Radius); y <= minimum(m_FinishPredictionMapHeight - 1, TileY + Radius); ++y)
+			{
+				for(int x = maximum(0, TileX - Radius); x <= minimum(m_FinishPredictionMapWidth - 1, TileX + Radius); ++x)
+				{
+					const int Index = y * m_FinishPredictionMapWidth + x;
+					if(!IsRacePathTileIndex(Index))
+						continue;
+					if(SkipFreezeTiles && IsFreezeTileIndex(Index))
+						continue;
+					const int FromStart = m_vFinishPredictionFromStartDistances[Index];
+					const float OffsetCost = distance(Pos, vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f)) / 32.0f;
+					const bool Better = BestIndex < 0 ||
+						(SkipFreezeTiles && (FromStart < BestFromStart || (FromStart == BestFromStart && OffsetCost < BestOffset))) ||
+						(!SkipFreezeTiles && OffsetCost < BestOffset);
+					if(Better)
+					{
+						BestIndex = Index;
+						BestFromStart = FromStart;
+						BestOffset = OffsetCost;
+					}
+				}
+			}
+			if(BestIndex >= 0)
+				break;
+		}
+		return BestIndex;
+	};
+
+	const int CurIndex = TileY * m_FinishPredictionMapWidth + TileX;
+	int RefIndex = -1;
+	if(m_FinishPredictionFreezePenalty > 0)
+		RefIndex = FindReferenceIndex(true);
+	if(RefIndex < 0 && IsRacePathTileIndex(CurIndex))
+		RefIndex = CurIndex;
+	if(RefIndex < 0)
+		RefIndex = FindReferenceIndex(false);
+	if(RefIndex < 0)
+		return 0.0f;
+
+	const float FromStart = m_vFinishPredictionFromStartDistances[RefIndex] / 10.0f;
+	const float ToFinish = m_vRacePathToFinishDistances[RefIndex] / 10.0f;
+	if(ToFinish <= 0.0f)
+		return 1.0f;
+	const float Total = FromStart + ToFinish;
+	if(Total <= 0.0f)
+		return 0.0f;
+	// Local ratio stays valid on long maze routes even when gap shortcuts exist.
+	return std::clamp(FromStart / Total, 0.0f, 1.0f);
+}
+
+float CHud::GetFinishPredictionStartDistance() const
+{
+	if(m_FinishPredictionRaceStartDistance > 0.0f)
+		return m_FinishPredictionRaceStartDistance;
+
+	float BestDistance = -1.0f;
+	for(const ivec2 &StartTile : m_vFinishPredictionStartTiles)
+	{
+		const int Index = StartTile.y * m_FinishPredictionMapWidth + StartTile.x;
+		if(Index < 0 || Index >= (int)m_vFinishPredictionDistances.size())
+			continue;
+		const int Dist = m_vFinishPredictionDistances[Index];
+		if(Dist < 0)
+			continue;
+		const float DistanceTiles = Dist / 10.0f;
+		if(BestDistance < 0.0f || DistanceTiles < BestDistance)
+			BestDistance = DistanceTiles;
+	}
+	return BestDistance;
+}
+
+int64_t CHud::GetFinishPredictionScoreboardTimeMs(int ClientId) const
+{
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return -1;
+	const CNetObj_PlayerInfo *pPlayerInfo = GameClient()->m_Snap.m_apPlayerInfos[ClientId];
+	if(!pPlayerInfo)
+		return -1;
+
+	const bool Race7 = Client()->IsSixup() && GameClient()->m_Snap.m_pGameInfoObj && (GameClient()->m_Snap.m_pGameInfoObj->m_GameFlags & protocol7::GAMEFLAG_RACE);
+	if(Race7)
+	{
+		if(pPlayerInfo->m_Score == protocol7::FinishTime::NOT_FINISHED)
+			return -1;
+		return maximum<int64_t>(0, pPlayerInfo->m_Score);
+	}
+
+	if(GameClient()->m_GameInfo.m_TimeScore)
+	{
+		if(pPlayerInfo->m_Score == FinishTime::NOT_FINISHED_TIMESCORE)
+			return -1;
+		return maximum<int64_t>(0, pPlayerInfo->m_Score) * 1000;
+	}
+
+	return -1;
+}
+
+int64_t CHud::GetFinishPredictionBestTimeMs() const
+{
+	if(GameClient()->m_MapBestTimeSeconds != FinishTime::UNSET && GameClient()->m_MapBestTimeSeconds != FinishTime::NOT_FINISHED_MILLIS)
+		return (int64_t)GameClient()->m_MapBestTimeSeconds * 1000 + GameClient()->m_MapBestTimeMillis;
+
+	int64_t BestTimeMs = -1;
+	for(int i = 0; i < MAX_CLIENTS; ++i)
+	{
+		const int64_t ScoreTimeMs = GetFinishPredictionScoreboardTimeMs(i);
+		if(ScoreTimeMs <= 0)
+			continue;
+		if(BestTimeMs < 0 || ScoreTimeMs < BestTimeMs)
+			BestTimeMs = ScoreTimeMs;
+	}
+	return BestTimeMs;
+}
+
+int64_t CHud::GetFinishPredictionPersonalBestTimeMs() const
+{
+	const int LocalClientId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
+	if(GameClient()->m_ReceivedDDNetPlayerFinishTimes && LocalClientId >= 0)
+	{
+		const auto &ClientData = GameClient()->m_aClients[LocalClientId];
+		if(ClientData.m_FinishTimeSeconds != FinishTime::UNSET && ClientData.m_FinishTimeSeconds != FinishTime::NOT_FINISHED_MILLIS)
+			return (int64_t)absolute(ClientData.m_FinishTimeSeconds) * 1000 + (absolute(ClientData.m_FinishTimeMillis) % 1000);
+	}
+
+	const int64_t ScoreboardTimeMs = GetFinishPredictionScoreboardTimeMs(LocalClientId);
+	if(ScoreboardTimeMs > 0)
+		return ScoreboardTimeMs;
+
+	const float PlayerRecord = m_aPlayerRecord[g_Config.m_ClDummy];
+	return PlayerRecord > 0.0f ? (int64_t)round(PlayerRecord * 1000.0f) : -1;
+}
+
+int64_t CHud::GetFinishPredictionAverageTimeMs() const
+{
+	int64_t Sum = 0;
+	int Count = 0;
+	if(GameClient()->m_ReceivedDDNetPlayerFinishTimes)
+	{
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			if(!GameClient()->m_Snap.m_apPlayerInfos[i])
+				continue;
+			const auto &ClientData = GameClient()->m_aClients[i];
+			if(ClientData.m_FinishTimeSeconds == FinishTime::UNSET || ClientData.m_FinishTimeSeconds == FinishTime::NOT_FINISHED_MILLIS)
+				continue;
+			Sum += (int64_t)absolute(ClientData.m_FinishTimeSeconds) * 1000 + (absolute(ClientData.m_FinishTimeMillis) % 1000);
+			++Count;
+		}
+	}
+	else
+	{
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			const int64_t ScoreTimeMs = GetFinishPredictionScoreboardTimeMs(i);
+			if(ScoreTimeMs <= 0)
+				continue;
+			Sum += ScoreTimeMs;
+			++Count;
+		}
+	}
+	return Count > 0 ? Sum / Count : -1;
+}
+
+void CHud::ResetFinishPredictionState(bool ClearFinishedRace) const
+{
+	m_FinishPredictionRaceStartTick = -1;
+	m_FinishPredictionRaceStartDistance = -1.0f;
+	m_FinishPredictionLastProgress = 0.0f;
+	m_FinishPredictionSmoothedFinishTimeMs = -1;
+	m_FinishPredictionLastPredictTick = -1;
+	if(ClearFinishedRace)
+		m_FinishPredictionFinishedRaceTick = -1;
+}
+
+bool CHud::GetDebugRaceProgress(float &Progress) const
+{
+	Progress = 0.0f;
+	if(!GameClient()->m_Snap.m_pLocalCharacter || GameClient()->m_Snap.m_SpecInfo.m_Active)
+		return false;
+	if(!const_cast<CHud *>(this)->EnsureFinishPredictionPathData())
+		return false;
+
+	const vec2 LocalPos(GameClient()->m_Snap.m_pLocalCharacter->m_X, GameClient()->m_Snap.m_pLocalCharacter->m_Y);
+	const float CurrentDistance = GetFinishPredictionDistanceAtPos(LocalPos);
+	if(CurrentDistance < 0.0f)
+		return false;
+
+	float StartDistance = -1.0f;
+	const int RaceStartTick = GameClient()->LastRaceTick();
+	if(RaceStartTick >= 0 && m_FinishPredictionRaceStartTick == RaceStartTick && m_FinishPredictionRaceStartDistance > 0.0f)
+		StartDistance = m_FinishPredictionRaceStartDistance;
+	else
+		StartDistance = GetFinishPredictionStartDistance();
+
+	if(StartDistance <= 0.0f)
+		StartDistance = CurrentDistance;
+	if(StartDistance <= 0.0f)
+		return false;
+
+	Progress = std::clamp(1.0f - CurrentDistance / maximum(StartDistance, 1.0f), 0.0f, 1.0f);
+	if(CurrentDistance <= 0.5f)
+		Progress = 1.0f;
+	return true;
+}
+
+bool CHud::GetRacePathPosForClient(int ClientId, vec2 &Pos) const
+{
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return false;
+	if(GameClient()->m_Snap.m_aCharacters[ClientId].m_Active)
+	{
+		Pos = vec2(
+			GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_X,
+			GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_Y);
+		return true;
+	}
+	// /spec keeps the last body position in SpecChar.
+	if(GameClient()->m_aClients[ClientId].m_SpecCharPresent)
+	{
+		Pos = GameClient()->m_aClients[ClientId].m_SpecChar;
+		return true;
+	}
+	return false;
+}
+
+bool CHud::GetRacePathDistanceForClient(int ClientId, float &Distance) const
+{
+	Distance = -1.0f;
+	vec2 Pos;
+	if(!GetRacePathPosForClient(ClientId, Pos))
+		return false;
+	if(!const_cast<CHud *>(this)->EnsureFinishPredictionPathData())
+		return false;
+
+	Distance = GetFinishPredictionDistanceAtPos(Pos);
+	return Distance >= 0.0f;
+}
+
+bool CHud::GetRacePathFromStartForClient(int ClientId, float &Distance) const
+{
+	Distance = -1.0f;
+	vec2 Pos;
+	if(!GetRacePathPosForClient(ClientId, Pos))
+		return false;
+	if(!const_cast<CHud *>(this)->EnsureFinishPredictionPathData())
+		return false;
+
+	Distance = GetRacePathFromStartAtPos(Pos);
+	return Distance >= 0.0f;
+}
+
+bool CHud::GetRacePathProgressForClient(int ClientId, float &Progress) const
+{
+	Progress = 0.0f;
+	vec2 Pos;
+	if(!GetRacePathPosForClient(ClientId, Pos))
+		return false;
+	if(!const_cast<CHud *>(this)->EnsureFinishPredictionPathData())
+		return false;
+
+	Progress = GetRacePathProgressAtPos(Pos);
+	return Progress >= 0.0f;
+}
+
+CUIRect CHud::GetNotifyWhenBackRect(bool ForcePreview) const
+{
+	if(!HudLayout::IsEnabled(HudLayout::MODULE_NOTIFY_BACK))
+		return {0.0f, 0.0f, 0.0f, 0.0f};
+	if(!ForcePreview && g_Config.m_UcNotifyWhenBack <= 0)
+		return {0.0f, 0.0f, 0.0f, 0.0f};
+
+	const auto Layout = HudLayout::Get(HudLayout::MODULE_NOTIFY_BACK, m_Width, m_Height);
+	const float Scale = std::clamp(Layout.m_Scale / 100.0f, 0.25f, 3.0f);
+	const float FontSize = std::clamp(g_Config.m_UcNotifyWhenBackSize * Scale, 1.0f, 50.0f * Scale);
+	const char *pText = g_Config.m_UcNotifyWhenBackText[0] != '\0' ? g_Config.m_UcNotifyWhenBackText : "Back";
+	char aTitle[96];
+	if(g_Config.m_UcNotifyWhenBackShowCount)
+		str_format(aTitle, sizeof(aTitle), "%s(%d)", pText, ForcePreview ? 2 : 1);
+	else
+		str_copy(aTitle, pText);
+
+	const float TextWidth = TextRender()->TextWidth(FontSize, aTitle, -1, -1.0f);
+	float Height = FontSize + 2.0f * Scale;
+	float Width = maximum(TextWidth, 8.0f);
+	if(g_Config.m_UcNotifyWhenBackShowNames)
+	{
+		const float NameFontSize = maximum(1.0f, FontSize * 0.85f);
+		const char *pPreviewNames = ForcePreview ? "banana, apple" : "Player";
+		Width = maximum(Width, TextRender()->TextWidth(NameFontSize, pPreviewNames, -1, -1.0f));
+		Height += NameFontSize + 1.0f + 2.0f * Scale;
+	}
+
+	CUIRect Rect;
+	Rect.x = Layout.m_X;
+	Rect.y = Layout.m_Y;
+	Rect.w = Width;
+	Rect.h = Height;
+	Rect.x = std::clamp(Rect.x, 0.0f, maximum(0.0f, m_Width - Rect.w));
+	Rect.y = std::clamp(Rect.y, 0.0f, maximum(0.0f, m_Height - Rect.h));
+	return Rect;
+}
+
+void CHud::RenderNotifyWhenBack(bool ForcePreview)
+{
+	if(!HudLayout::IsEnabled(HudLayout::MODULE_NOTIFY_BACK))
+		return;
+	if(!ForcePreview && (!g_Config.m_UcNotifyWhenBack || !GameClient()->m_GameInfo.m_EntitiesDDRace))
+		return;
+
+	const auto Layout = HudLayout::Get(HudLayout::MODULE_NOTIFY_BACK, m_Width, m_Height);
+	const float Scale = std::clamp(Layout.m_Scale / 100.0f, 0.25f, 3.0f);
+	const float FontSize = std::clamp(g_Config.m_UcNotifyWhenBackSize * Scale, 1.0f, 50.0f * Scale);
+	const char *pText = g_Config.m_UcNotifyWhenBackText[0] != '\0' ? g_Config.m_UcNotifyWhenBackText : "Back";
+
+	std::vector<std::string> vBehindNames;
+	if(ForcePreview)
+	{
+		if(g_Config.m_UcNotifyWhenBackShowNames)
+		{
+			vBehindNames.emplace_back("banana");
+			vBehindNames.emplace_back("apple");
+		}
+	}
+	else
+	{
+		if(!EnsureFinishPredictionPathData())
+			return;
+
+		int ViewClientId = GameClient()->m_Snap.m_LocalClientId;
+		if(GameClient()->m_Snap.m_SpecInfo.m_Active)
+		{
+			if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId < 0)
+				return;
+			ViewClientId = GameClient()->m_Snap.m_SpecInfo.m_SpectatorId;
+		}
+		if(ViewClientId < 0)
+			return;
+
+		float LocalFromStart = -1.0f;
+		float LocalProgress = -1.0f;
+		if(!GetRacePathFromStartForClient(ViewClientId, LocalFromStart) || !GetRacePathProgressForClient(ViewClientId, LocalProgress))
+			return;
+
+		const float MaxGap = std::clamp(g_Config.m_UcNotifyWhenBackMaxDistance, 1, 100) / 100.0f;
+		constexpr float MinOtherProgress = 0.01f; // at least 1%
+
+		const int LocalTeamId = GameClient()->m_Teams.Team(ViewClientId);
+
+		// Track first time we see each player freeze. Do not use server FreezeStart — it is
+		// refreshed about once per second while still frozen, which reshuffles the name list.
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			const bool Present = GameClient()->m_Snap.m_apPlayerInfos[i] != nullptr;
+			const bool Frozen = Present && (GameClient()->m_aClients[i].m_FreezeEnd > 0 || GameClient()->m_aClients[i].m_DeepFrozen);
+			if(!Frozen)
+			{
+				m_aBackNotifyFreezeOrder[i] = 0;
+				continue;
+			}
+			if(m_aBackNotifyFreezeOrder[i] == 0)
+				m_aBackNotifyFreezeOrder[i] = ++m_BackNotifyFreezeSeq;
+		}
+
+		struct SBehindFrozen
+		{
+			std::string m_Name;
+			int m_Order = 0;
+			int m_ClientId = 0;
+		};
+		std::vector<SBehindFrozen> vBehind;
+		vBehind.reserve(8);
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			if(i == ViewClientId || !GameClient()->m_Snap.m_apPlayerInfos[i])
+				continue;
+			if(GameClient()->m_Teams.Team(i) != LocalTeamId)
+				continue;
+
+			const bool Frozen = GameClient()->m_aClients[i].m_FreezeEnd > 0 || GameClient()->m_aClients[i].m_DeepFrozen;
+			if(!Frozen)
+				continue;
+
+			float OtherFromStart = -1.0f;
+			float OtherProgress = -1.0f;
+			if(!GetRacePathFromStartForClient(i, OtherFromStart) || !GetRacePathProgressForClient(i, OtherProgress))
+				continue;
+			if(OtherProgress < MinOtherProgress)
+				continue;
+
+			// "Behind" uses distance-from-start so winding corridors don't invert vs finish-only %.
+			if(OtherFromStart >= LocalFromStart)
+				continue;
+
+			const float Gap = LocalProgress - OtherProgress;
+			if(Gap <= 0.0f || Gap > MaxGap)
+				continue;
+
+			vBehind.push_back({GameClient()->m_aClients[i].m_aName, m_aBackNotifyFreezeOrder[i], i});
+		}
+		if(vBehind.empty())
+			return;
+
+		std::stable_sort(vBehind.begin(), vBehind.end(), [](const SBehindFrozen &A, const SBehindFrozen &B) {
+			if(A.m_Order != B.m_Order)
+				return A.m_Order < B.m_Order;
+			return A.m_ClientId < B.m_ClientId;
+		});
+
+		vBehindNames.reserve(vBehind.size());
+		for(const SBehindFrozen &Entry : vBehind)
+			vBehindNames.push_back(Entry.m_Name);
+	}
+
+	char aTitle[96];
+	if(g_Config.m_UcNotifyWhenBackShowCount)
+	{
+		const int Count = ForcePreview ? maximum(2, (int)vBehindNames.size()) : (int)vBehindNames.size();
+		str_format(aTitle, sizeof(aTitle), "%s(%d)", pText, Count);
+	}
+	else
+		str_copy(aTitle, pText);
+
+	const float XPos = std::clamp(Layout.m_X, 0.0f, maximum(0.0f, m_Width - FontSize));
+	const float YPos = std::clamp(Layout.m_Y, 0.0f, maximum(0.0f, m_Height - FontSize));
+
+	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UcNotifyWhenBackColor)));
+	TextRender()->Text(XPos, YPos, FontSize, aTitle, -1.0f);
+
+	if(g_Config.m_UcNotifyWhenBackShowNames && !vBehindNames.empty())
+	{
+		const float NameFontSize = maximum(1.0f, FontSize * 0.85f);
+		const float LineHeight = NameFontSize + 1.0f;
+		const float MaxLineWidth = maximum(FontSize * 8.0f, minimum(m_Width * 0.45f, m_Width - XPos - 8.0f));
+		std::vector<std::string> vLines;
+		std::string CurrentLine;
+		for(const std::string &Name : vBehindNames)
+		{
+			if(Name.empty())
+				continue;
+			const std::string Candidate = CurrentLine.empty() ? Name : (CurrentLine + ", " + Name);
+			if(!CurrentLine.empty() && TextRender()->TextWidth(NameFontSize, Candidate.c_str()) > MaxLineWidth)
+			{
+				vLines.push_back(CurrentLine);
+				CurrentLine = Name;
+			}
+			else
+			{
+				CurrentLine = Candidate;
+			}
+		}
+		if(!CurrentLine.empty())
+			vLines.push_back(CurrentLine);
+
+		float NameY = YPos + FontSize + 1.0f;
+		for(const std::string &Line : vLines)
+		{
+			if(NameY + NameFontSize > m_Height)
+				break;
+			TextRender()->Text(XPos, NameY, NameFontSize, Line.c_str(), -1.0f);
+			NameY += LineHeight;
+		}
+	}
+
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+}
+
+void CHud::RenderDebugRaceProgress()
+{
+	if(!g_Config.m_UcDebugRaceProgress)
+		return;
+	if(!EnsureFinishPredictionPathData())
+		return;
+
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
+
+	const vec2 Center = GameClient()->m_Camera.m_Center;
+	const float Zoom = GameClient()->m_Camera.m_Zoom;
+	const CScreenRect WorldScreen = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), Zoom);
+	Graphics()->MapScreen(WorldScreen);
+
+	const float ScreenX0 = WorldScreen.m_TopLeft.x;
+	const float ScreenY0 = WorldScreen.m_TopLeft.y;
+	const float ScreenX1 = WorldScreen.m_BottomRight.x;
+	const float ScreenY1 = WorldScreen.m_BottomRight.y;
+
+	const int MinTileX = std::clamp((int)std::floor(ScreenX0 / 32.0f) - 1, 0, m_FinishPredictionMapWidth - 1);
+	const int MaxTileX = std::clamp((int)std::floor(ScreenX1 / 32.0f) + 1, 0, m_FinishPredictionMapWidth - 1);
+	const int MinTileY = std::clamp((int)std::floor(ScreenY0 / 32.0f) - 1, 0, m_FinishPredictionMapHeight - 1);
+	const int MaxTileY = std::clamp((int)std::floor(ScreenY1 / 32.0f) + 1, 0, m_FinishPredictionMapHeight - 1);
+
+	// When zoomed far out, thin labels so the overlay stays usable.
+	const int VisibleTilesX = MaxTileX - MinTileX + 1;
+	int Step = 1;
+	if(VisibleTilesX > 80)
+		Step = 4;
+	else if(VisibleTilesX > 50)
+		Step = 2;
+
+	const float FontSize = 10.0f;
+	TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.7f);
+	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT);
+
+	char aBuf[16];
+	for(int y = MinTileY; y <= MaxTileY; y += Step)
+	{
+		for(int x = MinTileX; x <= MaxTileX; x += Step)
+		{
+			const int Index = y * m_FinishPredictionMapWidth + x;
+			if(Index >= (int)m_vRacePathToFinishDistances.size() || Index >= (int)m_vFinishPredictionFromStartDistances.size())
+				continue;
+			const int ToFinish = m_vRacePathToFinishDistances[Index];
+			const int FromStart = m_vFinishPredictionFromStartDistances[Index];
+			if(ToFinish < 0 || FromStart < 0)
+				continue;
+
+			float Progress = 0.0f;
+			int Percent = 0;
+			if(ToFinish == 0)
+			{
+				Progress = 1.0f;
+				Percent = 100;
+			}
+			else
+			{
+				const float Total = (FromStart + ToFinish) / 10.0f;
+				Progress = Total > 0.0f ? std::clamp((FromStart / 10.0f) / Total, 0.0f, 1.0f) : 0.0f;
+				Percent = std::clamp((int)std::floor(Progress * 100.0f), 0, 99);
+			}
+			str_format(aBuf, sizeof(aBuf), "%d", Percent);
+
+			// Hue: red (0%) -> yellow -> green (100%)
+			const ColorRGBA Color = color_cast<ColorRGBA>(ColorHSLA(Progress * (1.0f / 3.0f), 1.0f, 0.55f, 0.9f));
+			TextRender()->TextColor(Color);
+
+			const float PosX = x * 32.0f + 16.0f;
+			const float PosY = y * 32.0f + 16.0f;
+			const float TextW = TextRender()->TextWidth(FontSize, aBuf);
+			TextRender()->Text(PosX - TextW * 0.5f, PosY - FontSize * 0.5f, FontSize, aBuf, -1.0f);
+		}
+	}
+
+	TextRender()->SetRenderFlags(0);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+	Graphics()->MapScreen(PrevScreen);
+}
+

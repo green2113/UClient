@@ -14,7 +14,7 @@
 #include <engine/textrender.h>
 
 #include <game/client/components/chat.h>
-#include <game/client/components/media_decoder.h>
+#include <game/client/components/bestclient/media_decoder.h>
 #include <game/client/components/menus.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
@@ -824,7 +824,7 @@ bool CUClientChatPasteImage::OnRenderEditor(CChat *pChat)
 		return false;
 
 	const vec2 WindowSize(maximum(1.0f, (float)pChat->Graphics()->WindowWidth()), maximum(1.0f, (float)pChat->Graphics()->WindowHeight()));
-	pChat->Graphics()->MapScreen(0.0f, 0.0f, WindowSize.x, WindowSize.y);
+	pChat->Graphics()->MapScreen(CScreenRect(0.0f, 0.0f, (WindowSize.x) - (0.0f), (WindowSize.y) - (0.0f)));
 	RenderImageEditor(pChat);
 
 	// Render the color picker popup on top of the editor in UI space.
@@ -842,7 +842,7 @@ bool CUClientChatPasteImage::OnRenderEditor(CChat *pChat)
 
 	const float Height = 300.0f;
 	const float Width = Height * pChat->Graphics()->ScreenAspect();
-	pChat->Graphics()->MapScreen(0.0f, 0.0f, Width, Height);
+	pChat->Graphics()->MapScreen(CScreenRect(0.0f, 0.0f, (Width) - (0.0f), (Height) - (0.0f)));
 	return true;
 }
 
@@ -1242,7 +1242,7 @@ void CUClientChatPasteImage::UpdatePendingUpload(CChat *pChat)
 			if(g_Config.m_UcChat)
 				pChat->GameClient()->m_ClientIndicator.SendUClientChat(aLine);
 		}
-		else if(!pChat->GameClient()->m_Translate.TryTranslateOutgoingChat(m_PendingUploadImage.m_Team, aLine))
+				else if(!pChat->GameClient()->m_Translate.ChatDoTranslateOutgoing(m_PendingUploadImage.m_Team, aLine))
 		{
 			pChat->SendChatPayloadQueued(m_PendingUploadImage.m_Team, aLine);
 		}

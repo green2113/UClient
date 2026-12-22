@@ -29,9 +29,22 @@
 
 // components
 #include "components/background.h"
+#include "components/uclient/account.h"
+#include "components/uclient/discord_bridge.h"
+#include "components/uclient/chat_rooms.h"
+#include "components/uclient/draw_mode.h"
+#if defined(CONF_UCLIENT_DEV_BUILD)
+#include "components/uclient/gores_ai.h"
+#endif
+#include "components/uclient/timeout_reconnect.h"
+#include "components/uclient/uclient.h"
+#include "components/uclient/vote_labels.h"
+#include "components/uclient/weapon_traj_policy.h"
+#include "components/uclient/spec_tele_preview.h"
 #include "components/bestclient/3d_particles.h" // bestclient
 #include "components/bestclient/admin_panel.h" // bestclient
 #include "components/bestclient/aspect_ratio.h" // bestclient
+#include "components/bestclient/automation/automation.h" // bestclient
 #include "components/bestclient/bestclient.h" // bestclient
 #include "components/bestclient/browser_utils.h" // bestclient
 #include "components/bestclient/config_presets.h" // bestclient
@@ -263,6 +276,7 @@ public:
 	BcInputs::CNextInput m_NextInput;
 	BcInputs::CSnowInput m_SnowInput; // bestclient
 	CFastPractice m_FastPractice; // bestclient
+	CAutomation m_Automation; // bestclient
 	CDemoTeeEditor m_DemoTeeEditor; // bestclient
 	CBcAutoMargin m_BcAutoMargin; // bestclient
 	COptimizer m_Optimizer; // bestclient
@@ -310,6 +324,11 @@ public:
 	CTouchControls m_TouchControls;
 	CVoting m_Voting;
 	CSpectator m_Spectator;
+
+	char m_aaAutoLoginJapanSentServer[NUM_DUMMIES][NETADDR_MAXSTRSIZE] = {{'\0'}, {'\0'}};
+	int64_t m_aAutoLoginJapanDeadlineTick[NUM_DUMMIES] = {0, 0};
+	char m_aAutoLoginKogSentServer[NETADDR_MAXSTRSIZE] = "";
+	int64_t m_AutoLoginKogDeadlineTick = 0;
 
 	CPlayers m_Players;
 	CNamePlates m_NamePlates;
@@ -817,6 +836,10 @@ public:
 	void *TranslateGameMsg(int *pMsgId, CUnpacker *pUnpacker, int Conn);
 	int TranslateSnap(CSnapshotBuffer *pSnapDstSix, CSnapshot *pSnapSrcSeven, int Conn, bool Dummy) override;
 	void OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
+	void OnParkedLiveMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
+	void OnParkedDemoPlaybackStarted() override;
+	void OnParkedDemoPlaybackRestarted() override;
+	void OnParkedDemoPlaybackEnded(bool ReplayPendingChat) override;
 	void InvalidateSnapshot() override;
 	void OnNewSnapshot(bool DummySwapped) override;
 	void OnPredict() override;
@@ -826,6 +849,12 @@ public:
 	void PrepareInputForSend(int *pData, int Size, bool Dummy) override; // bestclient
 	void OnShutdown() override;
 	void OnEnterGame() override;
+	void UpdateAutoLoginJapan();
+	void TryAutoLoginJapanConn(int Conn);
+	void SendAutoLoginMessage(int Conn, const char *pLogin);
+	void UpdateAutoLoginKog();
+	bool IsAutoLoginJapanServer() const;
+	bool IsAutoLoginKogServer() const;
 	void OnRconType(bool UsernameReq) override;
 	void OnRconLine(const char *pLine) override;
 	virtual void OnGameOver();
@@ -908,6 +937,14 @@ public:
 	int CurrentRaceTime() const;
 
 	bool IsTeamPlay() const;
+	struct SBestInputSettings
+	{
+		int m_Offset;
+		int m_Smoothing;
+		int m_LatencyComp;
+	};
+	int CurrentPing() const;
+	SBestInputSettings BestInputSettings() const;
 	int MinTeamSize() const;
 	int MaxTeamSize() const;
 	bool IsWorldPaused() const;
@@ -1251,6 +1288,21 @@ public:
 	std::optional<CServerInfo> m_ConnectServerInfo = std::nullopt;
 	void SetConnectInfo(const NETADDR *pAddress) override;
 	const char *GetComponentName(const CComponent *pComp) const;
+
+	CUClient m_UClient;
+#if defined(CONF_UCLIENT_DEV_BUILD)
+	CGoresAI m_GoresAI;
+#endif
+	CUClientAccount m_UClientAccount;
+	CDiscordBridge m_DiscordBridge;
+	CUClientChatRooms m_UClientChatRooms;
+	CUClientWeaponTrajPolicy m_WeaponTrajPolicy;
+	CUClientSpecTelePreview m_SpecTelePreview;
+	CTimeoutReconnect m_TimeoutReconnect;
+	CUClientDrawMode m_DrawMode;
+	CVoteLabels m_VoteLabels;
+
+	bool IsWeaponTrajBlocked() const { return m_WeaponTrajPolicy.IsBlockedForCurrentServer(); }
 };
 
 ColorRGBA CalculateNameColor(ColorHSLA TextColorHSL);

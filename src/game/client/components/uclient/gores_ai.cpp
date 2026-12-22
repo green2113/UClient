@@ -669,7 +669,6 @@ void CGoresAI::CRun::Copy(CGameWorld &World, CGameWorld &Source) const
 	World.CopyWorldClean(&Source);
 	World.m_LocalClientId = m_ClientId;
 	World.m_WorldConfig.m_PredictEvents = false;
-	World.m_WorldConfig.m_PredictTeleports = m_HasTeleports;
 	World.m_WorldConfig.m_PredictFreeze = 1;
 	World.m_WorldConfig.m_PredictTiles = true;
 	World.m_WorldConfig.m_PredictDDRace = true;
@@ -1984,7 +1983,7 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 		return;
 	}
 	CLayers Layers;
-	Layers.Init(pMap.get(), false);
+	Layers.Init(pMap.get(), false, true);
 	if(!Layers.GameLayer())
 	{
 		log_error("gores_test", "No game layer");
@@ -2011,7 +2010,6 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 	World.m_WorldConfig.m_IsDDRace = true;
 	World.m_WorldConfig.m_PredictDDRace = true;
 	World.m_WorldConfig.m_PredictTiles = true;
-	World.m_WorldConfig.m_PredictTeleports = true;
 	World.m_WorldConfig.m_PredictFreeze = 1;
 	World.m_GameTick = SERVER_TICK_SPEED * 2;
 	CNetObj_Character Tee{};

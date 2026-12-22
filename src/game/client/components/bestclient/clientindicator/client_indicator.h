@@ -60,7 +60,13 @@ public:
 	bool IsPlayerUClient(int ClientId) const;
 	bool IsPlayerBClient(int ClientId) { return IsPlayerBestClient(ClientId); }
 	bool IsPlayerDeveloper(int ClientId) const;
+	bool IsPlayerFakeVersion(int ClientId) const;
+	bool IsPlayerLightEdition(int ClientId) const;
 	bool GetPlayerVersionLabel(int ClientId, char *pVersion, int VersionSize) const;
+	int PlayerIndicatorImage(int ClientId, bool *pIsBestClient = nullptr) const;
+	static int BrowserPlayerIndicatorImage(const CServerInfo::CClient &Player);
+	static int ServerIndicatorImage(const CServerInfo &Server);
+	bool IsBrowserCacheRefreshing() const;
 	// Presence base for this server address and player name. nullptr when that pair has none.
 	const char *PlayerPresenceBase(const char *pServerAddress, const char *pPlayerName) const;
 
@@ -173,9 +179,9 @@ private:
 	std::unordered_map<int, std::string> m_ClientVersions;
 	CPresenceCache m_PresenceCache;
 
-	std::shared_ptr<CHttpRequest> m_pBrowserTask = nullptr;
-	std::shared_ptr<CHttpRequest> m_pTokenTask = nullptr;
-	std::shared_ptr<CHttpRequest> m_pUcPresenceTask = nullptr;
+	std::shared_ptr<IHttpRequest> m_pBrowserTask = nullptr;
+	std::shared_ptr<IHttpRequest> m_pTokenTask = nullptr;
+	std::shared_ptr<IHttpRequest> m_pUcPresenceTask = nullptr;
 	int64_t m_LastUcPresenceRefreshTick = 0;
 	std::unordered_map<std::string, std::unordered_set<std::string>> m_UcPresenceByServer;
 	std::unordered_map<std::string, std::unordered_map<std::string, std::string>> m_UcPresenceBaseByServer;

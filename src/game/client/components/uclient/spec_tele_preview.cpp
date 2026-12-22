@@ -127,11 +127,11 @@ void CUClientSpecTelePreview::OnRender()
 		return;
 
 	float PrevScreenX0, PrevScreenY0, PrevScreenX1, PrevScreenY1;
-	Graphics()->GetScreen(&PrevScreenX0, &PrevScreenY0, &PrevScreenX1, &PrevScreenY1);
+	{ const CScreenRect ScreenRect = Graphics()->GetScreen(); PrevScreenX0 = ScreenRect.m_TopLeft.x; PrevScreenY0 = ScreenRect.m_TopLeft.y; PrevScreenX1 = ScreenRect.m_BottomRight.x; PrevScreenY1 = ScreenRect.m_BottomRight.y; };
 
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
-	Graphics()->MapScreen(0.0f, 0.0f, Width, Height);
+	Graphics()->MapScreen(CScreenRect(0.0f, 0.0f, (Width) - (0.0f), (Height) - (0.0f)));
 
 	const char *pLine1 = Localize("Click to view teleport destination");
 	char aLine2[32];
@@ -151,5 +151,5 @@ void CUClientSpecTelePreview::OnRender()
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 
-	Graphics()->MapScreen(PrevScreenX0, PrevScreenY0, PrevScreenX1, PrevScreenY1);
+	Graphics()->MapScreen(CScreenRect(PrevScreenX0, PrevScreenY0, (PrevScreenX1) - (PrevScreenX0), (PrevScreenY1) - (PrevScreenY0)));
 }

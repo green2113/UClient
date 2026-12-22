@@ -18,7 +18,7 @@
 // bestclient
 
 #include <game/client/bc_menu_badges.h> // bestclient
-#include <game/client/components/media_decoder.h>
+#include <game/client/components/bestclient/media_decoder.h>
 #include <game/client/components/menu_background.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
@@ -239,17 +239,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 				{
 					m_Popup = POPUP_RESTART;
 				}
-				else if(i == ROOT_TAB_BESTCLIENT)
-					g_Config.m_UiSettingsPage = SETTINGS_BESTCLIENT;
 				else
 				{
 					Client()->Restart();
 				}
-			}
-			else if(g_Config.m_UiSettingsPage == SETTINGS_UCLIENT)
-			{
-				GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED1);
-				RenderSettingsUClient(PageView);
 			}
 		}
 		// bestclient

@@ -220,12 +220,12 @@ void CMenus::RenderSettingsUClient(CUIRect MainView)
 	vec2 ScrollOffset(0.0f, 0.0f);
 	CScrollRegionParams ScrollParams;
 	ScrollParams.m_ScrollUnit = 60.0f;
-	ScrollParams.m_Flags = CScrollRegionParams::FLAG_CONTENT_STATIC_WIDTH;
 	ScrollParams.m_ScrollbarMargin = 5.0f;
-	s_UClientScrollRegion.Begin(&MainView, &ScrollOffset, &ScrollParams);
+	const float ScrollBefore = MainView.y;
+	s_UClientScrollRegion.Begin(&MainView, &ScrollParams);
+	ScrollOffset.y = MainView.y - ScrollBefore;
 	SetSettingsLinkScrollRegion(&s_UClientScrollRegion);
 
-	MainView.y += ScrollOffset.y;
 	MainView.VSplitRight(5.0f, &MainView, nullptr);
 	MainView.VSplitLeft(5.0f, nullptr, &MainView);
 
@@ -301,9 +301,8 @@ void CMenus::RenderSettingsUClient(CUIRect MainView)
 				static CButtonContainer s_BackHudEditorButton;
 				const bool BackCanOpenHudEditor = Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK;
 				const bool BackHudEditorClicked = Ui()->DoButton_FontIcon(&s_BackHudEditorButton, FontIcon::UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, BackCanOpenHudEditor ? 0 : -1, &BackHudEditorButton, BUTTONFLAG_LEFT);
-				GameClient()->m_Tooltips.DoToolTip(&s_BackHudEditorButton, &BackHudEditorButton, BackCanOpenHudEditor ? Localize("Open in HUD editor") : Localize("Join a game first"));
-				GameClient()->m_Tooltips.SetFadeTime(&s_BackHudEditorButton, 0.0f);
-				if(BackHudEditorClicked && BackCanOpenHudEditor)
+				Ui()->DoToolTip(&s_BackHudEditorButton, &BackHudEditorButton, BackCanOpenHudEditor ? Localize("Open in HUD editor") : Localize("Join a game first"));
+								if(BackHudEditorClicked && BackCanOpenHudEditor)
 				{
 					SetActive(false);
 					GameClient()->m_HudEditor.Activate();

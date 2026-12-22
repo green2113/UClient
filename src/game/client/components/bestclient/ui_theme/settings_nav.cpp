@@ -63,17 +63,21 @@ namespace BestClientUiTheme
 		SETTINGS_NAV_LEAF_BC_TRAINING,
 		SETTINGS_NAV_LEAF_BC_INFO,
 	};
+	static const int s_aUclientLeaves[] = {
+		SETTINGS_NAV_LEAF_UCLIENT,
+	};
 
 	static int LeafVisualRank(int Leaf)
 	{
-		const int *apLists[] = {s_aDdnetLeaves, s_aTclientLeaves, s_aBestclientLeaves};
+		const int *apLists[] = {s_aDdnetLeaves, s_aTclientLeaves, s_aBestclientLeaves, s_aUclientLeaves};
 		const int aCounts[] = {
 			(int)(sizeof(s_aDdnetLeaves) / sizeof(s_aDdnetLeaves[0])),
 			(int)(sizeof(s_aTclientLeaves) / sizeof(s_aTclientLeaves[0])),
 			(int)(sizeof(s_aBestclientLeaves) / sizeof(s_aBestclientLeaves[0])),
+			(int)(sizeof(s_aUclientLeaves) / sizeof(s_aUclientLeaves[0])),
 		};
 		int Rank = 0;
-		for(int List = 0; List < 3; ++List)
+		for(int List = 0; List < 4; ++List)
 		{
 			for(int i = 0; i < aCounts[List]; ++i, ++Rank)
 			{
@@ -174,6 +178,9 @@ namespace BestClientUiTheme
 			Target.m_SettingsPage = CMenus::SETTINGS_BESTCLIENT;
 			Target.m_BestClientTab = BC_TAB_INFO;
 			break;
+		case SETTINGS_NAV_LEAF_UCLIENT:
+			Target.m_SettingsPage = CMenus::SETTINGS_UCLIENT;
+			break;
 		default:
 			Target.m_SettingsPage = CMenus::SETTINGS_GENERAL;
 			break;
@@ -187,6 +194,8 @@ namespace BestClientUiTheme
 			return SETTINGS_NAV_GROUP_TCLIENT;
 		if(Leaf >= SETTINGS_NAV_LEAF_BC_VISUALS && Leaf <= SETTINGS_NAV_LEAF_BC_INFO)
 			return SETTINGS_NAV_GROUP_BESTCLIENT;
+		if(Leaf == SETTINGS_NAV_LEAF_UCLIENT)
+			return SETTINGS_NAV_GROUP_UCLIENT;
 		return SETTINGS_NAV_GROUP_DDNET;
 	}
 
@@ -232,6 +241,7 @@ namespace BestClientUiTheme
 			case TC_TAB_INFO: return SETTINGS_NAV_LEAF_TC_INFO;
 			default: return SETTINGS_NAV_LEAF_TC_SETTINGS;
 			}
+		case CMenus::SETTINGS_UCLIENT: return SETTINGS_NAV_LEAF_UCLIENT;
 		case CMenus::SETTINGS_TRAINING: return SETTINGS_NAV_LEAF_BC_TRAINING;
 		case CMenus::SETTINGS_BESTCLIENT:
 			switch(BestClientTab)
@@ -380,11 +390,13 @@ void CMenus::RenderSettingsNavNewStyle(CUIRect &TabBar)
 	constexpr int DdnetLeafCount = (int)(sizeof(s_aDdnetLeaves) / sizeof(s_aDdnetLeaves[0]));
 	constexpr int TclientLeafCount = (int)(sizeof(s_aTclientLeaves) / sizeof(s_aTclientLeaves[0]));
 	constexpr int BestclientLeafCount = (int)(sizeof(s_aBestclientLeaves) / sizeof(s_aBestclientLeaves[0]));
+	constexpr int UclientLeafCount = (int)(sizeof(s_aUclientLeaves) / sizeof(s_aUclientLeaves[0]));
 
 	const char *apGroupNames[SETTINGS_NAV_GROUP_COUNT] = {
 		Localize("DDNet"),
 		TCLocalize("TClient"),
 		Localize("BestClient"),
+		Localize("UClient"),
 	};
 
 	auto LeafName = [&](int Leaf) -> const char * {
@@ -413,6 +425,7 @@ void CMenus::RenderSettingsNavNewStyle(CUIRect &TabBar)
 		case SETTINGS_NAV_LEAF_BC_CONFIGS: return BcLocalize("Configs");
 		case SETTINGS_NAV_LEAF_BC_TRAINING: return BcLocalize("Training");
 		case SETTINGS_NAV_LEAF_BC_INFO: return BcLocalize("Info");
+		case SETTINGS_NAV_LEAF_UCLIENT: return Localize("UClient");
 		default: return "";
 		}
 	};
@@ -459,8 +472,10 @@ void CMenus::RenderSettingsNavNewStyle(CUIRect &TabBar)
 					CollectVisibleLeaves(s_aDdnetLeaves, DdnetLeafCount, aFirstLeaves, FirstCount);
 				else if(Group == SETTINGS_NAV_GROUP_TCLIENT)
 					CollectVisibleLeaves(s_aTclientLeaves, TclientLeafCount, aFirstLeaves, FirstCount);
-				else
+				else if(Group == SETTINGS_NAV_GROUP_BESTCLIENT)
 					CollectVisibleLeaves(s_aBestclientLeaves, BestclientLeafCount, aFirstLeaves, FirstCount);
+				else
+					CollectVisibleLeaves(s_aUclientLeaves, UclientLeafCount, aFirstLeaves, FirstCount);
 				if(FirstCount > 0 && GroupForLeaf(CurLeaf) != Group)
 					ApplyLeaf(this, aFirstLeaves[0]);
 			}
@@ -473,8 +488,10 @@ void CMenus::RenderSettingsNavNewStyle(CUIRect &TabBar)
 			CollectVisibleLeaves(s_aDdnetLeaves, DdnetLeafCount, aVisibleLeaves, VisibleCount);
 		else if(Group == SETTINGS_NAV_GROUP_TCLIENT)
 			CollectVisibleLeaves(s_aTclientLeaves, TclientLeafCount, aVisibleLeaves, VisibleCount);
-		else
+		else if(Group == SETTINGS_NAV_GROUP_BESTCLIENT)
 			CollectVisibleLeaves(s_aBestclientLeaves, BestclientLeafCount, aVisibleLeaves, VisibleCount);
+		else
+			CollectVisibleLeaves(s_aUclientLeaves, UclientLeafCount, aVisibleLeaves, VisibleCount);
 
 		const float TargetHeight = VisibleCount > 0 ? VisibleCount * (LeafH + LeafGap) : 0.0f;
 		const float RevealH = BCUiAnimations::ModuleReveal(s_aGroupPhase[Group], Expanded, TargetHeight, Dt);
@@ -585,6 +602,11 @@ void CMenus::RenderSettingsPage(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
 		RenderSettingsBestClient(MainView);
+	}
+	else if(g_Config.m_UiSettingsPage == SETTINGS_UCLIENT)
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_RESERVED0);
+		RenderSettingsUClient(MainView);
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES)
 	{

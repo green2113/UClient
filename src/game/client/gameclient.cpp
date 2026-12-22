@@ -174,6 +174,7 @@ void CGameClient::OnConsoleInit()
 						  &m_CloudInput, // BestClient
 					      &m_CloudInput, // bestclient
 					      &m_FastPractice, // bestclient
+					      &m_Automation, // bestclient
 					      &m_BcAutoMargin, // bestclient
 					      &m_MapLayersForeground,
 					      &m_MovingTilesForeground, // TClient
@@ -912,8 +913,6 @@ void CGameClient::OnReset()
 	// m_MapBugs and m_aTuningList are reset in LoadMapSettings
 
 	m_LastShowDistanceZoom = 0.0f;
-	m_LastShowDistanceX = -1;
-	m_LastShowDistanceY = -1;
 	std::fill_n(m_aLastPracticeViewOffset, NUM_DUMMIES, ivec2(0, 0)); // bestclient
 	m_LastZoom = 0.0f;
 	m_LastScreenAspect = 0.0f;
@@ -1056,13 +1055,13 @@ void CGameClient::OnRender()
 	{
 		vpDrawModeHidden = {&m_Hud, &m_InfoMessages, &m_Broadcast, &m_Scoreboard, &m_Statboard, &m_NamePlates,
 			&m_FreezeBars, &m_StatusBar, &m_MusicPlayer, &m_Spectator, &m_SpecTelePreview, &m_PlayerIndicator,
-			&m_Motd, &m_HookCombo, &m_SelfTimeCp};
+			&m_Motd};
 		if(m_DrawMode.HideTees())
 		{
 			vpDrawModeHidden.insert(vpDrawModeHidden.end(), {&m_Players, &m_Ghost, &m_Particles.m_RenderTrail,
 										&m_Particles.m_RenderTrailExtra, &m_Particles.m_RenderExplosions,
 										&m_Particles.m_RenderExtra, &m_Particles.m_RenderGeneral, &m_Trails,
-										&m_3DParticles, &m_DamageInd, &m_ChatBubbles, &m_GifBubbles, &m_Pet});
+										&m_3DParticles, &m_DamageInd, &m_ChatBubbles, &m_Pet});
 		}
 	}
 
@@ -1887,6 +1886,175 @@ void CGameClient::ProcessDemoSnapshot(CSnapshot *pSnap)
 			pDDNetSpectatorInfo->m_FollowFactor = m_Camera.FollowFactor();
 		}
 	}
+}
+
+void CGameClient::UpdateAutoLoginJapan()
+{
+	if(Client()->State() == IClient::STATE_OFFLINE)
+	{
+		for(int Conn = 0; Conn < NUM_DUMMIES; ++Conn)
+		{
+			m_aaAutoLoginJapanSentServer[Conn][0] = '\0';
+			m_aAutoLoginJapanDeadlineTick[Conn] = 0;
+		}
+		return;
+	}
+
+	if(Client()->State() != IClient::STATE_ONLINE)
+		return;
+
+	if(!g_Config.m_UcAutoLoginJapan ||
+		g_Config.m_UcAutoLoginJapanCode[0] == '\0')
+	{
+		for(int Conn = 0; Conn < NUM_DUMMIES; ++Conn)
+			m_aAutoLoginJapanDeadlineTick[Conn] = 0;
+		return;
+	}
+
+	if(!IsAutoLoginJapanServer())
+	{
+		for(int Conn = 0; Conn < NUM_DUMMIES; ++Conn)
+			m_aAutoLoginJapanDeadlineTick[Conn] = 0;
+		return;
+	}
+
+	// The main connection is always present. The dummy is a separate player on the same
+	// server, so it must run its own `/login <code>` when connected. Clear the dummy's state
+	// while it is disconnected so re-creating it triggers the login again.
+	TryAutoLoginJapanConn(IClient::CONN_MAIN);
+	if(Client()->DummyConnected())
+	{
+		TryAutoLoginJapanConn(IClient::CONN_DUMMY);
+	}
+	else
+	{
+		m_aaAutoLoginJapanSentServer[IClient::CONN_DUMMY][0] = '\0';
+		m_aAutoLoginJapanDeadlineTick[IClient::CONN_DUMMY] = 0;
+	}
+}
+
+void CGameClient::TryAutoLoginJapanConn(int Conn)
+{
+	char aAddr[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), false);
+
+	// Auto-login only once per server connection. A map change keeps the same
+	// server address (and does not drop to STATE_OFFLINE), so it will not fire
+	// again until this connection fully disconnects and reconnects.
+	if(str_comp(m_aaAutoLoginJapanSentServer[Conn], aAddr) == 0)
+		return;
+
+	// Wait ~1s after the connection is in-game so the server is ready for the command.
+	if(m_aAutoLoginJapanDeadlineTick[Conn] == 0)
+	{
+		m_aAutoLoginJapanDeadlineTick[Conn] = (int64_t)Client()->GameTick(Conn) + Client()->GameTickSpeed();
+		return;
+	}
+
+	if(Client()->GameTick(Conn) < m_aAutoLoginJapanDeadlineTick[Conn])
+		return;
+
+	char aLogin[160];
+	str_format(aLogin, sizeof(aLogin), "/login %s", g_Config.m_UcAutoLoginJapanCode);
+	SendAutoLoginMessage(Conn, aLogin);
+	str_copy(m_aaAutoLoginJapanSentServer[Conn], aAddr);
+	m_aAutoLoginJapanDeadlineTick[Conn] = 0;
+}
+
+void CGameClient::SendAutoLoginMessage(int Conn, const char *pLogin)
+{
+	// Send the chat command explicitly on the target connection (main or dummy).
+	if(Client()->IsSixup())
+	{
+		protocol7::CNetMsg_Cl_Say Msg7;
+		Msg7.m_Mode = protocol7::CHAT_ALL;
+		Msg7.m_Target = -1;
+		Msg7.m_pMessage = pLogin;
+		Client()->SendPackMsg(Conn, &Msg7, MSGFLAG_VITAL, true);
+		return;
+	}
+
+	CNetMsg_Cl_Say Msg;
+	Msg.m_Team = 0;
+	Msg.m_pMessage = pLogin;
+	Client()->SendPackMsg(Conn, &Msg, MSGFLAG_VITAL);
+}
+
+bool CGameClient::IsAutoLoginJapanServer() const
+{
+	char aAddr[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), false);
+	return str_comp(aAddr, "43.206.195.153") == 0;
+}
+
+bool CGameClient::IsAutoLoginKogServer() const
+{
+	char aAddr[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), false);
+	static const char *const s_apKogAddrs[] = {
+		"74.91.114.169",
+		"152.89.255.12",
+		"45.141.57.199",
+		"74.91.116.114",
+		"45.141.57.45",
+		"172.233.25.72",
+	};
+	for(const char *pKogAddr : s_apKogAddrs)
+	{
+		if(str_comp(aAddr, pKogAddr) == 0)
+			return true;
+	}
+	return false;
+}
+
+void CGameClient::UpdateAutoLoginKog()
+{
+	if(Client()->State() == IClient::STATE_OFFLINE)
+	{
+		m_aAutoLoginKogSentServer[0] = '\0';
+		m_AutoLoginKogDeadlineTick = 0;
+		return;
+	}
+
+	if(Client()->State() != IClient::STATE_ONLINE)
+		return;
+
+	if(!g_Config.m_UcAutoLoginKog ||
+		g_Config.m_UcAutoLoginKogCode[0] == '\0')
+	{
+		m_AutoLoginKogDeadlineTick = 0;
+		return;
+	}
+
+	char aAddr[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), false);
+	if(!IsAutoLoginKogServer())
+	{
+		m_AutoLoginKogDeadlineTick = 0;
+		return;
+	}
+
+	// Auto-login only once per server connection. A map change keeps the same
+	// server address (and does not drop to STATE_OFFLINE), so it will not fire
+	// again until the client fully disconnects and reconnects.
+	if(str_comp(m_aAutoLoginKogSentServer, aAddr) == 0)
+		return;
+
+	const int Dummy = g_Config.m_ClDummy;
+	if(m_AutoLoginKogDeadlineTick == 0)
+	{
+		m_AutoLoginKogDeadlineTick = (int64_t)Client()->GameTick(Dummy) + Client()->GameTickSpeed();
+		return;
+	}
+
+	if(Client()->GameTick(Dummy) < m_AutoLoginKogDeadlineTick)
+		return;
+
+	char aLogin[160];
+	str_format(aLogin, sizeof(aLogin), "/login %s", g_Config.m_UcAutoLoginKogCode);
+	m_Chat.SendChat(0, aLogin);
+	str_copy(m_aAutoLoginKogSentServer, aAddr);
+	m_AutoLoginKogDeadlineTick = 0;
 }
 
 void CGameClient::OnRconType(bool UsernameReq)
@@ -2964,8 +3132,6 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Client()->SendMsg(IClient::CONN_MAIN, &Packer, MSGFLAG_VITAL);
 		if(Client()->DummyConnected() && m_LastDummyConnected)
 			Client()->SendMsg(IClient::CONN_DUMMY, &Packer, MSGFLAG_VITAL);
-		m_LastShowDistanceX = ShowDistanceX;
-		m_LastShowDistanceY = ShowDistanceY;
 	}
 
 	m_LastShowDistanceZoom = ShowDistanceZoom;
@@ -3181,16 +3347,6 @@ bool CGameClient::IsFastInputLocalClient(int ClientId) const
 	return ClientId == m_Snap.m_LocalClientId || (PredictDummy() && ClientId == m_aLocalIds[!g_Config.m_ClDummy]);
 }
 // bestclient
-
-bool CGameClient::IsCloudInputMode() const
-{
-	return m_CloudInput.IsActive();
-}
-
-bool CGameClient::IsFastInputLocalClient(int ClientId) const
-{
-	return ClientId == m_Snap.m_LocalClientId || (PredictDummy() && ClientId == m_aLocalIds[!g_Config.m_ClDummy]);
-}
 
 void CGameClient::ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld)
 {

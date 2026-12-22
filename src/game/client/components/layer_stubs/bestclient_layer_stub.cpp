@@ -2,33 +2,95 @@
 #include "game/client/gameclient.h"
 #include "game/client/components/bestclient/3d_particles.h"
 #include "game/client/components/bestclient/admin_panel.h"
+#include "game/client/components/bestclient/animated_skin.h"
+#include "game/client/components/bestclient/aspect_ratio.h"
+#include "game/client/components/bestclient/asset_catalog.h"
+#include "game/client/components/bestclient/automargin.h"
 #include "game/client/components/bestclient/automation/automation.h"
 #include "game/client/components/bestclient/bestclient.h"
+#include "game/client/components/bestclient/better_preview.h"
+#include "game/client/components/bestclient/browser_utils.h"
+#include "game/client/components/bestclient/camera_demos.h"
+#include "game/client/components/bestclient/camera_extras.h"
+#include "game/client/components/bestclient/changelog.h"
 #include "game/client/components/bestclient/chat_bubbles.h"
-#include "game/client/components/bestclient/cherry_gifs.h"
-#include "game/client/components/bestclient/cherry_gifs_cache.h"
-#include "game/client/components/bestclient/clans/clans.h"
+#include "game/client/components/bestclient/chat_message_actions.h"
+#include "game/client/components/bestclient/chat_qol.h"
+#include "game/client/components/bestclient/chat_scroll.h"
 #include "game/client/components/bestclient/cloud_input.h"
+#include "game/client/components/bestclient/config_presets.h"
+#include "game/client/components/bestclient/console_scroll.h"
+#include "game/client/components/bestclient/corner_indicator.h"
+#include "game/client/components/bestclient/cursor_trail.h"
+#include "game/client/components/bestclient/demo_tee_editor.h"
+#include "game/client/components/bestclient/edgehelper.h"
+#include "game/client/components/bestclient/ego_finished_maps.h"
+#include "game/client/components/bestclient/ego_tiles_prediction.h"
 #include "game/client/components/bestclient/fast_actions.h"
 #include "game/client/components/bestclient/fast_practice.h"
-#include "game/client/components/bestclient/gif_bubbles.h"
-#include "game/client/components/bestclient/gif_wheel.h"
+#include "game/client/components/bestclient/finish_prediction.h"
+#include "game/client/components/bestclient/flying_name_plates.h"
+#include "game/client/components/bestclient/fx/fgf_actions.h"
+#include "game/client/components/bestclient/fx/fgf_glow.h"
+#include "game/client/components/bestclient/fx/fgf_iceward.h"
+#include "game/client/components/bestclient/fx/fgf_ki.h"
+#include "game/client/components/bestclient/fx/fgf_weather.h"
+#include "game/client/components/bestclient/fx/hookblackhole.h"
+#include "game/client/components/bestclient/fx/hookfire.h"
+#include "game/client/components/bestclient/fx/hookgrip.h"
+#include "game/client/components/bestclient/fx/hooklightning.h"
+#include "game/client/components/bestclient/fx/hookmagic.h"
+#include "game/client/components/bestclient/fx/hookrainbow.h"
+#include "game/client/components/bestclient/fx/hookrope.h"
+#include "game/client/components/bestclient/fx/hooktentacle.h"
+#include "game/client/components/bestclient/fx/hooktroll.h"
+#include "game/client/components/bestclient/fx/hookwind.h"
+#include "game/client/components/bestclient/fx/lightning.h"
 #include "game/client/components/bestclient/gradient.h"
-#include "game/client/components/bestclient/hookcombo.h"
 #include "game/client/components/bestclient/hud_editor.h"
+#include "game/client/components/bestclient/hud_extras.h"
+#include "game/client/components/bestclient/hud_modules.h"
 #include "game/client/components/bestclient/inputs.h"
+#include "game/client/components/bestclient/jelly_tee.h"
+#include "game/client/components/bestclient/keystrokes.h"
+#include "game/client/components/bestclient/legit_finished_maps.h"
+#include "game/client/components/bestclient/media_decoder.h"
+#include "game/client/components/bestclient/menu_media_background.h"
+#include "game/client/components/bestclient/meow_input.h"
 #include "game/client/components/bestclient/music_player.h"
+#include "game/client/components/bestclient/music_player_lyrics.h"
+#include "game/client/components/bestclient/next_input.h"
+#include "game/client/components/bestclient/optimizer.h"
+#include "game/client/components/bestclient/physicball.h"
+#include "game/client/components/bestclient/process_priority.h"
 #include "game/client/components/bestclient/quick_binds.h"
-#include "game/client/components/bestclient/r_jelly.h"
 #include "game/client/components/bestclient/rollback_demo.h"
-#include "game/client/components/bestclient/self_time_cp.h"
+#include "game/client/components/bestclient/scroll_bar.h"
+#include "game/client/components/bestclient/server_map_preview.h"
+#include "game/client/components/bestclient/settings_search.h"
+#include "game/client/components/bestclient/shared_gunpacks.h"
+#include "game/client/components/bestclient/show_points.h"
+#include "game/client/components/bestclient/snap_tap.h"
+#include "game/client/components/bestclient/snow_input.h"
+#include "game/client/components/bestclient/spec_pause_radio.h"
+#include "game/client/components/bestclient/training/training_catalog.h"
+#include "game/client/components/bestclient/training/training_client.h"
+#include "game/client/components/bestclient/training/training_map.h"
 #include "game/client/components/bestclient/translate.h"
+#include "game/client/components/bestclient/twitch_chat.h"
+#include "game/client/components/bestclient/ui_animations.h"
+#include "game/client/components/bestclient/ui_theme/settings_nav.h"
+#include "game/client/components/bestclient/ui_theme/style.h"
+#include "game/client/components/bestclient/ui_theme/widgets.h"
+#include "game/client/components/bestclient/updater.h"
 #include "game/client/components/bestclient/visualizer/analyzer.h"
 #include "game/client/components/bestclient/visualizer/service.h"
 #include "game/client/components/bestclient/visualizer/smoother.h"
 #include "game/client/components/bestclient/visualizer/source.h"
 #include "game/client/components/bestclient/visualizer/types.h"
 #include "game/client/components/bestclient/voice/voice.h"
+#include "game/client/components/bestclient/vote_map_preview.h"
+#include "game/client/components/bestclient/weapon_vfx.h"
 #include "game/client/components/menus.h"
 
 #if !(UCLIENT_HAS_BESTCLIENT)
@@ -57,7 +119,7 @@ auto C3DParticles::ResetParticles() -> void
 {
 }
 
-auto C3DParticles::RenderParticles(float ViewMinX, float ViewMaxX, float ViewMinY, float ViewMaxY, float BaseAlpha, float FadeIn, float FadeOut) -> void
+auto C3DParticles::RenderParticles(float CullMinX, float CullMaxX, float CullMinY, float CullMaxY, float BaseAlpha) -> void
 {
 }
 
@@ -74,6 +136,10 @@ auto CAdminPanel::OnReset() -> void
 }
 
 auto CAdminPanel::OnRelease() -> void
+{
+}
+
+auto CAdminPanel::InitEmptyTexts() -> void
 {
 }
 
@@ -135,10 +201,6 @@ auto CAdminPanel::RenderPlayerActions(CUIRect View) -> void
 {
 }
 
-auto CAdminPanel::RenderPlayerListAndInfo(CUIRect View) -> void
-{
-}
-
 auto CAdminPanel::RenderPlayerInfo(CUIRect View, int ClientId) -> void
 {
 }
@@ -183,6 +245,234 @@ auto CAdminPanel::LocalAuthLevel() const -> int
 auto CAdminPanel::TryBuildActionCommand(char *pBuffer, int BufferSize) const -> bool
 {
 	return bool{};
+}
+
+auto CAnimatedSkin::Run(std::string Filename) -> void
+{
+}
+
+auto CAnimatedSkin::Queue(SFrame &&Frame) -> bool
+{
+	return bool{};
+}
+
+auto CAnimatedSkin::CancelWorker() -> void
+{
+}
+
+auto CAnimatedSkin::ResetFrame() -> void
+{
+}
+
+auto CAnimatedSkin::LoadPlacements() -> void
+{
+}
+
+auto CAnimatedSkin::SavePlacements() -> void
+{
+}
+
+CAnimatedSkin::~CAnimatedSkin()
+{
+}
+
+auto CAnimatedSkin::Init(IGraphics *pGraphics, IStorage *pStorage) -> void
+{
+}
+
+auto CAnimatedSkin::Shutdown() -> void
+{
+}
+
+auto CAnimatedSkin::Update() -> void
+{
+}
+
+auto CAnimatedSkin::Attach(CTeeRenderInfo &Info, bool Preview) -> void
+{
+}
+
+auto CAnimatedSkin::RefreshFiles(bool ReloadSelected) -> void
+{
+}
+
+auto CAnimatedSkin::OpenFolder(IClient &Client) -> bool
+{
+	return bool{};
+}
+
+auto CAnimatedSkin::Placement() const -> SPlacement
+{
+	return SPlacement{};
+}
+
+auto CAnimatedSkin::SetPlacement(SPlacement Placement) -> void
+{
+}
+
+auto CAnimatedSkin::Status() const -> const char *
+{
+	return "";
+}
+
+auto CAnimatedSkin::Available(const std::string &Filename) -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ReadConfig() -> CAspectConfig
+{
+	return CAspectConfig{};
+}
+
+auto CAspectRatio::ConfirmNeeded(const CAspectConfig &Cfg) -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ResetToPrevious() -> void
+{
+}
+
+auto CAspectRatio::IsBlockedByFng() const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::IsAspectBlocked() const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::UseGameNoHudAspect() const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ShouldApplyCustomAspect(bool IsActiveGameplay) const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ScaleIngameCursorDelta(float &X, float &Y) const -> void
+{
+}
+
+auto CAspectRatio::BeginFrame() -> void
+{
+}
+
+auto CAspectRatio::PrepareComponent(const CComponent *pComponent) -> void
+{
+}
+
+auto CAspectRatio::BeforeFogRect() -> void
+{
+}
+
+auto CAspectRatio::AfterFogRect() -> void
+{
+}
+
+auto CAspectRatio::BeginCursorGameAspect() -> void
+{
+}
+
+auto CAspectRatio::EndCursorGameAspect() -> void
+{
+}
+
+auto CAspectRatio::UpdateConfirm() -> void
+{
+}
+
+auto CAspectRatio::ConfirmWantsInput() const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ShowConfirmOverlay() const -> bool
+{
+	return bool{};
+}
+
+auto CAspectRatio::ApplyMenuUiAspect(bool MenuActive) -> void
+{
+}
+
+auto CAspectRatio::RenderConfirmOverlay(bool MenuActive) -> void
+{
+}
+
+auto CAspectRatio::RestoreMenuUiAspect() -> void
+{
+}
+
+CAssetCatalog::CAssetCatalog()
+{
+}
+
+CAssetCatalog::~CAssetCatalog()
+{
+}
+
+auto CAssetCatalog::Update(CMenus &Menus) -> void
+{
+}
+
+auto CAssetCatalog::Shutdown(CMenus &Menus) -> void
+{
+}
+
+auto CAssetCatalog::Render(CMenus &Menus, CUIRect View) -> void
+{
+}
+
+auto CAssetCatalog::ForGame(CGameClient &Game) -> CAssetCatalog &
+{
+	static CAssetCatalog StubValue{};
+	return StubValue;
+}
+
+auto CAssetCatalog::IsMapEditorOpen(const CEditor &Editor) const -> bool
+{
+	return bool{};
+}
+
+auto CAssetCatalog::OpenMapEditor(CEditor &Editor) -> void
+{
+}
+
+auto CAssetCatalog::CloseMapEditor(CEditor &Editor) -> void
+{
+}
+
+auto CAssetCatalog::RenderMapEditor(CEditor &Editor) -> void
+{
+}
+
+auto CAssetCatalog::FinishMapEditor(CEditor &Editor, bool Active) -> void
+{
+}
+
+auto CBcAutoMargin::ResetState() -> void
+{
+}
+
+auto CBcAutoMargin::OnReset() -> void
+{
+}
+
+auto CBcAutoMargin::OnStateChange(int NewState, int OldState) -> void
+{
+}
+
+auto CBcAutoMargin::OnNewSnapshot() -> void
+{
+}
+
+auto CBcAutoMargin::OnUpdate() -> void
+{
 }
 
 auto CAutomation::OnInit() -> void
@@ -502,68 +792,27 @@ auto CAutomation::ExecuteAction(const SAction &Action) -> void
 {
 }
 
-auto CBestClient::UpdateSpecMoved() -> void
+auto CBestClient::UpdateFindHours() -> void
 {
 }
 
-auto CBestClient::LoadHookComboSounds(bool LogErrors) -> void
+auto CBestClient::ResetFindHours() -> void
 {
 }
 
-auto CBestClient::UnloadHookComboSounds() -> void
+auto CBestClient::UnloadSeasonalDecorations() -> void
 {
 }
 
-auto CBestClient::ResetHookComboState() -> void
+auto CBestClient::DrawSeasonalButtonDecoration(const CUIRect &Rect, const CUIRect &TextureRect) -> void
 {
 }
 
-auto CBestClient::UpdateHookCombo() -> void
+auto CBestClient::SaveUiThemeFileCallback(IConfigManager *pConfigManager, void *pUserData) -> void
 {
 }
 
-auto CBestClient::TriggerHookComboStep() -> void
-{
-}
-
-auto CBestClient::HasHookComboWork() const -> bool
-{
-	return bool{};
-}
-
-auto CBestClient::SaveRollback() -> void
-{
-}
-
-auto CBestClient::ConToggle45Degrees(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CBestClient::ConToggleSmallSens(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CBestClient::ConToggleDeepfly(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CBestClient::ConToggleCinematicCamera(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CBestClient::ConSaveRollback(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CBestClient::EnsureStreamerWordsLoaded() -> void
-{
-}
-
-auto CBestClient::SaveStreamerWords() const -> void
-{
-}
-
-CBestClient::CBestClient()
+auto CBestClient::SaveChatMutePartsCallback(IConfigManager *pConfigManager, void *pUserData) -> void
 {
 }
 
@@ -579,103 +828,236 @@ auto CBestClient::OnReset() -> void
 {
 }
 
+auto CBestClient::OnMapLoad() -> void
+{
+}
+
+auto CBestClient::OnUpdate() -> void
+{
+}
+
+auto CBestClient::OnNewSnapshot() -> void
+{
+}
+
 auto CBestClient::OnStateChange(int NewState, int OldState) -> void
 {
-}
-
-auto CBestClient::OnRender() -> void
-{
-}
-
-auto CBestClient::OnInput(const IInput::CEvent &Event) -> bool
-{
-	return bool{};
 }
 
 auto CBestClient::OnConsoleInit() -> void
 {
 }
 
-auto CBestClient::IsStreamerModeEnabled() const -> bool
+auto CBestClient::IsSeasonalMenuBackgroundLoading() const -> bool
 {
 	return bool{};
 }
 
-auto CBestClient::HasStreamerFlag(int Flag) const -> bool
+auto CBestClient::RenderSeasonalMenuBackground(IClient::EClientState State) -> bool
 {
 	return bool{};
 }
 
-auto CBestClient::MaskServerAddress(const char *pAddress, char *pOutput, size_t OutputSize) const -> const char *
-{
-	if(pOutput && OutputSize > 0)
-		str_copy(pOutput, pAddress ? pAddress : "", OutputSize);
-	return pOutput;
-}
-
-auto CBestClient::IsLocalClientId(int ClientId) const -> bool
-{
-	return bool{};
-}
-
-auto CBestClient::ShouldHidePlayerName(int ClientId, bool InScoreboard) const -> bool
-{
-	return bool{};
-}
-
-auto CBestClient::AddStreamerBlockedWord(const char *pWord) -> void
+auto CBestClient::RenderSeasonalButtonSnow(const CUIRect &Button) -> void
 {
 }
 
-auto CBestClient::RemoveStreamerBlockedWord(int Index) -> void
+auto CBestClient::RenderSeasonalBestClientTabOrnament(const CUIRect &Button, const SUIAnimator *pAnimator) -> void
 {
 }
 
-auto CBestClient::StreamerBlockedWords() -> const std::vector<std::string> &
+auto CBestClient::OnGunpackLoaded(const char *pPath) -> void
 {
-	static const std::vector<std::string> StubValue{};
-	return StubValue;
 }
 
-auto CBestClient::StreamerBlockedWordCount() -> int
+auto CBestClient::HeldWeaponTexture(int ClientId, int Weapon, bool Ghost) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto CBestClient::HookTextures(int ClientId) -> CSharedGunpacks::SHookTextures
+{
+	return CSharedGunpacks::SHookTextures{};
+}
+
+auto CBestClient::SpectatedCursorTexture(int ClientId, int Weapon) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto CBestClient::ClientSideSkinSlot(int ClientId) const -> int
 {
 	return int{};
 }
 
-auto CBestClient::SanitizeSensitiveCommand(const char *pInput, char *pOutput, size_t OutputSize) const -> bool
+auto CBestClient::ApplyClientSideSkinForSlot(CTeeRenderInfo &RenderInfo, int Slot) -> void
 {
-	if(pOutput && OutputSize > 0)
-		str_copy(pOutput, pInput ? pInput : "", OutputSize);
-	return false;
 }
 
-auto CBestClient::SanitizeText(const char *pInput, char *pOutput, size_t OutputSize) -> void
+auto CBestClient::TeeRenderInfoForClient(int ClientId) -> CTeeRenderInfo
 {
-	if(pOutput && OutputSize > 0)
-		str_copy(pOutput, pInput ? pInput : "", OutputSize);
+	return CTeeRenderInfo{};
 }
 
-auto CBestClient::SanitizePlayerName(const char *pInput, char *pOutput, size_t OutputSize, int ClientId, bool InScoreboard) -> void
+auto CBestClient::TeeRenderInfoForEvent(const CManagedTeeRenderInfo &Info) -> CTeeRenderInfo
 {
-	if(pOutput && OutputSize > 0)
-		str_copy(pOutput, pInput ? pInput : "", OutputSize);
+	return CTeeRenderInfo{};
 }
 
-auto CBestClient::IsComponentDisabled(EBestClientComponent Component) const -> bool
+auto CBestClient::ApplyFrozenSkin(CTeeRenderInfo &RenderInfo, bool Frozen) -> bool
 {
 	return bool{};
 }
 
-auto CBestClient::IsComponentDisabledByMask(int Component, int MaskLo, int MaskHi) -> bool
+auto CBestClient::EnsureAudioDefaultPack() -> void
+{
+}
+
+auto CBestClient::UpdateAbsoluteMenuCursor(bool MenuActive) -> void
+{
+}
+
+auto CBestClient::UpdateGoresMode() -> void
+{
+}
+
+auto CBestClient::OnGoresFireInput(int Pressed) -> void
+{
+}
+
+auto CBestClient::UpdateAutoTeamLock() -> void
+{
+}
+
+auto CBestClient::UpdateSpecMovedNotify() -> void
+{
+}
+
+auto CBestClient::RenderSpecMovedNotify() -> void
+{
+}
+
+auto CBestClient::UpdateDynamicCamera() -> void
+{
+}
+
+auto CBestClient::PrepareDynamicCamera(const CComponent *pComponent) -> void
+{
+}
+
+auto CBestClient::DynamicCameraCursorPosition(const CScreenRect &Screen, vec2 Target) const -> vec2
+{
+	return vec2{};
+}
+
+auto CBestClient::OnClientNameChanged(int ClientId, const char *pNewName, const char *pNewClan) -> void
+{
+}
+
+auto CBestClient::IsChatMutedByNamePart(int ClientId, int Team) const -> bool
 {
 	return bool{};
 }
 
-auto CBestClient::RenderHookCombo(bool ForcePreview) -> void
+auto CBestClient::SetChatMutePart(const char *pPart, bool Muted) -> bool
+{
+	return bool{};
+}
+
+auto CBestClient::HudFramesPerSecond(float FrameTimeAverage) -> int
+{
+	return int{};
+}
+
+auto CBestClient::CopyPlayerSkin(int ClientId) -> void
 {
 }
 
-auto CBestClient::RenderSpecMoved() -> void
+auto CBestClient::CanCopyGunpack(int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto CBestClient::CopyGunpack(int ClientId) -> void
+{
+}
+
+auto CBestClient::FetchFindHours(const char *pName) -> void
+{
+}
+
+auto BestClientBetterPreview::RenderEntities(IGraphics *pGraphics, const IGraphics::CTextureHandle &Texture, const CUIRect &TextureRect, float TextureWidth) -> void
+{
+}
+
+auto BestClientBetterPreview::RenderGunpack(IGraphics *pGraphics, const IGraphics::CTextureHandle &Texture, const CUIRect &GridRect) -> void
+{
+}
+
+auto BestClientBetterPreview::RenderGunpackCard(IGraphics *pGraphics, CUi *pUi, const IGraphics::CTextureHandle &Texture, const CUIRect &CardRect, const char *pName) -> void
+{
+}
+
+auto CBrowserUtils::OnUpdate() -> void
+{
+}
+
+auto CBrowserUtils::GetDisplayName(const CServerInfo *pInfo, char *pBuffer, size_t BufferSize) -> const char *
+{
+	return "";
+}
+
+auto CCameraDemos::Reset() -> void
+{
+}
+
+auto CCameraDemos::RemoveDynamicFov(float &Zoom) -> void
+{
+}
+
+auto CCameraDemos::UpdateEffects(CGameClient *pGameClient, float DeltaTime, float &Zoom, float MinZoom, float MaxZoom) -> void
+{
+}
+
+auto CCameraDemos::DriftOffset(bool DemoPlayback) -> vec2
+{
+	return vec2{};
+}
+
+auto CCameraDemos::ApplyFreeviewNumpad(IInput *pInput, float FrameTime, bool &ForceFreeview, vec2 &ForceFreeviewPos, vec2 &Center) -> void
+{
+}
+
+auto CCameraExtras::DefaultZoomStep(bool ExtendZoom) -> float
+{
+	return float{};
+}
+
+auto CCameraExtras::ApplyCinematicFreeview(vec2 &Center, const vec2 &TargetCenter, bool &Smoothing, vec2 &SmoothPos, int Strength, float FrameTime) -> void
+{
+}
+
+auto CCameraExtras::ResetCinematic(bool &Smoothing) -> void
+{
+}
+
+auto CChangelog::Update() -> void
+{
+}
+
+auto CChangelog::Shutdown() -> void
+{
+}
+
+auto CChangelog::NotifyPageOpen(IHttp *pHttp) -> void
+{
+}
+
+auto CChangelog::RequestRefresh(IHttp *pHttp) -> void
+{
+}
+
+auto CChangelog::Start(IHttp *pHttp) -> void
 {
 }
 
@@ -689,6 +1071,10 @@ auto CChatBubbles::RenderCurInput(float Y) -> void
 }
 
 auto CChatBubbles::RenderChatBubbles(int ClientId) -> void
+{
+}
+
+auto CChatBubbles::ExpireBubbles(int ClientId) -> void
 {
 }
 
@@ -740,377 +1126,134 @@ auto CChatBubbles::OnWindowResize() -> void
 {
 }
 
-auto CCherryGifs::ApplyFilters() -> void
+auto BestClientChatMessageActions::BuildLayout(vec2 AnchorPos, float FontSize, bool ReplyEnabled) -> SLayout
+{
+	return SLayout{};
+}
+
+auto BestClientChatMessageActions::Render(ITextRender *pTextRender, const SLayout &Layout, vec2 MousePos, float Alpha) -> void
 {
 }
 
-auto CCherryGifs::StartListRequest(bool Reset) -> void
+auto BestClientChatMessageActions::HitTest(const SLayout &Layout, vec2 MousePos) -> EAction
 {
+	return EAction{};
 }
 
-auto CCherryGifs::PollListRequest() -> void
-{
-}
-
-auto CCherryGifs::PollThumbnails() -> void
-{
-}
-
-auto CCherryGifs::ConCherryGifsTestList(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CCherryGifs::OnConsoleInit() -> void
-{
-}
-
-auto CCherryGifs::OnRender() -> void
-{
-}
-
-auto CCherryGifs::SetFilters(const char *pQuery, bool SortTop, bool IncludeNsfw) -> void
-{
-}
-
-auto CCherryGifs::LoadMore() -> void
-{
-}
-
-auto CCherryGifs::RequestThumbnail(int Index) -> void
-{
-}
-
-auto CCherryGifs::TryGetNsfw(const char *pUrl, bool &OutNsfw) const -> bool
+auto BestClientChatMessageActions::PanelContains(const SLayout &Layout, vec2 MousePos) -> bool
 {
 	return bool{};
 }
 
-auto CherryGifsCache::Load(IStorage *pStorage, const char *pGifId, std::vector<unsigned char> &vOutData) -> bool
+auto BestClientChatMessageActions::DrawMessageHighlight(IGraphics *pGraphics, float X, float Y, float W, float H, float Rounding, float Alpha) -> void
+{
+}
+
+auto CChatQoL::TryConvertWrongLayoutSlashCommand(const CChat &Chat, const char *pLine, char *pOut, int OutSize) -> bool
 {
 	return bool{};
 }
 
-auto CherryGifsCache::Save(IStorage *pStorage, const char *pGifId, const unsigned char *pData, size_t DataSize) -> void
+auto CChatQoL::ApplySilentTyping(CNetObj_PlayerInput *pInputs, int Count, bool Enabled) -> void
 {
 }
 
-auto CClans::OnInit() -> void
+auto CChatQoL::ClearSavesChatOnMapChange(CGameClient *pGameClient) -> void
 {
 }
 
-auto CClans::OnReset() -> void
+auto CChatQoL::NotifySavesOnMapLoad(CGameClient *pGameClient) -> void
 {
 }
 
-auto CClans::OnUpdate() -> void
-{
-}
-
-auto CClans::OnShutdown() -> void
-{
-}
-
-auto CClans::SetView(EView View) -> void
-{
-}
-
-auto CClans::MarkAnnouncementsRead() -> void
-{
-}
-
-auto CClans::GetUnreadCount() const -> int
-{
-	return int{};
-}
-
-auto CClans::OpenPreview(const char *pClanId) -> void
-{
-}
-
-auto CClans::ClearPreview() -> void
-{
-}
-
-auto CClans::ApplyClanTagLock(const char *pTag) -> void
-{
-}
-
-auto CClans::ClearClanTagLock() -> void
-{
-}
-
-auto CClans::CollectUnleashed(std::vector<SUnleashedPlayer> *pOut) const -> void
-{
-}
-
-auto CClans::TryRefreshSession() -> bool
+auto CChatQoL::TryHandleBangCommand(CChat &Chat, const char *pText) -> bool
 {
 	return bool{};
 }
 
-auto CClans::IsMembershipCooldownActive() const -> bool
+auto CChatQoL::TryBangCommandAutocomplete(CChat &Chat) -> bool
 {
 	return bool{};
 }
 
-auto CClans::MembershipCooldownSecondsLeft() const -> int
+auto CChatQoL::ListSavesForCurrentMap(CChat &Chat) -> void
 {
-	return int{};
 }
 
-auto CClans::IsAnnounceCooldownActive() const -> bool
+auto CChatQoL::TryRenderBangCommandHint(CGameClient *pGameClient, const char *pInput, CTextCursor *pCursor, ITextRender *pTextRender) -> bool
 {
 	return bool{};
 }
 
-auto CClans::AnnounceCooldownSecondsLeft() const -> int
-{
-	return int{};
-}
-
-auto CClans::Register(const char *pNickname, const char *pPassword) -> void
+auto CChatQoL::AddSavesChatLine(CChat &Chat, const char *pLine, bool PlaySystemSound, bool CopyAsLoad) -> void
 {
 }
 
-auto CClans::Login(const char *pNickname, const char *pPassword) -> void
+auto CChatScroll::Reset(CChat &Chat) -> void
 {
 }
 
-auto CClans::Logout() -> void
+auto CChatScroll::OnDisableMode(CChat &Chat) -> void
 {
 }
 
-auto CClans::RefreshMe() -> void
+auto CChatScroll::OnLineAdded(CChat &Chat) -> void
 {
 }
 
-auto CClans::RefreshCatalog() -> void
-{
-}
-
-auto CClans::CreateClan(const char *pName, const char *pTag, const char *pDescription, int IconId, unsigned Color, int Country, const char *pJoinPolicy, int MaxMembers) -> void
-{
-}
-
-auto CClans::UpdateClanSettings(const char *pName, const char *pDescription, int IconId, unsigned Color, int Country) -> void
-{
-}
-
-auto CClans::Join(const char *pClanId) -> void
-{
-}
-
-auto CClans::Apply(const char *pClanId, const char *pText) -> void
-{
-}
-
-auto CClans::JoinCode(const char *pCode) -> void
-{
-}
-
-auto CClans::Leave() -> void
-{
-}
-
-auto CClans::Disband() -> void
-{
-}
-
-auto CClans::RejoinAsPresident(const char *pClanId) -> void
-{
-}
-
-auto CClans::RefreshClan() -> void
-{
-}
-
-auto CClans::RotateInvite() -> void
-{
-}
-
-auto CClans::Promote(const char *pUserId) -> void
-{
-}
-
-auto CClans::Demote(const char *pUserId) -> void
-{
-}
-
-auto CClans::Kick(const char *pUserId, int BanHours) -> void
-{
-}
-
-auto CClans::RefreshApplications() -> void
-{
-}
-
-auto CClans::ApproveApplication(const char *pAppId) -> void
-{
-}
-
-auto CClans::RejectApplication(const char *pAppId) -> void
-{
-}
-
-auto CClans::RefreshAnnouncements() -> void
-{
-}
-
-auto CClans::PostAnnouncement(const char *pText) -> void
-{
-}
-
-auto CClans::RefreshNotifications() -> void
-{
-}
-
-auto CClans::MarkNotificationRead(const char *pId) -> void
-{
-}
-
-auto CClans::RefreshRecentClans() -> void
-{
-}
-
-auto CClans::ClearRecentClans() -> void
-{
-}
-
-auto CClans::RefreshCurrentView() -> void
-{
-}
-
-auto CClans::ParseRole(const char *pRole) -> ERole
-{
-	return ERole{};
-}
-
-auto CClans::ResolveBaseUrl(char *pOut, int OutSize) const -> bool
+auto CChatScroll::OnInput(CChat &Chat, const IInput::CEvent &Event) -> bool
 {
 	return bool{};
 }
 
-auto CClans::SetError(const char *pErrorCode, const char *pFallback) -> void
+auto CChatScroll::MeasureHeights(CChat &Chat, float TextBegin, float FontSize, float LineWidth, float RealMsgPaddingY, float RealMsgPaddingTee, int OffsetType, bool IsScoreBoardOpen, bool ForceRecreate) -> void
 {
 }
 
-auto CClans::SetStatus(const char *pMsg) -> void
+auto CChatScroll::UpdateScrollbar(CChat &Chat, float X, float Y, float Width, float Height, float HeightLimit, int OffsetType, float FontSize, float RealMsgPaddingY, bool InteractionActive) -> void
 {
 }
 
-auto CClans::BeginRequest(std::shared_ptr<CHttpRequest> pReq, int Kind) -> void
+auto CChatScroll::BeginActions(CChat &Chat) -> SActionFrame
+{
+	return SActionFrame{};
+}
+
+auto CChatScroll::NoteLineHover(SActionFrame &Frame, CChat &Chat, int ArrayIndex, float X, float LineW, float LineRenderY, float LineH, bool InteractionActive) -> void
 {
 }
 
-auto CClans::BeginBackground(std::shared_ptr<CHttpRequest> pReq, int Kind) -> void
-{
-}
-
-auto CClans::AuthHeader(CHttpRequest *pReq) const -> void
-{
-}
-
-auto CClans::BuildSkinJson(char *pBuf, int BufSize) const -> void
-{
-}
-
-auto CClans::SaveSession() const -> void
-{
-}
-
-auto CClans::LoadSession() -> void
-{
-}
-
-auto CClans::ClearSession() -> void
-{
-}
-
-auto CClans::HandlePending() -> void
-{
-}
-
-auto CClans::HandleBackground() -> void
-{
-}
-
-auto CClans::ParseAuthResponse(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseCatalog(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseClanSnapshot(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParsePreviewSnapshot(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseMemberSkin(const json_value *pMember, SSkin *pSkin) -> void
-{
-}
-
-auto CClans::ParseApplications(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseAnnouncements(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseNotifications(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::ParseRecentClans(const json_value *pRoot) -> void
-{
-}
-
-auto CClans::PushToastFromNotifications() -> void
-{
-}
-
-auto CClans::IsClansUiOpen() const -> bool
+auto CChatScroll::ShouldHighlight(const SActionFrame &Frame, const CChat &Chat, int ArrayIndex) -> bool
 {
 	return bool{};
 }
 
-auto CClans::MaybePushPresence(bool UiOpen) -> void
+auto CChatScroll::DrawHighlight(CChat &Chat, float X, float LineRenderY, float LineW, float LineH, float Blend) -> void
 {
 }
 
-auto CClans::MaybePollNotifications() -> void
+auto CChatScroll::EndActions(CChat &Chat, SActionFrame &Frame, float ModuleAlpha) -> void
 {
 }
 
-auto CClans::MaybeAutoRefresh() -> void
+auto CChatScroll::LineHeight(const CChat &Chat, int LineIndex, int OffsetType, float FontSize, float RealMsgPaddingY) -> float
 {
+	return float{};
 }
 
-auto CClans::LeaveClanLocal() -> void
+auto CChatScroll::MaxScrollOffset(const CChat &Chat, float Y, float HeightLimit, int OffsetType, float FontSize, float RealMsgPaddingY) -> float
 {
+	return float{};
 }
 
-auto CClans::ArmMembershipCooldown() -> void
+auto CChatScroll::MousePos(CChat &Chat) -> vec2
 {
+	return vec2{};
 }
 
-auto CClans::GuardMembershipCooldown() -> bool
+auto CChatScroll::BuildPlainTextLine(CChat &Chat, int LineIndex) -> std::string
 {
-	return bool{};
-}
-
-auto CClans::ArmAnnounceCooldown() -> void
-{
-}
-
-auto CClans::GuardAnnounceCooldown() -> bool
-{
-	return bool{};
+	return std::string{};
 }
 
 auto CCloudInput::IsActive() const -> bool
@@ -1145,7 +1288,7 @@ auto CCloudInput::Input(int Dummy) const -> const CNetObj_PlayerInput &
 	return StubValue;
 }
 
-auto CCloudInput::CheckNewInput(CControls &Controls) -> bool
+auto CCloudInput::CheckNewInput(const CControls &Controls) -> bool
 {
 	return bool{};
 }
@@ -1157,6 +1300,293 @@ auto CCloudInput::ApplyOffset(const CGameClient &GameClient, int ClientId, int &
 auto CCloudInput::TryGetPredPos(const CGameClient &GameClient, int ClientId, int Tick, float Intra, vec2 &OutPos) const -> bool
 {
 	return bool{};
+}
+
+auto CBcConfigPresets::WriteFile(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::OnConsoleInit() -> void
+{
+}
+
+auto CBcConfigPresets::NameOk(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::Refresh() -> void
+{
+}
+
+auto CBcConfigPresets::SaveNew(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::Load(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::Delete(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::Override(const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::Exists(const char *pName) const -> bool
+{
+	return bool{};
+}
+
+auto CBcConfigPresets::CountChanged() const -> int
+{
+	return int{};
+}
+
+auto CBcConfigPresets::OpenFolder() const -> void
+{
+}
+
+auto CConsoleScroll::TotalBacklogLines(CGameConsole::CInstance &Console) -> int
+{
+	return int{};
+}
+
+auto CConsoleScroll::LogLineWidth(const CGameConsole::CInstance &Console) -> float
+{
+	return float{};
+}
+
+auto CConsoleScroll::Render(CGameConsole &GameConsole, CGameConsole::CInstance *pConsole, const CUIRect &Screen, float LogTop, float LogBottom, float LineHeight) -> void
+{
+}
+
+auto CornerIndicator::Render(CGameClient *pGameClient) -> void
+{
+}
+
+auto CCursorTrail::OnInit() -> void
+{
+}
+
+auto CCursorTrail::OnReset() -> void
+{
+}
+
+auto CCursorTrail::Reload() -> void
+{
+}
+
+auto CCursorTrail::Render(vec2 TrailTargetPos, float Scale, float Alpha, IGraphics::CTextureHandle CursorTexture, int HudQuadContainerIndex, int CursorOffset) -> void
+{
+}
+
+auto CDemoTeeEditor::PopupEditor(void *pContext, CUIRect View, bool Active) -> CUi::EPopupMenuFunctionResult
+{
+	return CUi::EPopupMenuFunctionResult{};
+}
+
+auto CDemoTeeEditor::PopupSkinPicker(void *pContext, CUIRect View, bool Active) -> CUi::EPopupMenuFunctionResult
+{
+	return CUi::EPopupMenuFunctionResult{};
+}
+
+auto CDemoTeeEditor::Override(int ClientId) const -> const SDemoTeeOverride *
+{
+	return nullptr;
+}
+
+auto CDemoTeeEditor::Reset() -> void
+{
+}
+
+auto CDemoTeeEditor::Close(CGameClient *pGameClient) -> void
+{
+}
+
+auto CDemoTeeEditor::EditorPopupOpen(CGameClient *pGameClient) const -> bool
+{
+	return bool{};
+}
+
+auto CDemoTeeEditor::EditorPopupHovered(CGameClient *pGameClient) const -> bool
+{
+	return bool{};
+}
+
+auto CDemoTeeEditor::Open(CGameClient *pGameClient, int ClientId) -> void
+{
+}
+
+auto CDemoTeeEditor::UpdateSelection(CGameClient *pGameClient, const CUIRect &DemoControls) -> void
+{
+}
+
+auto CDemoTeeEditor::CloseIfMenuInactive(CGameClient *pGameClient, bool MenuActive) -> void
+{
+}
+
+auto CDemoTeeEditor::SliceHasUnsupportedEdits(bool Sixup) const -> bool
+{
+	return bool{};
+}
+
+auto CDemoTeeEditor::ApplyToSlice(void *pData, int Size, bool Sixup) const -> void
+{
+}
+
+auto CDemoTeeEditor::ApplyToSliceCallback(void *pData, int Size, bool Sixup, void *pUser) -> void
+{
+}
+
+auto CDemoTeeEditor::PrepareCutRender(const char *pPath) -> void
+{
+}
+
+auto CDemoTeeEditor::RestoreCutRender(const char *pPath) -> void
+{
+}
+
+auto CDemoTeeEditor::ClearCutRender() -> void
+{
+}
+
+auto CEdgeHelper::ConToggleEdgeHelper(IConsole::IResult *, void *pUserData) -> void
+{
+}
+
+auto CEdgeHelper::DoIconButton(CUIRect *pRect, const char *pIcon, float TextSize, ColorRGBA IconColor) const -> void
+{
+}
+
+auto CEdgeHelper::GetRect(bool ForcePreview) const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CEdgeHelper::GetPositionEdgeHelper(int ClientId, int Conn) const -> int
+{
+	return int{};
+}
+
+auto CEdgeHelper::RenderEdgeHelper(bool ForcePreview) -> void
+{
+}
+
+auto CEdgeHelper::RenderEdgeHelperEdgeInfo(CUIRect *pBase, float Scale) -> void
+{
+}
+
+auto CEdgeHelper::RenderEdgeHelperJumpInfo(CUIRect *pBase, float Scale) -> void
+{
+}
+
+auto CEdgeHelper::SetActive(bool Active) -> void
+{
+}
+
+auto CEdgeHelper::OnConsoleInit() -> void
+{
+}
+
+auto CEdgeHelper::OnRelease() -> void
+{
+}
+
+auto CEdgeHelper::OnRender() -> void
+{
+}
+
+auto CEdgeHelper::OnReset() -> void
+{
+}
+
+auto CEgoFinishedMaps::OnReset() -> void
+{
+}
+
+auto CEgoFinishedMaps::OnUpdate() -> void
+{
+}
+
+auto CEgoFinishedMaps::IsFinishedMap(const CServerInfo *pServer) const -> bool
+{
+	return bool{};
+}
+
+auto CEgoFinishedMaps::Enabled() const -> bool
+{
+	return bool{};
+}
+
+auto CEgoFinishedMaps::ResetRequest() -> void
+{
+}
+
+auto CEgoFinishedMaps::StartRequest() -> void
+{
+}
+
+auto CEgoFinishedMaps::ProcessRequest() -> void
+{
+}
+
+auto CEgoTilesPrediction::CPredQuad::UpdateAabb() -> void
+{
+}
+
+auto CEgoTilesPrediction::CPredQuad::AabbContains(vec2 Pos) const -> bool
+{
+	return bool{};
+}
+
+auto CEgoTilesPrediction::OnMapLoad() -> void
+{
+}
+
+auto CEgoTilesPrediction::OnStateChange(int NewState, int OldState) -> void
+{
+}
+
+auto CEgoTilesPrediction::Reset() -> void
+{
+}
+
+auto CEgoTilesPrediction::UpdateForTick(int GameTick, int RoundStartTick, int TickSpeed) -> void
+{
+}
+
+auto CEgoTilesPrediction::HandleCharacter(CCharacter *pCharacter) const -> void
+{
+}
+
+auto CEgoTilesPrediction::LoadQuads() -> void
+{
+}
+
+auto CEgoTilesPrediction::GetAnimationTransform(float GlobalTime, int Env, vec2 &Position, float &Angle) const -> void
+{
+}
+
+auto CEgoTilesPrediction::Rotate(vec2 Center, vec2 *pPoint, float Rotation) -> void
+{
+}
+
+auto CEgoTilesPrediction::InsideQuad(vec2 Pos, vec2 T0, vec2 T1, vec2 T2, vec2 T3) -> bool
+{
+	return bool{};
+}
+
+auto CEgoTilesPrediction::QuadNameToTile(int QuadType) -> int
+{
+	return int{};
 }
 
 auto CFastActions::ConOpenFa(IConsole::IResult *pResult, void *pUserData) -> void
@@ -1207,21 +1637,16 @@ auto CFastActions::OnRelease() -> void
 {
 }
 
-auto CFastActions::OnCursorMove(float x, float y, IInput::ECursorType CursorType) -> bool
-{
-	return bool{};
-}
-
 auto CFastActions::OnInput(const IInput::CEvent &Event) -> bool
 {
 	return bool{};
 }
 
-auto CFastActions::AddBind(const char *Name, const char *Command) -> void
+auto CFastActions::AddBind(const char *pName, const char *pCommand) -> void
 {
 }
 
-auto CFastActions::RemoveBind(const char *Name, const char *Command) -> void
+auto CFastActions::RemoveBind(const char *pName, const char *pCommand) -> void
 {
 }
 
@@ -1272,33 +1697,94 @@ auto CFastPractice::ResetPracticeToAnchor() -> void
 {
 }
 
-auto CFastPractice::PrepareInputForSend(int *pData, int Size, bool Dummy) const -> void
+auto CFastPractice::PrepareInputForSend(int *pData, int Size, bool Dummy) -> void
 {
 }
 
-auto CFastPractice::OverridePredict() -> bool
+auto CFastPractice::BuildNeutralInput(CNetObj_PlayerInput &OutInput, bool Dummy) const -> void
+{
+}
+
+auto CFastPractice::SyncFromPrediction() -> void
+{
+}
+
+auto CFastPractice::HandleDeath(CCharacter *pChar) -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::ForcePredictWeapons() const -> bool
+auto CFastPractice::HandleTeleport(CCharacter *pChar, int Index) -> void
+{
+}
+
+auto CFastPractice::TeleGunTile(vec2 Pos, int Weapon, bool &Blue) const -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::ForcePredictGrenade() const -> bool
+auto CFastPractice::QueueTeleGun(CCharacter *pChar, vec2 Pos, vec2 PrevPos, bool PlayerHit, bool Blue) const -> void
+{
+}
+
+auto CFastPractice::Playing() const -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::ForcePredictGunfire() const -> bool
+auto CFastPractice::Spectating() const -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::ForcePredictPlayers() const -> bool
+auto CFastPractice::OnWeaponPickup(CCharacter *pChar, int Weapon) -> void
+{
+}
+
+auto CFastPractice::OnDummySwap() -> void
+{
+}
+
+auto CFastPractice::OnDummyDisconnect() -> void
+{
+}
+
+auto CFastPractice::SelectSpectator(int ClientId) -> bool
 {
 	return bool{};
+}
+
+auto CFastPractice::UpdateSpectatorView() -> void
+{
+}
+
+auto CFastPractice::SpectatorViewOffset(int Conn, ivec2 Previous) const -> ivec2
+{
+	return ivec2{};
+}
+
+auto CFastPractice::ConsumeCursorTeleport(int Conn, vec2 Pos) -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::HasPracticePickup(int Id, const CPickupData &Data) -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::HasMapDoor(const CLaserData &Data) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::HasDragger(int Id, const CLaserData &Data) -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::RenderMapDoors() -> void
+{
 }
 
 auto CFastPractice::InvalidateBufferedInputState() -> void
@@ -1310,12 +1796,40 @@ auto CFastPractice::IsPracticeParticipant(int ClientId) const -> bool
 	return bool{};
 }
 
+auto CFastPractice::ShouldShowPracticeFrozenSkin(int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::ControlledPracticeId() const -> int
+{
+	return int{};
+}
+
+auto CFastPractice::PartnerPracticeId() const -> int
+{
+	return int{};
+}
+
 auto CFastPractice::CurrentPracticeDummyId() const -> int
 {
 	return int{};
 }
 
-auto CFastPractice::GetLocalRaceState(SLocalRaceState &State) const -> bool
+auto CFastPractice::GetRaceState(int ClientId, SLocalRaceState &State) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::ApplyRaceTime(int &Seconds) const -> void
+{
+}
+
+auto CFastPractice::UpdateCharacterView(int ClientId) -> void
+{
+}
+
+auto CFastPractice::GetMeowClientRenderPosition(int ClientId, vec2 &Pos) const -> bool
 {
 	return bool{};
 }
@@ -1344,11 +1858,32 @@ auto CFastPractice::OnConsoleInit() -> void
 {
 }
 
+auto CFastPractice::IndexMover(vec2 Origin) -> void
+{
+}
+
+auto CFastPractice::MatchesOrigin(vec2 Origin, vec2 Pos) const -> bool
+{
+	return bool{};
+}
+
 auto CFastPractice::ConFastPracticeToggle(IConsole::IResult *pResult, void *pUserData) -> void
 {
 }
 
 auto CFastPractice::ResetPracticeState() -> void
+{
+}
+
+auto CFastPractice::ClearMapEntities() -> void
+{
+}
+
+auto CFastPractice::BuildMapEntities() -> void
+{
+}
+
+auto CFastPractice::SpawnMapEntities(CGameWorld &World) const -> void
 {
 }
 
@@ -1364,23 +1899,8 @@ auto CFastPractice::UpdatePracticeRaceState(int ClientId, const CCharacter *pCha
 {
 }
 
-auto CFastPractice::SyncPracticeWorldConfig() -> void
+auto CFastPractice::SyncPracticeWorldConfig(CGameWorld &World) -> void
 {
-}
-
-auto CFastPractice::ResolveParticipantInputs(int LocalClientId, int DummyClientId, int &LocalInputConn, int &DummyInputConn) const -> bool
-{
-	return bool{};
-}
-
-auto CFastPractice::CurrentLocalPracticeId() const -> int
-{
-	return int{};
-}
-
-auto CFastPractice::ResolvePracticeRoles(int &LocalClientId, int &DummyClientId) const -> bool
-{
-	return bool{};
 }
 
 auto CFastPractice::UpdateGhostData() -> void
@@ -1391,43 +1911,24 @@ auto CFastPractice::UpdateGhostForClientId(int ClientId, SGhostData &Ghost) -> v
 {
 }
 
-auto CFastPractice::ApplyVisualFastInputPrediction(int FinalTickRegular, int LocalClientId, int DummyClientId, int LocalInputConn, int DummyInputConn) -> int
-{
-	return int{};
-}
-
-auto CFastPractice::CaptureAnchorsFromSnapshot() -> void
+auto CFastPractice::Rebuild() -> void
 {
 }
 
-auto CFastPractice::ApplyAnchorToCharacter(CGameWorld &World, const SAnchorData &Anchor) const -> bool
+auto CFastPractice::InitParticipant(int Id, int Conn) -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::InitPracticeWorld() -> bool
+auto CFastPractice::RefreshFastInputs() -> void
 {
-	return bool{};
 }
 
 auto CFastPractice::PrunePracticeWorld(CGameWorld &World) const -> void
 {
 }
 
-auto CFastPractice::ResetAttackTickHistory() -> void
-{
-}
-
-auto CFastPractice::TrackFireSound(int ClientId, CCharacter *pChar) -> void
-{
-}
-
-auto CFastPractice::WeaponFireSound(int Weapon) -> int
-{
-	return int{};
-}
-
-auto CFastPractice::MaybePlayHammerHitEffect(CCharacter *pChar) -> void
+auto CFastPractice::UpdateFreezeSkinDebounce() -> void
 {
 }
 
@@ -1436,6 +1937,94 @@ auto CFastPractice::RenderGhost(const SGhostData &Ghost, float Alpha) const -> v
 }
 
 auto CFastPractice::ReleaseBufferedInputState() -> void
+{
+}
+
+auto CFastPractice::CaptureServerInputs() -> void
+{
+}
+
+auto CFastPractice::ResetStoredInputs() -> void
+{
+}
+
+auto CFastPractice::StoreInput(const CNetObj_PlayerInput &Input, int Conn, int Tick) -> void
+{
+}
+
+auto CFastPractice::StoredInput(int Tick, int Conn) const -> CNetObj_PlayerInput
+{
+	return CNetObj_PlayerInput{};
+}
+
+auto CFastPractice::CanSpectate(int Id) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::HasSpectatorPosition(int Id) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::SetSpectating(bool Active, int Target, bool WantSpec) -> void
+{
+}
+
+auto CFastPractice::AdvanceWorld(CGameWorld &World, int Tick, bool Preview) -> void
+{
+}
+
+auto CFastPractice::TickPracticeWorld() -> void
+{
+}
+
+auto CFastPractice::StorePredictionState(CGameWorld &World, bool Preview) -> void
+{
+}
+
+auto CFastPractice::SeedPredictionHistory() -> void
+{
+}
+
+auto CFastPractice::CachePredictedCore(int ClientId, const CCharacterCore &Core) -> void
+{
+}
+
+auto CFastPractice::CachePrevPredictedCore(int ClientId, const CCharacterCore &Core) -> void
+{
+}
+
+auto CFastPractice::CacheRegularPredictedCore(int ClientId, const CCharacterCore &Core) -> void
+{
+}
+
+auto CFastPractice::RepublishCachedCores() const -> void
+{
+}
+
+auto CFastPractice::FinishMutation() -> void
+{
+}
+
+auto CFastPractice::FillRenderCharacter(CCharacter *pChar, CNetObj_Character &Out) const -> void
+{
+}
+
+auto CFastPractice::IsDeathTile(CCharacter *pChar) const -> bool
+{
+	return bool{};
+}
+
+auto CFastPractice::ResetCharacterToSaved(int ClientId, CCharacter *pChar, bool Preview) -> void
+{
+}
+
+auto CFastPractice::PlayCoreEvents(CCharacter *pChar, int Tick) -> void
+{
+}
+
+auto CFastPractice::PublishParticipantCores(int LocalClientId, int DummyClientId) -> void
 {
 }
 
@@ -1458,11 +2047,7 @@ auto CFastPractice::FindClientByName(const char *pName) const -> int
 	return int{};
 }
 
-auto CFastPractice::NormalizeCharacterAfterReset(CCharacter *pChar, bool KeepFreezeFlags) const -> void
-{
-}
-
-auto CFastPractice::NormalizeWeaponSelectionInput(CCharacter *pChar) const -> void
+auto CFastPractice::NormalizeCharacterAfterReset(CCharacter *pChar, vec2 Pos) const -> void
 {
 }
 
@@ -1474,7 +2059,7 @@ auto CFastPractice::SaveTeleportHistory(int ClientId, const vec2 &CurrentPos, co
 {
 }
 
-auto CFastPractice::ApplyPracticeTeleport(int ClientId, CCharacter *pChar, const vec2 &TargetPos) -> void
+auto CFastPractice::ApplyPracticeTeleport(int ClientId, CCharacter *pChar, vec2 TargetPos, bool Rescue) -> void
 {
 }
 
@@ -1500,10 +2085,6 @@ auto CFastPractice::StoreLastTeleport(int ClientId, const vec2 &Pos) -> void
 }
 
 auto CFastPractice::StoreLastDeathPosition(int ClientId, const vec2 &Pos) -> void
-{
-}
-
-auto CFastPractice::CaptureServerLockedTargets() -> void
 {
 }
 
@@ -1541,7 +2122,7 @@ auto CFastPractice::ExecutePracticeStateCommand(CCharacter *pChar, const std::st
 	return bool{};
 }
 
-auto CFastPractice::ExecutePracticeWeaponCommand(CCharacter *pChar, const std::string &Cmd, const std::vector<std::string> &vArgs, bool &WeaponsMutated) -> bool
+auto CFastPractice::ExecutePracticeWeaponCommand(CCharacter *pChar, const std::string &Cmd, const std::vector<std::string> &vArgs) -> bool
 {
 	return bool{};
 }
@@ -1566,106 +2147,873 @@ auto CFastPractice::ExecutePracticeHitOthersCommand(CCharacter *pChar, const std
 	return bool{};
 }
 
-auto CFastPractice::ExecutePracticeCommand(int LocalClientId, CCharacter *pChar, const std::vector<std::string> &vArgs, bool &WeaponsMutated) -> bool
+auto CFastPractice::ExecutePracticeCommand(int LocalClientId, CCharacter *pChar, const std::vector<std::string> &vArgs) -> bool
 {
 	return bool{};
 }
 
-auto CFastPractice::SyncPredictedWorldAfterPracticeCommand(int LocalClientId, int DummyClientId, CCharacter *pBaseChar, bool WeaponsMutated) -> void
+auto CFinishPrediction::OnReset() -> void
 {
 }
 
-auto CGifBubbles::OnRender() -> void
+auto CFinishPrediction::OnRender() -> void
 {
 }
 
-auto CGifWheel::ConAddGifWheel(IConsole::IResult *pResult, void *pUserData) -> void
+auto CFinishPrediction::OnNewSnapshot() -> void
 {
 }
 
-auto CGifWheel::ConRemoveGifWheel(IConsole::IResult *pResult, void *pUserData) -> void
+auto CFinishPrediction::OnMessage(int MsgType, void *pRawMsg) -> void
 {
 }
 
-auto CGifWheel::ConRemoveAllGifWheelSlots(IConsole::IResult *pResult, void *pUserData) -> void
+auto CFinishPrediction::RequestPathRebuild() -> void
 {
 }
 
-auto CGifWheel::ConGifWheelExecuteHover(IConsole::IResult *pResult, void *pUserData) -> void
+auto CFinishPrediction::GetRect(bool ForcePreview) const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CFinishPrediction::Render(bool ForcePreview) -> void
 {
 }
 
-auto CGifWheel::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserData) -> void
-{
-}
-
-auto CGifWheel::EnsureThumbnail(CSlot &Slot) -> void
-{
-}
-
-auto CGifWheel::PollThumbnails() -> void
-{
-}
-
-CGifWheel::CGifWheel()
-{
-}
-
-auto CGifWheel::OnReset() -> void
-{
-}
-
-auto CGifWheel::OnRender() -> void
-{
-}
-
-auto CGifWheel::OnConsoleInit() -> void
-{
-}
-
-auto CGifWheel::OnRelease() -> void
-{
-}
-
-auto CGifWheel::OnCursorMove(float x, float y, IInput::ECursorType CursorType) -> bool
+auto CFinishPrediction::RebuildPathData() -> bool
 {
 	return bool{};
 }
 
-auto CGifWheel::OnInput(const IInput::CEvent &Event) -> bool
+auto CFinishPrediction::EnsurePathData() -> bool
 {
 	return bool{};
 }
 
-auto CGifWheel::AddSlot(const char *pGifId, const char *pUrl, const char *pCaption, int EyeEmote) -> void
+auto CFinishPrediction::MarkJumpableFreezeWalls() -> void
 {
 }
 
-auto CGifWheel::RemoveSlot(int Index) -> void
+auto CFinishPrediction::IsFreezeTileIndex(int Index) const -> bool
+{
+	return bool{};
+}
+
+auto CFinishPrediction::GetDistanceAtPos(vec2 Pos) const -> float
+{
+	return float{};
+}
+
+auto CFinishPrediction::GetStartDistance() const -> float
+{
+	return float{};
+}
+
+auto CFinishPrediction::GetMapSpanDistance() const -> float
+{
+	return float{};
+}
+
+auto CFinishPrediction::GetTrackedClientId() const -> int
+{
+	return int{};
+}
+
+auto CFinishPrediction::GetGameInfoRaceStartTick() const -> int
+{
+	return int{};
+}
+
+auto CFinishPrediction::GetScoreboardTimeMs(int ClientId) const -> int64_t
+{
+	return int64_t{};
+}
+
+auto CFinishPrediction::GetBestTimeMs() const -> int64_t
+{
+	return int64_t{};
+}
+
+auto CFinishPrediction::GetPersonalBestTimeMs(int ClientId) const -> int64_t
+{
+	return int64_t{};
+}
+
+auto CFinishPrediction::GetAverageTimeMs() const -> int64_t
+{
+	return int64_t{};
+}
+
+auto CFinishPrediction::GetState(SFinishPredictionState &State, bool ForcePreview) -> bool
+{
+	return bool{};
+}
+
+auto CFinishPrediction::ResetState(bool ClearFinishedRace) -> void
 {
 }
 
-auto CGifWheel::RemoveAllSlots() -> void
+auto CFlyingNamePlates::OnReset() -> void
 {
 }
 
-auto CGifWheel::SetSlotEyeEmote(int Index, int EyeEmote) -> void
+auto CFlyingNamePlates::Update(int ClientId, vec2 Position) -> void
 {
 }
 
-auto CGifWheel::EnsureThumbnails() -> void
+auto CFlyingNamePlates::RenderRopeGame(vec2 Position, const CNetObj_PlayerInfo *pPlayerInfo, float Alpha) -> void
 {
 }
 
-auto CGifWheel::ExecuteHoveredSlot() -> void
+auto CFlyingNamePlates::GetRenderPos(int ClientId, vec2 TeePos) const -> vec2
+{
+	return vec2{};
+}
+
+auto CFlyingNamePlates::PreviewPos(vec2 NamePlateBasePos, vec2 TeeDirection) const -> vec2
+{
+	return vec2{};
+}
+
+auto CFlyingNamePlates::RenderPreviewRope(vec2 TeePos, vec2 FlyingPos, ColorRGBA Color) const -> void
 {
 }
 
-auto CGifWheel::ExecuteSlot(int Index) -> void
+auto CFlyingNamePlates::ColorForPlayer(vec2 Position, const CNetObj_PlayerInfo *pPlayerInfo, float Alpha) const -> ColorRGBA
+{
+	return ColorRGBA{};
+}
+
+auto CFlyingNamePlates::AnchorPos(vec2 TeePos) -> vec2
+{
+	return vec2{};
+}
+
+auto CFlyingNamePlates::RenderLine(class CGameClient &This, vec2 Anchor, vec2 NamePlatePos, ColorRGBA Color) -> void
 {
 }
 
-auto CGifWheel::Activate() -> void
+auto CFgfActions::OnInit() -> void
+{
+}
+
+auto CFgfActions::OnReset() -> void
+{
+}
+
+auto CFgfActions::OnRender() -> void
+{
+}
+
+auto CFgfActions::UpdateSlot(int Dummy, float Passed, ColorRGBA Main, ColorRGBA Core) -> void
+{
+}
+
+auto CFgfActions::AirJump(vec2 Feet, ColorRGBA Main, ColorRGBA Core) -> void
+{
+}
+
+auto CFgfActions::Swing(int ClientId, float Angle, ColorRGBA Core) -> void
+{
+}
+
+auto CFgfActions::Catch(vec2 Target, ColorRGBA Main, ColorRGBA Core) -> void
+{
+}
+
+auto CFgfActions::LetGo(vec2 Target, ColorRGBA Main, ColorRGBA Core) -> void
+{
+}
+
+auto CFgfActions::DrawTether(const CSlot &Slot, ColorRGBA Main, ColorRGBA Core, float Time) -> void
+{
+}
+
+auto FgfGlow::CreateGlowTexture(IGraphics *pGraphics) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto FgfGlow::CreateRingTexture(IGraphics *pGraphics) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto FgfGlow::CreateDiscTexture(IGraphics *pGraphics) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto FgfGlow::CreateBeamTexture(IGraphics *pGraphics) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto FgfGlow::CreateLeafTexture(IGraphics *pGraphics) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto FgfGlow::Whiten(ColorRGBA Color, float Amount) -> ColorRGBA
+{
+	return ColorRGBA{};
+}
+
+auto FgfGlow::Blend(ColorRGBA A, ColorRGBA B, float Amount) -> ColorRGBA
+{
+	return ColorRGBA{};
+}
+
+auto FgfGlow::DrawStrip(IGraphics *pGraphics, const vec2 *pPoints, const float *pWidths, int NumPoints, ColorRGBA Color) -> void
+{
+}
+
+auto FgfGlow::DrawStripScaled(IGraphics *pGraphics, const vec2 *pPoints, const float *pScales, int NumPoints, const float *pLayerWidths, const ColorRGBA *pLayerColors, int NumLayers) -> void
+{
+}
+
+auto FgfGlow::BeginStrips(IGraphics *pGraphics, IGraphics::CTextureHandle BeamTexture) -> void
+{
+}
+
+auto CGlowParticles::Clear() -> void
+{
+}
+
+auto CGlowParticles::NewSpark() -> CSpark *
+{
+	return nullptr;
+}
+
+auto CGlowParticles::AddRing(vec2 Pos, float LifeSpan, float StartSize, float EndSize, float Alpha, ColorRGBA Color) -> void
+{
+}
+
+auto CGlowParticles::Update(float Passed) -> void
+{
+}
+
+auto CGlowParticles::Draw(IGraphics *pGraphics, IGraphics::CTextureHandle GlowTexture, IGraphics::CTextureHandle RingTexture, float AlphaScale) const -> void
+{
+}
+
+auto CFgfIceWard::OnInit() -> void
+{
+}
+
+auto CFgfIceWard::OnReset() -> void
+{
+}
+
+auto CFgfIceWard::OnRender() -> void
+{
+}
+
+auto CFgfIceWard::FreezeAt(vec2 Pos) const -> bool
+{
+	return bool{};
+}
+
+auto CFgfIceWard::UseTileCache(int ClientId, vec2 Pos, float Reach) -> bool
+{
+	return bool{};
+}
+
+auto CFgfIceWard::ConsiderTile(int ClientId, int TileX, int TileY, vec2 Pos, float Reach, int MaxStrands) -> void
+{
+}
+
+auto CFgfIceWard::Gather(int ClientId, vec2 Pos, float Reach) -> void
+{
+}
+
+auto CFgfIceWard::DrawStrands(int ClientId, vec2 TeePos, float Alpha, ColorRGBA Color, float Time) -> void
+{
+}
+
+auto CFgfIceWard::DrawShield(int ClientId, vec2 TeePos, float Alpha, ColorRGBA Color, float Time) -> void
+{
+}
+
+auto CFgfKi::OnInit() -> void
+{
+}
+
+auto CFgfKi::OnReset() -> void
+{
+}
+
+auto CFgfKi::OnRender() -> void
+{
+}
+
+auto CFgfKi::Color(const CCharge &Charge, float Offset) const -> ColorRGBA
+{
+	return ColorRGBA{};
+}
+
+auto CFgfKi::Spawn(CCharge &Charge, float Scale) -> void
+{
+}
+
+auto CFgfKi::Release(int ClientId, vec2 Pos, float Scale) -> void
+{
+}
+
+auto CFgfKi::Draw(float Scale, float Time) -> void
+{
+}
+
+auto CFgfWeather::OnInit() -> void
+{
+}
+
+auto CFgfWeather::OnReset() -> void
+{
+}
+
+auto CFgfWeather::OnRender() -> void
+{
+}
+
+auto CFgfWeather::NewDrop() -> CDrop *
+{
+	return nullptr;
+}
+
+auto CFgfWeather::Splash(vec2 Pos) -> void
+{
+}
+
+auto CFgfWeather::BuildMask(const CScreenRect &View) -> void
+{
+}
+
+auto CFgfWeather::SolidAt(vec2 Pos) const -> bool
+{
+	return bool{};
+}
+
+auto CFgfWeather::RandomAirPoint(const CScreenRect &View, vec2 &Pos) const -> bool
+{
+	return bool{};
+}
+
+auto CFgfWeather::Spawn(const CScreenRect &View, float Passed, float Time) -> void
+{
+}
+
+auto CFgfWeather::Update(const CScreenRect &View, float Passed, float Time) -> void
+{
+}
+
+auto CFgfWeather::Draw(float Time) -> void
+{
+}
+
+auto CFgfWeather::AmbientDust() -> void
+{
+}
+
+auto CHookBlackHole::OnInit() -> void
+{
+}
+
+auto CHookBlackHole::OnReset() -> void
+{
+}
+
+auto CHookBlackHole::OnRender() -> void
+{
+}
+
+auto CHookBlackHole::Palette() -> CPalette
+{
+	return CPalette{};
+}
+
+auto CHookBlackHole::HorizonRadius(const CHookGripTracker::CGrip &Grip, float Scale) -> float
+{
+	return float{};
+}
+
+auto CHookBlackHole::Form(const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookBlackHole::Flare(const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookBlackHole::Evaporate(int Owner, const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookBlackHole::EmitInfall(int Owner, const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Passed, float Scale) -> void
+{
+}
+
+auto CHookBlackHole::DrawDisk(const CHookGripTracker::CGrip &Grip, const CHoleState &State, const CPalette &Palette, float Scale, float Time, bool FrontHalf) -> void
+{
+}
+
+auto CHookBlackHole::DrawLensedArc(vec2 Center, float Radius, float StartAngle, float Width, ColorRGBA Color) -> void
+{
+}
+
+auto CHookBlackHole::Draw(const CPalette &Palette, float Scale, float Time) -> void
+{
+}
+
+auto CHookFire::OnInit() -> void
+{
+}
+
+auto CHookFire::OnReset() -> void
+{
+}
+
+auto CHookFire::OnRender() -> void
+{
+}
+
+auto CHookFire::Palette() -> CPalette
+{
+	return CPalette{};
+}
+
+auto CHookFire::EmitFlame(vec2 Pos, vec2 Vel, float Size, float LifeSpan, float Alpha, float ColumnX, float Pull) -> void
+{
+}
+
+auto CHookFire::EmitEmber(vec2 Pos, vec2 Vel, float Alpha) -> void
+{
+}
+
+auto CHookFire::FlameDirection(const CHookGripTracker::CGrip &Grip) -> vec2
+{
+	return vec2{};
+}
+
+auto CHookFire::Ignite(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookFire::Roar(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookFire::DieDown(const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookFire::Burn(int Owner, const CHookGripTracker::CGrip &Grip, float Passed, float Scale) -> void
+{
+}
+
+auto CHookFire::EmitSmoke(vec2 Pos, vec2 Vel, float Size, float Alpha) -> void
+{
+}
+
+auto CHookFire::UpdateFlames(float Passed, float Time) -> void
+{
+}
+
+auto CHookFire::DrawFlames(const CPalette &Palette, float Time) -> void
+{
+}
+
+auto CHookFire::Draw(const CPalette &Palette, float Scale, float Time) -> void
+{
+}
+
+auto CHookGripTracker::Reset() -> void
+{
+}
+
+auto CHookGripTracker::Update(CGameClient *pGameClient, float Passed, float ChargeTime, float FadeTime, const FEvent &OnEvent) -> void
+{
+}
+
+auto CHookLightning::OnInit() -> void
+{
+}
+
+auto CHookLightning::OnReset() -> void
+{
+}
+
+auto CHookLightning::OnRender() -> void
+{
+}
+
+auto CHookLightning::BuildBolt(vec2 Start, vec2 End, float Seed, float Spread, int Segments, vec2 *pPoints, float *pScales) -> int
+{
+	return int{};
+}
+
+auto CHookLightning::Bolt(IGraphics *pGraphics, vec2 Start, vec2 End, float Seed, float Spread, float Width, ColorRGBA Color, int Segments) -> void
+{
+}
+
+auto CHookLightning::DrawBolt(IGraphics *pGraphics, const vec2 *pPoints, const float *pScales, int Count, float Width, ColorRGBA Color) -> void
+{
+}
+
+auto CHookLightning::Strike(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookLightning::Charged(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookLightning::Snap(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookLightning::EmitSparks(int Owner, const CHookGripTracker::CGrip &Grip, float Passed, float Scale) -> void
+{
+}
+
+auto CHookLightning::AddSpark(vec2 Pos, vec2 Vel, float Size, float LifeSpan, float Alpha, ColorRGBA Color) -> void
+{
+}
+
+auto CHookLightning::Draw(float Scale, float Time) -> void
+{
+}
+
+auto CHookMagic::OnInit() -> void
+{
+}
+
+auto CHookMagic::OnReset() -> void
+{
+}
+
+auto CHookMagic::OnRender() -> void
+{
+}
+
+auto CHookMagic::Palette() -> CPalette
+{
+	return CPalette{};
+}
+
+auto CHookMagic::DrawRune(IGraphics *pGraphics, vec2 Center, float Size, float Angle, int Glyph, float Width, ColorRGBA Color) -> void
+{
+}
+
+auto CHookMagic::CircleRadius(const CHookGripTracker::CGrip &Grip, float Scale) -> float
+{
+	return float{};
+}
+
+auto CHookMagic::Unfold(const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookMagic::Empower(const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookMagic::Shatter(int Owner, const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale) -> void
+{
+}
+
+auto CHookMagic::EmitMotes(int Owner, const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Passed, float Scale) -> void
+{
+}
+
+auto CHookMagic::DrawCircle(int Owner, const CHookGripTracker::CGrip &Grip, const CPalette &Palette, float Scale, float Time) -> void
+{
+}
+
+auto CHookMagic::Draw(const CPalette &Palette, float Scale, float Time) -> void
+{
+}
+
+auto CHookRainbow::OnInit() -> void
+{
+}
+
+auto CHookRainbow::OnReset() -> void
+{
+}
+
+auto CHookRainbow::OnRender() -> void
+{
+}
+
+auto CHookRainbow::Bloom(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookRainbow::Charged(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookRainbow::Scatter(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookRainbow::EmitGlitter(int Owner, const CHookGripTracker::CGrip &Grip, float Passed, float Scale) -> void
+{
+}
+
+auto CHookRainbow::AddGlitter(vec2 Pos, vec2 Vel, float Hue, float Size, float LifeSpan, float Alpha) -> void
+{
+}
+
+auto CHookRainbow::Update(float Passed) -> void
+{
+}
+
+auto CHookRainbow::DrawArc(vec2 Center, float Radius, float Angle, float Arc, float Width, ColorRGBA Color) -> void
+{
+}
+
+auto CHookRainbow::Draw(float Scale, float Time) -> void
+{
+}
+
+auto CHookRope::OnInit() -> void
+{
+}
+
+auto CHookRope::OnReset() -> void
+{
+}
+
+auto CHookRope::OnRender() -> void
+{
+}
+
+auto CHookRope::RenderRope(int ClientId, vec2 TeePos, vec2 HookPos, int HookState, float Alpha) -> bool
+{
+	return bool{};
+}
+
+auto CHookRope::RenderOverlay(int ClientId, vec2 TeePos, vec2 HookPos, int HookState, float Alpha) -> void
+{
+}
+
+auto CHookRope::RenderAir(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderVoid(int ClientId, vec2 TeePos, vec2 HookPos, bool Flying, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderMagic(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderTroll(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderFire(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderRainbow(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderBolt(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::RenderTentacle(int ClientId, vec2 TeePos, vec2 HookPos, bool Pulling, float Alpha, float Passed) -> void
+{
+}
+
+auto CHookRope::Passed(int ClientId) -> float
+{
+	return float{};
+}
+
+auto CHookTentacle::OnInit() -> void
+{
+}
+
+auto CHookTentacle::OnReset() -> void
+{
+}
+
+auto CHookTentacle::OnRender() -> void
+{
+}
+
+auto CHookTentacle::Wobble(float Along01, float Phase, float Amount) -> float
+{
+	return float{};
+}
+
+auto CHookTentacle::Grab(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookTentacle::Squeeze(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookTentacle::LetGo(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookTentacle::Drip(int Owner, const CHookGripTracker::CGrip &Grip, float Passed, float Scale) -> void
+{
+}
+
+auto CHookTentacle::AddDroplet(vec2 Pos, vec2 Vel, float Size, float LifeSpan, float Alpha, ColorRGBA Color) -> void
+{
+}
+
+auto CHookTentacle::Draw(float Scale, float Time) -> void
+{
+}
+
+auto CHookTroll::OnInit() -> void
+{
+}
+
+auto CHookTroll::OnReset() -> void
+{
+}
+
+auto CHookTroll::OnRender() -> void
+{
+}
+
+auto CHookTroll::DrawFace(vec2 Pos, float Size, float Angle, bool Flip, float Alpha) -> void
+{
+}
+
+auto CHookTroll::DrawGoo(const vec2 *pPoints, const float *pWidths, int NumPoints, float Alpha) -> void
+{
+}
+
+auto CHookTroll::EmitDrip(vec2 Pos, vec2 Vel, float Radius, float Alpha) -> void
+{
+}
+
+auto CHookTroll::DrawSplat(vec2 Center, vec2 Normal, float Radius, float Seed, float Alpha) -> void
+{
+}
+
+auto CHookWind::OnInit() -> void
+{
+}
+
+auto CHookWind::OnReset() -> void
+{
+}
+
+auto CHookWind::OnRender() -> void
+{
+}
+
+auto CHookWind::AddGust(vec2 Center, float Radius, float RadialSpeed, float AngularSpeed, float Arc, float Width, float LifeSpan, float Alpha, float Angle) -> void
+{
+}
+
+auto CHookWind::AddLeaf(int Owner, vec2 Pos, float Scale) -> CLeaf *
+{
+	return nullptr;
+}
+
+auto CHookWind::Burst(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookWind::GustRing(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookWind::Disperse(int Owner, const CHookGripTracker::CGrip &Grip, float Scale) -> void
+{
+}
+
+auto CHookWind::EmitVortex(int Owner, const CHookGripTracker::CGrip &Grip, float Passed, float Scale) -> void
+{
+}
+
+auto CHookWind::Update(float Passed) -> void
+{
+}
+
+auto CHookWind::DrawArc(vec2 Center, float Radius, float Angle, float Arc, float Width, float Flare, float Spin, ColorRGBA Color) -> void
+{
+}
+
+auto CHookWind::Draw(ColorRGBA Tint, float Scale) -> void
+{
+}
+
+auto CLightning::OnInit() -> void
+{
+}
+
+auto CLightning::OnReset() -> void
+{
+}
+
+auto CLightning::OnNewSnapshot() -> void
+{
+}
+
+auto CLightning::OnRender() -> void
+{
+}
+
+auto CLightning::OnFreeze(int Id, vec2 Pos) -> void
+{
+}
+
+auto CLightning::Strike(vec2 Target, float Alpha, bool Local) -> void
+{
+}
+
+auto CLightning::AddShake(float Strength) -> void
+{
+}
+
+auto CLightning::ApplyCameraShake(vec2 &Center) -> void
+{
+}
+
+auto CLightning::Palette() -> CPalette
+{
+	return CPalette{};
+}
+
+auto CLightning::BuildPath(CPath *pPath, vec2 From, vec2 To, int NumPoints, float Wildness) -> void
+{
+}
+
+auto CLightning::Intensity(const CBolt &Bolt) -> float
+{
+	return float{};
+}
+
+auto CLightning::Stroke(CBolt &Bolt, const CPalette &Palette) -> void
+{
+}
+
+auto CLightning::Impact(const CBolt &Bolt, const CPalette &Palette, float Power) -> void
+{
+}
+
+auto CLightning::DrawPath(const CPath &Path, float Width, bool TaperToTip, ColorRGBA Color) -> void
+{
+}
+
+auto CLightning::DrawBolts(const CPalette &Palette) -> void
 {
 }
 
@@ -1685,6 +3033,11 @@ auto CBcGradient::OnRender() -> void
 {
 }
 
+auto CBcGradient::AppliesTo(int ClientId, const CGameClient *pGameClient) -> bool
+{
+	return bool{};
+}
+
 auto CBcGradient::AnimatePhase(double GlobalTime) -> float
 {
 	return float{};
@@ -1695,22 +3048,12 @@ auto CBcGradient::SampleRainbow(float Hue) -> ColorRGBA
 	return ColorRGBA{};
 }
 
-auto CBcGradient::SampleCustomGradient(float Position) -> ColorRGBA
-{
-	return ColorRGBA{};
-}
-
 auto CBcGradient::GetSkinToneColors(int ClientId, const CGameClient *pGameClient, ColorRGBA &Body, ColorRGBA &Feet) -> void
 {
 }
 
 auto CBcGradient::GetAnimatedEndpointColors(int ClientId, const CGameClient *pGameClient, float Phase, ColorRGBA &Color1, ColorRGBA &Color2) -> void
 {
-}
-
-auto CBcGradient::BuildStaticColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2) -> std::vector<STextColorSplit>
-{
-	return std::vector<STextColorSplit>{};
 }
 
 auto CBcGradient::BuildAnimatedColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2, float Phase) -> std::vector<STextColorSplit>
@@ -1724,51 +3067,6 @@ auto CBcGradient::BuildAnimatedTextSplits(const char *pText, int ClientId, CGame
 }
 
 auto CBcGradient::ApplyEverythingGradient(CTextCursor *pCursor, const char *pText, int Length, CGameClient *pGameClient) -> void
-{
-}
-
-auto CHookCombo::LoadSounds(bool LogErrors) -> void
-{
-}
-
-auto CHookCombo::UnloadSounds() -> void
-{
-}
-
-auto CHookCombo::ResetState() -> void
-{
-}
-
-auto CHookCombo::TriggerStep() -> void
-{
-}
-
-auto CHookCombo::HasWork() const -> bool
-{
-	return bool{};
-}
-
-auto CHookCombo::OnInit() -> void
-{
-}
-
-auto CHookCombo::OnShutdown() -> void
-{
-}
-
-auto CHookCombo::OnReset() -> void
-{
-}
-
-auto CHookCombo::OnStateChange(int NewState, int OldState) -> void
-{
-}
-
-auto CHookCombo::OnRender() -> void
-{
-}
-
-auto CHookCombo::Render(bool ForcePreview) -> void
 {
 }
 
@@ -1888,7 +3186,7 @@ auto CHudEditor::RenderModuleOutline(const SModuleVisual &Visual, bool Hovered, 
 {
 }
 
-auto CHudEditor::RenderResizeHandles(const SModuleVisual &Visual) const -> void
+auto CHudEditor::RenderResizeHandles(const SModuleVisual &Visual, int HoveredCorner) const -> void
 {
 }
 
@@ -1913,6 +3211,89 @@ auto CHudEditor::SnapRect(const CUIRect &Rect, HudLayout::EModule DraggedModule)
 	return CUIRect{};
 }
 
+auto HudExtras::HasPlayerBelowOnSameX(CGameClient *pGameClient, int ClientId, const vec2 &PosBlocks) -> bool
+{
+	return bool{};
+}
+
+auto HudExtras::GetCheckpointId(CGameClient *pGameClient) -> int
+{
+	return int{};
+}
+
+auto HudExtras::RenderPlayerBelowIndicator(CGameClient *pGameClient, IGraphics *pGraphics, ITextRender *pTextRender, float Width, float Height, float Dt) -> void
+{
+}
+
+auto HudExtras::GetSpectatorCountState(CGameClient *pGameClient, IClient *pClient, int &LastSpectatorCountTick, SSpectatorCountState &State, bool ForcePreview) -> bool
+{
+	return bool{};
+}
+
+auto CHudModules::MapPlayerStateHud(const CHud &Hud, const CUIRect &Rect, float Scale) -> void
+{
+}
+
+auto CHudModules::ShowPing(const CHud &Hud) -> bool
+{
+	return bool{};
+}
+
+auto CHudModules::GetCounterHudEditorRect(const CHud &Hud, bool Fps) -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CHudModules::GetWatermarkRect(const CHud &Hud) -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CHudModules::SetWatermarkPosition(const CUIRect &Rect, float HudWidth) -> void
+{
+}
+
+auto CHudModules::WatermarkReplacesCounter(bool Fps) -> bool
+{
+	return bool{};
+}
+
+auto CHudModules::GetPlayerStateHudEditorRect(const CHud &Hud) -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CHudModules::PlayerStateHealthAmmoOffset(const CHud &Hud) -> float
+{
+	return float{};
+}
+
+auto CHudModules::MapLivePlayerState(const CHud &Hud) -> bool
+{
+	return bool{};
+}
+
+auto CHudModules::RenderCounters(CHud &Hud) -> void
+{
+}
+
+auto CHudModules::RenderCounterHudPreview(CHud &Hud, bool Fps) -> void
+{
+}
+
+auto CHudModules::RenderWatermark(CHud &Hud, bool Preview) -> void
+{
+}
+
+auto CHudModules::WatermarkKillfeedStartY(const CHud &Hud, float BaseY, float RowHeight) -> float
+{
+	return float{};
+}
+
+auto CHudModules::RenderPlayerStateHudPreview(CHud &Hud) -> void
+{
+}
+
 auto BcInputs::EffectiveOffsetTicks() -> float
 {
 	return float{};
@@ -1930,6 +3311,16 @@ auto BcInputs::PredictionTicksOthers(float OffsetTicks) -> int
 
 auto BcInputs::ApplyOffset(float OffsetTicks, int &Tick, float &Intra) -> void
 {
+}
+
+auto BcInputs::HasInputChange(const CNetObj_PlayerInput &Previous, const CNetObj_PlayerInput &Current) -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::TryGetPredPos(const CGameClient &GameClient, int ClientId, int Tick, float Intra, int MaxTick, vec2 &OutPos) -> bool
+{
+	return bool{};
 }
 
 auto BcInputs::BestInterpolationAmount(float Fraction, float DeltaLength, bool Enable) -> float
@@ -1991,6 +3382,307 @@ auto BcInputs::ImmediateOthers() -> bool
 	return bool{};
 }
 
+auto CJellyTee::OnReset() -> void
+{
+}
+
+auto CJellyTee::OnRender() -> void
+{
+}
+
+auto CJellyTee::GetDeform(int ClientId, vec2 PrevVel, vec2 Vel, vec2 LookDir, bool InAir, bool WantOtherDir, vec2 Position) -> SJellyTeeDeform
+{
+	return SJellyTeeDeform{};
+}
+
+auto CJellyTee::IsEnabledFor(int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto CJellyTee::StateFor(int ClientId) -> CState *
+{
+	return nullptr;
+}
+
+auto CJellyTee::BuildExtraImpulse(int ClientId, vec2 Position, vec2 PrevVel, vec2 Vel, vec2 LookDir, vec2 &OutExtraDeformImpulse, float &OutExtraCompression, float &OutWallSquash) -> void
+{
+}
+
+auto CJellyTee::HasLocalHammerImpact(CState *pState, int ClientId) -> bool
+{
+	return bool{};
+}
+
+auto CJellyTee::ApplySurfaceImpacts(vec2 Position, vec2 PrevVel, vec2 Vel, vec2 &OutExtraDeformImpulse, float &OutExtraCompression, float &OutWallSquash) const -> void
+{
+}
+
+auto CKeystrokes::GetKeyboardRectInternal(bool IgnoreModuleEnabled) const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CKeystrokes::GetMouseRectInternal(bool IgnoreModuleEnabled) const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CKeystrokes::RenderKeyboardInternal(bool ForcePreview, bool IgnoreModuleEnabled) -> void
+{
+}
+
+auto CKeystrokes::RenderMouseInternal(bool ForcePreview, bool IgnoreModuleEnabled) -> void
+{
+}
+
+auto CKeystrokes::GetTrackedClientId() const -> int
+{
+	return int{};
+}
+
+auto CKeystrokes::GetTrackedInput() const -> const CNetObj_PlayerInput *
+{
+	return nullptr;
+}
+
+auto CKeystrokes::GetKeyboardHudEditorRect() const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CKeystrokes::OnInit() -> void
+{
+}
+
+auto CKeystrokes::OnReset() -> void
+{
+}
+
+auto CKeystrokes::OnRender() -> void
+{
+}
+
+auto CLegitFinishedMaps::OnReset() -> void
+{
+}
+
+auto CLegitFinishedMaps::OnUpdate() -> void
+{
+}
+
+auto CLegitFinishedMaps::IsFinishedMap(const CServerInfo *pServer) const -> bool
+{
+	return bool{};
+}
+
+auto CLegitFinishedMaps::Enabled() const -> bool
+{
+	return bool{};
+}
+
+auto CLegitFinishedMaps::ResetRequest() -> void
+{
+}
+
+auto CLegitFinishedMaps::StartRequest() -> void
+{
+}
+
+auto CLegitFinishedMaps::ProcessRequest() -> void
+{
+}
+
+auto SMediaDecodedFrames::Free() -> void
+{
+}
+
+auto SMediaDecodedFrames::MemoryUsage() const -> size_t
+{
+	return size_t{};
+}
+
+auto MediaDecoder::ExtractExtensionLower(const char *pPath) -> std::string
+{
+	return std::string{};
+}
+
+auto MediaDecoder::IsLikelyAnimatedImageExtension(const std::string &Ext) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::IsLikelyVideoExtension(const std::string &Ext) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::UnloadFrames(IGraphics *pGraphics, std::vector<SMediaFrame> &vFrames) -> void
+{
+}
+
+auto MediaDecoder::UploadFrames(IGraphics *pGraphics, SMediaDecodedFrames &DecodedFrames, std::vector<SMediaFrame> &vFrames, const char *pContextName) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::GetCurrentFrameTexture(const std::vector<SMediaFrame> &vFrames, bool Animated, int64_t AnimationStart, IGraphics::CTextureHandle &Texture) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeImageToRgba(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, CImageInfo &Image) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeStaticImageCpu(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, SMediaDecodedFrames &DecodedFrames, int MaxDimension) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeAnimatedImageCpu(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, SMediaDecodedFrames &DecodedFrames, const SMediaDecodeLimits &Limits) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeImageWithFfmpegCpu(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, SMediaDecodedFrames &DecodedFrames, const SMediaDecodeLimits &Limits) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeStaticImage(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, std::vector<SMediaFrame> &vFrames, bool &Animated, int &Width, int &Height, int64_t &AnimationStart) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeAnimatedImage(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, std::vector<SMediaFrame> &vFrames, bool &Animated, int &Width, int &Height, int64_t &AnimationStart, int MaxAnimationDurationMs) -> bool
+{
+	return bool{};
+}
+
+auto MediaDecoder::DecodeImageWithFfmpeg(IGraphics *pGraphics, const unsigned char *pData, size_t DataSize, const char *pContextName, std::vector<SMediaFrame> &vFrames, bool &Animated, int &Width, int &Height, int64_t &AnimationStart, bool DecodeAllFrames, int MaxAnimationDurationMs) -> bool
+{
+	return bool{};
+}
+
+auto CMenuMediaBackground::SetStatus(const char *pText) -> void
+{
+}
+
+auto CMenuMediaBackground::SetError(const char *pText) -> void
+{
+}
+
+auto CMenuMediaBackground::ClearVideoState() -> void
+{
+}
+
+auto CMenuMediaBackground::DecoderThreadMain() -> void
+{
+}
+
+auto CMenuMediaBackground::DecodeFrameInternal(SDecodedVideoFrame &OutFrame) -> bool
+{
+	return bool{};
+}
+
+auto CMenuMediaBackground::LoadStaticMedia(const char *pPath, int StorageType) -> bool
+{
+	return bool{};
+}
+
+auto CMenuMediaBackground::LoadVideo(const char *pPath, int StorageType) -> bool
+{
+	return bool{};
+}
+
+auto CMenuMediaBackground::RenderTextureCover(IGraphics::CTextureHandle Texture, int Width, int Height, float TargetCenterX, float TargetCenterY, float TargetWidth, float TargetHeight) -> void
+{
+}
+
+CMenuMediaBackground::~CMenuMediaBackground()
+{
+}
+
+auto CMenuMediaBackground::Init(IGraphics *pGraphics, IStorage *pStorage) -> void
+{
+}
+
+auto CMenuMediaBackground::SyncFromConfig(int Enabled, const char *pPath) -> void
+{
+}
+
+auto CMenuMediaBackground::ReloadFromConfig(int Enabled, const char *pPath) -> void
+{
+}
+
+auto CMenuMediaBackground::ReloadFromConfig() -> void
+{
+}
+
+auto CMenuMediaBackground::Shutdown() -> void
+{
+}
+
+auto CMenuMediaBackground::Unload() -> void
+{
+}
+
+auto CMenuMediaBackground::Update() -> void
+{
+}
+
+auto CMenuMediaBackground::Render(float ScreenWidth, float ScreenHeight, const SRenderContext *pRenderContext) -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CMeowInput::IsActive() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CMeowInput::Amount() const -> float
+{
+	return float{};
+}
+
+auto BcInputs::CMeowInput::SelfTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CMeowInput::Others() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CMeowInput::OthersTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CMeowInput::Input(int Dummy) const -> const CNetObj_PlayerInput &
+{
+	static const CNetObj_PlayerInput StubValue{};
+	return StubValue;
+}
+
+auto BcInputs::CMeowInput::CheckNewInput(const CControls &Controls) -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CMeowInput::ApplyOffset(const CGameClient &GameClient, int ClientId, int &Tick, float &Intra) const -> void
+{
+}
+
+auto BcInputs::CMeowInput::TryGetPredPos(const CGameClient &GameClient, int ClientId, int Tick, float Intra, vec2 &OutPos) const -> bool
+{
+	return bool{};
+}
+
 CMusicPlayer::CMusicPlayer()
 {
 }
@@ -2024,24 +3716,9 @@ auto CMusicPlayer::HudReservation() const -> SHudReservation
 	return SHudReservation{};
 }
 
-auto CMusicPlayer::GetHudPushOffsetForRect(const CUIRect &Rect, float CanvasWidth, float Padding) const -> float
+auto CMusicPlayer::GetHudPushOffsetForRect(const CUIRect &Rect, float CanvasWidth, float CanvasHeight, float Padding) const -> vec2
 {
-	return float{};
-}
-
-auto CMusicPlayer::GetHudPushDownOffsetForRect(const CUIRect &Rect, float CanvasHeight, float Padding) const -> float
-{
-	return float{};
-}
-
-auto CMusicPlayer::GetNowPlayingInfo(SNowPlayingInfo &Out) const -> bool
-{
-	return bool{};
-}
-
-auto CMusicPlayer::GetHudThemeColor(ColorRGBA &Out, bool ForcePreview) const -> bool
-{
-	return bool{};
+	return vec2{};
 }
 
 auto CMusicPlayer::GetHudEditorRect(bool ForcePreview) const -> CUIRect
@@ -2061,6 +3738,388 @@ auto CMusicPlayer::EnsureImpl() -> void
 {
 }
 
+auto CMusicPlayerLyrics::Reset() -> void
+{
+}
+
+auto CMusicPlayerLyrics::ClearActiveTrack() -> void
+{
+}
+
+auto CMusicPlayerLyrics::ClearLayoutState() -> void
+{
+}
+
+auto CMusicPlayerLyrics::Disable() -> void
+{
+}
+
+auto CMusicPlayerLyrics::Update(IHttp *pHttp, const char *pTitle, const char *pArtist, const char *pAlbum, int64_t DurationMs, int64_t SnapshotPositionMs, bool Playing) -> void
+{
+}
+
+auto CMusicPlayerLyrics::AbortRequest() -> void
+{
+}
+
+auto CMusicPlayerLyrics::CurrentPositionMs() const -> int64_t
+{
+	return int64_t{};
+}
+
+auto CMusicPlayerLyrics::LyricsTextSlotWidth(float Scale, float WidthScale) -> float
+{
+	return float{};
+}
+
+auto CMusicPlayerLyrics::ParseSyncedLyrics(const char *pSyncedLyrics, std::vector<SLine> &vOut) -> bool
+{
+	return bool{};
+}
+
+auto CMusicPlayerLyrics::TickDisplay(float Delta) -> void
+{
+}
+
+auto CMusicPlayerLyrics::PreferredTextSlotWidth(ITextRender *pTextRender, float FontSize, float MaxWidth, float Scale, float WidthScale) const -> float
+{
+	return float{};
+}
+
+auto CMusicPlayerLyrics::Render(ITextRender *pTextRender, CUi *pUi, const CUIRect &Area, float FontSize, float Delta) -> void
+{
+}
+
+auto CMusicPlayerLyrics::BuildCacheKey(const char *pTitle, const char *pArtist, int64_t DurationMs) -> std::string
+{
+	return std::string{};
+}
+
+auto CMusicPlayerLyrics::ParseLrcTimestamp(const char *pText, int64_t &OutMs, const char **ppEnd) -> bool
+{
+	return bool{};
+}
+
+auto CMusicPlayerLyrics::MergeConsecutiveIdenticalLines(std::vector<SLine> &vLines) -> void
+{
+}
+
+auto CMusicPlayerLyrics::FallbackText(int Index) const -> const char *
+{
+	return "";
+}
+
+auto CMusicPlayerLyrics::ResolveDisplayLineIndex() const -> int
+{
+	return int{};
+}
+
+auto CMusicPlayerLyrics::ApplyCacheEntry(const SCacheEntry &Entry) -> void
+{
+}
+
+auto CMusicPlayerLyrics::StartRequest(IHttp *pHttp, const char *pTitle, const char *pArtist, const char *pAlbum, int64_t DurationMs) -> void
+{
+}
+
+auto CMusicPlayerLyrics::ProcessRequest() -> void
+{
+}
+
+auto CMusicPlayerLyrics::SyncMediaClock(int64_t SnapshotPositionMs, int64_t DurationMs, bool Playing, bool ForceReset) -> void
+{
+}
+
+auto CMusicPlayerLyrics::EnsureLayout(ITextRender *pTextRender, float FontSize, int LineIndex) -> void
+{
+}
+
+auto CMusicPlayerLyrics::FindLineIndex(int64_t PositionMs) const -> int
+{
+	return int{};
+}
+
+auto CMusicPlayerLyrics::LineProgress(int LineIndex, int64_t PositionMs) const -> float
+{
+	return float{};
+}
+
+auto CMusicPlayerLyrics::CountdownProgress(int CountdownIndex, int64_t RemainingMs) const -> float
+{
+	return float{};
+}
+
+auto CMusicPlayerLyrics::BuildColorSplits(float ProgressChars, float Alpha, std::vector<STextColorSplit> &vOut) const -> void
+{
+}
+
+auto CMusicPlayerLyrics::PlayheadXInLine(float ProgressChars) const -> float
+{
+	return float{};
+}
+
+auto CMusicPlayerLyrics::ComputeTextStartX(float AreaLeft, float AreaWidth, float CenterX, float PlayheadX) const -> float
+{
+	return float{};
+}
+
+auto BcInputs::CNextInput::IsActive() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CNextInput::Amount() const -> float
+{
+	return float{};
+}
+
+auto BcInputs::CNextInput::Others() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CNextInput::SelfTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CNextInput::OthersTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CNextInput::Input(int Dummy) const -> const CNetObj_PlayerInput &
+{
+	static const CNetObj_PlayerInput StubValue{};
+	return StubValue;
+}
+
+auto BcInputs::CNextInput::CheckNewInput(const CControls &Controls) -> bool
+{
+	return bool{};
+}
+
+auto COptimizer::ComputeHalfExtents(float &HalfW, float &HalfH) const -> void
+{
+}
+
+auto COptimizer::SyncHighDetailFromOptimizer() -> void
+{
+}
+
+auto COptimizer::ConchainOptimizer(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
+{
+}
+
+auto COptimizer::ConchainDisableHighDetail(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
+{
+}
+
+auto COptimizer::ConchainGfxHighDetail(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
+{
+}
+
+auto COptimizer::OnConsoleInit() -> void
+{
+}
+
+auto COptimizer::RefreshFrame() -> void
+{
+}
+
+auto COptimizer::RenderFpsFogRect() -> void
+{
+}
+
+auto COptimizer::OnOptimizerDisableHighDetailToggled() -> void
+{
+}
+
+auto COptimizer::OnGfxHighDetailToggled() -> void
+{
+}
+
+auto CPhysicBalls::Reset() -> void
+{
+}
+
+auto CPhysicBalls::ConNewPhysicBall(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CPhysicBalls::ConNewPhysicBallAtCursor(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CPhysicBalls::ConRemovePhysicBallsAtCursor(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CPhysicBalls::ConResetPhysicBalls(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CPhysicBalls::PlayerPos(float BallSize) const -> vec2
+{
+	return vec2{};
+}
+
+auto CPhysicBalls::GetCursorWorldPos() const -> vec2
+{
+	return vec2{};
+}
+
+auto CPhysicBalls::RenderBalls() -> void
+{
+}
+
+auto CPhysicBalls::Update(float Dt) -> void
+{
+}
+
+auto CPhysicBalls::DoBallPhysics(CBall *pBall, float Dt, float Elasticity) -> void
+{
+}
+
+auto CPhysicBalls::DoMapCollisions(CBall *pBall, float Dt, float Elasticity) const -> void
+{
+}
+
+auto CPhysicBalls::DoPlayerCollisions(CBall *pBall, float Elasticity) const -> void
+{
+}
+
+auto CPhysicBalls::DoBallCollisions(float Elasticity) -> void
+{
+}
+
+auto CPhysicBalls::ResolveBallPair(CBall *pA, CBall *pB, float Elasticity, bool ApplyImpulse) const -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::DoWeaponFireEffects(CBall *pBall, float Dt) const -> void
+{
+}
+
+auto CPhysicBalls::UpdateSleepState(CBall *pBall, float Dt) const -> void
+{
+}
+
+auto CPhysicBalls::KillBall(const CBall *pBall) -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::PruneDeadBalls() -> void
+{
+}
+
+auto CPhysicBalls::WakeAll() -> void
+{
+}
+
+auto CPhysicBalls::GetNearestAirPos(vec2 Pos, vec2 PrevPos, vec2 *pOutPos, float Size) const -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::HoldingFire() const -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::PressedFire() const -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::CurrentWeapon() const -> int
+{
+	return int{};
+}
+
+auto CPhysicBalls::TestBox(vec2 Pos, float HalfExtent) const -> bool
+{
+	return bool{};
+}
+
+auto CPhysicBalls::UpdateStepState() -> void
+{
+}
+
+auto CPhysicBalls::BuildBroadphase() -> void
+{
+}
+
+auto CPhysicBalls::CellOf(vec2 Pos, int *pCellX, int *pCellY) const -> void
+{
+}
+
+auto CPhysicBalls::NewBallPlayer(float Size) -> void
+{
+}
+
+auto CPhysicBalls::NewBallCursor(float Size) -> void
+{
+}
+
+auto CPhysicBalls::OnExplosion(vec2 Pos, bool SameTeam) -> void
+{
+}
+
+auto CPhysicBalls::OnRender() -> void
+{
+}
+
+auto CPhysicBalls::OnConsoleInit() -> void
+{
+}
+
+auto CPhysicBalls::OnStateChange(int NewState, int OldState) -> void
+{
+}
+
+auto CProcessPriority::ConchainDDNetProcessPriority(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
+{
+}
+
+auto CProcessPriority::ConchainDiscordProcessPriority(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
+{
+}
+
+auto CProcessPriority::DiscordPriorityThread(void *pUserData) -> void
+{
+}
+
+auto CProcessPriority::SetDiscordProcessesNormalPriority() -> void
+{
+}
+
+auto CProcessPriority::OnInit() -> void
+{
+}
+
+auto CProcessPriority::OnRender() -> void
+{
+}
+
+auto CProcessPriority::OnShutdown() -> void
+{
+}
+
+auto CProcessPriority::OnConsoleInit() -> void
+{
+}
+
+auto CProcessPriority::SetDDNetProcessPriority(bool Set) -> void
+{
+}
+
+auto CProcessPriority::StartDiscordPriorityThread() -> void
+{
+}
+
 auto CQuickBinds::ConToggle45Degrees(IConsole::IResult *pResult, void *pUserData) -> void
 {
 }
@@ -2073,31 +4132,28 @@ auto CQuickBinds::ConToggleDeepfly(IConsole::IResult *pResult, void *pUserData) 
 {
 }
 
+auto CQuickBinds::ConGotoTeleCursor(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CQuickBinds::ConGotoFinishCursor(IConsole::IResult *pResult, void *pUserData) -> void
+{
+}
+
+auto CQuickBinds::GotoTeleCursor() -> void
+{
+}
+
+auto CQuickBinds::GotoFinishCursor() -> void
+{
+}
+
 auto CQuickBinds::OnConsoleInit() -> void
 {
 }
 
-CRJelly::CRJelly(CGameClient *pClient)
+auto CQuickBinds::OnStateChange(int NewState, int OldState) -> void
 {
-}
-
-auto CRJelly::Reset() -> void
-{
-}
-
-auto CRJelly::GetDeform(int ClientId, vec2 PrevVel, vec2 Vel, vec2 LookDir, bool InAir, bool WantOtherDir, float DeltaTime, vec2 ExtraDeformImpulse , float ExtraCompression) -> JellyTee
-{
-	return JellyTee{};
-}
-
-auto CRJelly::IsEnabledFor(int ClientId) const -> bool
-{
-	return bool{};
-}
-
-auto CRJelly::StateFor(int ClientId) -> CState *
-{
-	return nullptr;
 }
 
 auto CRollbackDemo::ConSaveRollback(IConsole::IResult *pResult, void *pUserData) -> void
@@ -2112,150 +4168,702 @@ auto CRollbackDemo::OnConsoleInit() -> void
 {
 }
 
-auto CSelfTimeCp::ConPlace(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CSelfTimeCp::ConClear(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CSelfTimeCp::ConUndo(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CSelfTimeCp::Clear(bool Echo) -> void
-{
-}
-
-auto CSelfTimeCp::UndoLast(bool Echo) -> void
-{
-}
-
-auto CSelfTimeCp::Place() -> void
-{
-}
-
-auto CSelfTimeCp::ResetCurrentRun(int RaceTick) -> void
-{
-}
-
-auto CSelfTimeCp::UpdateTouches() -> void
-{
-}
-
-auto CSelfTimeCp::CommitBestFromRun() -> void
-{
-}
-
-auto CSelfTimeCp::SyncBestFinishFromRecord() -> void
-{
-}
-
-auto CSelfTimeCp::ApplyServerBest(int TimeCpIndex, float BestTime) -> void
-{
-}
-
-auto CSelfTimeCp::HasValidBest(float BestTime) const -> bool
-{
-	return bool{};
-}
-
-auto CSelfTimeCp::TrySeedBestFromGhost(SCheckpoint &Checkpoint) -> bool
-{
-	return bool{};
-}
-
-auto CSelfTimeCp::TrySeedBestFromServer(SCheckpoint &Checkpoint) -> bool
-{
-	return bool{};
-}
-
-auto CSelfTimeCp::FindNearestTimeCpIndex(int TileX) const -> int
+auto BestClientScrollBar::DoVertical(SDragState &State, const CUIRect &ScrollbarRect, int CurLine, int MaxScroll, vec2 MousePos, bool MouseDown, const SStyle &Style) -> int
 {
 	return int{};
 }
 
-auto CSelfTimeCp::DetectTimeCpHit(vec2 PrevPos, vec2 Pos) const -> int
+auto BestClientScrollBar::DoVerticalPixels(SDragState &State, const CUIRect &ScrollbarRect, float CurOffset, float MaxOffset, vec2 MousePos, bool MouseDown, const SStyle &Style) -> float
+{
+	return float{};
+}
+
+CServerMapPreview::CServerMapPreview()
+{
+}
+
+CServerMapPreview::~CServerMapPreview()
+{
+}
+
+auto CServerMapPreview::OnInterfacesInit(CGameClient *pClient) -> void
+{
+}
+
+auto CServerMapPreview::Shutdown() -> void
+{
+}
+
+auto CServerMapPreview::Clear() -> void
+{
+}
+
+auto CServerMapPreview::Tick() -> void
+{
+}
+
+auto CServerMapPreview::RowHeight() const -> float
+{
+	return float{};
+}
+
+auto CServerMapPreview::Collapse() -> void
+{
+}
+
+auto CServerMapPreview::CancelScheduledOpen() -> void
+{
+}
+
+auto CServerMapPreview::SwitchTo(const char *pAddress) -> void
+{
+}
+
+auto CServerMapPreview::ShowsAddress(const char *pAddress) const -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::TakeReveal() -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::HasMap(const CServerInfo *pInfo) const -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::MarkUnavailable(const CServerInfo *pInfo) -> void
+{
+}
+
+auto CServerMapPreview::SetServer(const CServerInfo *pInfo) -> void
+{
+}
+
+auto CServerMapPreview::Render(CUIRect Rect, ColorRGBA FrameColor) -> void
+{
+}
+
+auto CServerMapPreview::LoadLocal(const char *pName, const char *pPath) -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::RenderLocal(const CUIRect &Rect, vec2 Center, float TileSize) -> void
+{
+}
+
+auto CServerMapPreview::RoundCorners(const CUIRect &Rect, ColorRGBA Surface, float Radius) -> void
+{
+}
+
+auto CServerMapPreview::ResolveVoteThumbnail(const char *pName, const char *pMapper, int Stars, std::string &Url) -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::Open() -> void
+{
+}
+
+auto CServerMapPreview::ScheduleOpen() -> void
+{
+}
+
+auto CServerMapPreview::UnloadMap() -> void
+{
+}
+
+auto CServerMapPreview::ParkSlot() -> void
+{
+}
+
+auto CServerMapPreview::TakeCached(const char *pKey) -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::AbortDownload() -> void
+{
+}
+
+auto CServerMapPreview::PollDownload() -> void
+{
+}
+
+auto CServerMapPreview::ResetCamera() -> void
+{
+}
+
+auto CServerMapPreview::ClampCamera(float Aspect) -> void
+{
+}
+
+auto CServerMapPreview::HandleInput(const CUIRect &MapRect, const CUIRect &WheelRect, const CUIRect &Ignore) -> void
+{
+}
+
+auto CServerMapPreview::RenderMap(const CUIRect &Rect) -> void
+{
+}
+
+auto CServerMapPreview::RenderDifficulty(const CUIRect &Rect) -> void
+{
+}
+
+auto CServerMapPreview::EnsureMapDatabase(bool Browser) -> void
+{
+}
+
+auto CServerMapPreview::PollMapDatabase() -> void
+{
+}
+
+auto CServerMapPreview::ParseMapDatabase(const char *pJson, unsigned Length) -> void
+{
+}
+
+auto CServerMapPreview::DifficultyText(char *pText, int TextSize, ColorRGBA *pColor) const -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::FindLocalMap(const CServerInfo *pInfo) -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::StartDownload(const CServerInfo *pInfo) -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::LoadMap() -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::BuildUrl(char *pUrl, int UrlSize, const CServerInfo *pInfo) const -> bool
+{
+	return bool{};
+}
+
+auto CServerMapPreview::StatusText() const -> const char *
+{
+	return "";
+}
+
+auto CServerMapPreview::FormatKey(char *pKey, int KeySize, const CServerInfo *pInfo) -> void
+{
+}
+
+auto CServerMapPreview::VisibleSlice(const CUIRect &Rect, CUIRect *pVisible) const -> bool
+{
+	return bool{};
+}
+
+auto BestClientSettingsSearch::RenderCornerButton(CMenus *pMenus, CUi *pUi, CGameClient *pGameClient, IInput *pInput, CUIRect Corner) -> void
+{
+}
+
+auto BestClientSettingsSearch::Update(float DeltaTime) -> void
+{
+}
+
+auto BestClientSettingsSearch::DrawItemHighlight(const void *pId, const CUIRect *pRect) -> void
+{
+}
+
+auto BestClientSettingsSearch::DrawBlockHighlight(const void *pId, const CUIRect *pRect) -> void
+{
+}
+
+auto BestClientSettingsSearch::SetActiveScrollRegion(CScrollRegion *pRegion) -> void
+{
+}
+
+auto BestClientSettingsSearch::ClearActiveScrollRegion(CScrollRegion *pRegion) -> void
+{
+}
+
+CSharedGunpacks::CSharedGunpacks()
+{
+}
+
+CSharedGunpacks::~CSharedGunpacks()
+{
+}
+
+auto CSharedGunpacks::OnAssetLoaded(const char *pPath) -> void
+{
+}
+
+auto CSharedGunpacks::OnUpdate(CGameClient &Game) -> void
+{
+}
+
+auto CSharedGunpacks::OnNewSnapshot(CGameClient &Game) -> void
+{
+}
+
+auto CSharedGunpacks::OnStateChange(CGameClient &Game, int NewState) -> void
+{
+}
+
+auto CSharedGunpacks::OnShutdown(CGameClient &Game) -> void
+{
+}
+
+auto CSharedGunpacks::CanCopy(const CGameClient &Game, int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto CSharedGunpacks::Copy(CGameClient &Game, int ClientId) -> void
+{
+}
+
+auto CSharedGunpacks::WeaponTexture(const CGameClient &Game, int ClientId, int Weapon, bool Ghost) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto CSharedGunpacks::HookTextures(const CGameClient &Game, int ClientId) -> SHookTextures
+{
+	return SHookTextures{};
+}
+
+auto CSharedGunpacks::SpectatedCursorTexture(const CGameClient &Game, int ClientId, int Weapon) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto CShowPoints::OnReset() -> void
+{
+}
+
+auto CShowPoints::OnStateChange(int NewState, int OldState) -> void
+{
+}
+
+auto CShowPoints::OnUpdate() -> void
+{
+}
+
+auto CShowPoints::Enabled() const -> bool
+{
+	return bool{};
+}
+
+auto CShowPoints::ActiveOnCurrentServer() const -> bool
+{
+	return bool{};
+}
+
+auto CShowPoints::CurrentProvider() const -> EProvider
+{
+	return EProvider{};
+}
+
+auto CShowPoints::TryGetPoints(const char *pName, int *pPoints) const -> bool
+{
+	return bool{};
+}
+
+auto CShowPoints::RequestPoints(const char *pName) -> void
+{
+}
+
+auto CShowPoints::ProviderIndex(EProvider Provider) -> int
 {
 	return int{};
 }
 
-auto CSelfTimeCp::KnownPersonalBestSeconds() const -> float
+auto CShowPoints::CurrentCommunityId() const -> const char *
 {
-	return float{};
+	return "";
 }
 
-auto CSelfTimeCp::AlignedRaceTimeSeconds() const -> float
-{
-	return float{};
-}
-
-auto CSelfTimeCp::IsGapBoundary(int TileX, int TileY) const -> bool
+auto CShowPoints::IsCacheFresh(const SCacheEntry &Entry) const -> bool
 {
 	return bool{};
 }
 
-auto CSelfTimeCp::FindGap(int TileX, int PreferTileY, int &TileYTop, int &TileYBottom) const -> bool
+auto CShowPoints::IsQueuedOrInFlight(const std::string &Name) const -> bool
 {
 	return bool{};
 }
 
-auto CSelfTimeCp::IsTouchingCheckpoint(const SCheckpoint &Checkpoint, vec2 PrevPos, vec2 Pos) const -> bool
+auto CShowPoints::ClearPending() -> void
 {
-	return bool{};
 }
 
-auto CSelfTimeCp::CurrentRaceTimeSeconds() const -> float
+auto CShowPoints::ProcessInFlight() -> void
 {
-	return float{};
 }
 
-auto CSelfTimeCp::CurrentRaceStartTick() const -> int
+auto CShowPoints::PumpQueue() -> void
+{
+}
+
+auto CShowPoints::StartRequest(const std::string &Name, EProvider Provider) -> void
+{
+}
+
+auto CSnapTap::OnReset() -> void
+{
+}
+
+auto CSnapTap::Reset(int Dummy) -> void
+{
+}
+
+auto CSnapTap::ResolveMovementDirection(int Dummy, bool LeftPressed, bool RightPressed, bool ShouldUpdateState) -> int
 {
 	return int{};
 }
 
-auto CSelfTimeCp::PlacementPos() const -> vec2
-{
-	return vec2{};
-}
-
-auto CSelfTimeCp::Enabled() const -> bool
+auto CSnapTap::IsBlockedByCommunity() const -> bool
 {
 	return bool{};
 }
 
-auto CSelfTimeCp::CanPlace() const -> bool
+auto CSnapTap::IsActive() const -> bool
 {
 	return bool{};
 }
 
-auto CSelfTimeCp::OnConsoleInit() -> void
+auto CSnapTap::UpdateState(int Dummy, bool LeftPressed, bool RightPressed) -> void
 {
 }
 
-auto CSelfTimeCp::OnReset() -> void
+auto CSnapTap::ResolveDirection(int Dummy, bool LeftPressed, bool RightPressed) -> int
+{
+	return int{};
+}
+
+auto BcInputs::CSnowInput::IsActive() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::Amount() const -> float
+{
+	return float{};
+}
+
+auto BcInputs::CSnowInput::Others() const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::Input(int Dummy) const -> const CNetObj_PlayerInput &
+{
+	static const CNetObj_PlayerInput StubValue{};
+	return StubValue;
+}
+
+auto BcInputs::CSnowInput::CheckNewInput(const CControls &Controls) -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::ResetActions() -> void
 {
 }
 
-auto CSelfTimeCp::OnStateChange(int NewState, int OldState) -> void
+auto BcInputs::CSnowInput::PredictionTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CSnowInput::UseHookLogic(const CGameClient &GameClient) const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::UpdateRenderHookLogic(const CGameClient &GameClient) -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::IsHookLinkedClient(const CGameClient &GameClient, int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::HookTickOffset() const -> int
+{
+	return int{};
+}
+
+auto BcInputs::CSnowInput::ApplyHookOffset(int &Tick, float &Intra) const -> void
 {
 }
 
-auto CSelfTimeCp::OnUpdate() -> void
+auto BcInputs::CSnowInput::IsHookClient(const CGameClient &GameClient, int ClientId) const -> bool
+{
+	return bool{};
+}
+
+auto BcInputs::CSnowInput::HookAmount() const -> float
+{
+	return float{};
+}
+
+auto CSpecPauseRadio::SendSpecPause(int Type) -> void
 {
 }
 
-auto CSelfTimeCp::OnRender() -> void
+auto CSpecPauseRadio::ConOpenRadio(IConsole::IResult *pResult, void *pUserData) -> void
 {
 }
 
-auto CSelfTimeCp::OnMessage(int MsgType, void *pRawMsg) -> void
+auto CSpecPauseRadio::ConchainBetterSpectate(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData) -> void
 {
 }
 
-auto ITranslateBackend::EncodeSource(const char *pSource) const -> const char *
+CSpecPauseRadio::CSpecPauseRadio()
+{
+}
+
+auto CSpecPauseRadio::OnInit() -> void
+{
+}
+
+auto CSpecPauseRadio::OnReset() -> void
+{
+}
+
+auto CSpecPauseRadio::OnRender() -> void
+{
+}
+
+auto CSpecPauseRadio::OnStateChange(int NewState, int OldState) -> void
+{
+}
+
+auto CSpecPauseRadio::OnConsoleInit() -> void
+{
+}
+
+auto CSpecPauseRadio::OnRelease() -> void
+{
+}
+
+auto CSpecPauseRadio::OnInput(const IInput::CEvent &Event) -> bool
+{
+	return bool{};
+}
+
+auto CSpecPauseRadio::OnCursorMove(float x, float y, IInput::ECursorType CursorType) -> bool
+{
+	return bool{};
+}
+
+auto CSpecPauseRadio::SyncSpectateBinds(bool EnableBetterSpectate) -> void
+{
+}
+
+auto CTrainingCatalog::ChooseFile() -> std::optional<std::string>
+{
+	return std::optional<std::string>{};
+}
+
+auto CTrainingClient::Stop() -> void
+{
+}
+
+auto CTrainingClient::ConnectingToTraining() const -> bool
+{
+	return bool{};
+}
+
+auto CTrainingClient::Fail(const char *pReason) -> void
+{
+}
+
+auto CTrainingClient::Start() -> void
+{
+}
+
+auto CTrainingClient::ClearMap() -> void
+{
+}
+
+auto CTrainingClient::RenderPreview(const CTrainingMap &Map, const STrainingScene &Scene, const CUIRect &View, vec2 Origin, float Scale) -> void
+{
+}
+
+auto CTrainingClient::RenderTiles(const CTrainingMap &Map, const STrainingScene &Scene, CUIRect View, vec2 Origin, float Scale, bool Preview, float Alpha) -> void
+{
+}
+
+auto CTrainingClient::RenderSummary() -> void
+{
+}
+
+auto CTrainingClient::OnInit() -> void
+{
+}
+
+auto CTrainingClient::OnUpdate() -> void
+{
+}
+
+auto CTrainingClient::OnMapLoad() -> void
+{
+}
+
+auto CTrainingClient::OnRender() -> void
+{
+}
+
+auto CTrainingClient::OnShutdown() -> void
+{
+}
+
+auto CTrainingClient::OnInput(const IInput::CEvent &Event) -> bool
+{
+	return bool{};
+}
+
+auto CTrainingClient::Active() const -> bool
+{
+	return bool{};
+}
+
+auto CTrainingClient::Receive(const char *pText) -> bool
+{
+	return bool{};
+}
+
+auto CTrainingClient::Leave() -> void
+{
+}
+
+auto CTrainingClient::Predict(CGameWorld &World) const -> void
+{
+}
+
+auto CTrainingClient::SecondsLeft(int Id) const -> int
+{
+	return int{};
+}
+
+auto CTrainingClient::Elapsed() const -> int
+{
+	return int{};
+}
+
+auto CTrainingClient::FormatTimer(char *pBuffer, int Size) const -> void
+{
+}
+
+auto CTrainingClient::RenderTimer() -> void
+{
+}
+
+auto CTrainingClient::RenderWorld() -> void
+{
+}
+
+auto CTrainingClient::DoorColor(int Number, vec2 From, vec2 To, ColorRGBA &Color) const -> bool
+{
+	return bool{};
+}
+
+auto STrainingRect::Contains(STrainingPoint Point) const -> bool
+{
+	return bool{};
+}
+
+auto STrainingRect::Contains(STrainingRect Rect) const -> bool
+{
+	return bool{};
+}
+
+auto STrainingRect::Intersects(STrainingRect Rect) const -> bool
+{
+	return bool{};
+}
+
+auto CTrainingFile::Swap(CTrainingFile &Other) -> void
+{
+}
+
+auto CTrainingFile::Create(IStorage *pStorage, const char *pSuffix) -> bool
+{
+	return bool{};
+}
+
+auto CTrainingFile::WriteSource(IStorage *pStorage, const std::vector<unsigned char> &vSource) -> bool
+{
+	return bool{};
+}
+
+CTrainingFile::~CTrainingFile()
+{
+}
+
+auto CTrainingMap::SaveTo(IStorage *pStorage, const std::string &Path, const STrainingScene &Scene, bool Replace) const -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::ReadSource(IStorage *pStorage) -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::ReadLayers(IMap &Map) -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::ReadSettings(IMap &Map) -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::Serialize(const STrainingScene &Scene) const -> std::string
+{
+	return std::string{};
+}
+
+auto CTrainingMap::Deserialize(const char *pJson, int Size, STrainingScene &Scene) -> bool
+{
+	return bool{};
+}
+
+auto CTrainingMap::WriteMap(IMap &Map, IStorage *pStorage, const char *pPath, const STrainingScene &Scene, const std::vector<int> &vNumbers) const -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::Open(IStorage *pStorage, const char *pPath, int StorageType, STrainingScene &Scene) -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::Validate(const STrainingScene &Scene, std::vector<int> *pvNumbers , bool Complete) const -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::SaveCurrent(IStorage *pStorage, const STrainingScene &Scene) const -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::Save(IStorage *pStorage, const char *pName, const STrainingScene &Scene, bool Replace) -> const char *
+{
+	return "";
+}
+
+auto CTrainingMap::Prepare(IStorage *pStorage, const STrainingScene &Scene, CTrainingFile &File, std::vector<int> &vNumbers) const -> const char *
 {
 	return "";
 }
@@ -2263,18 +4871,6 @@ auto ITranslateBackend::EncodeSource(const char *pSource) const -> const char *
 auto ITranslateBackend::EncodeTarget(const char *pTarget) const -> const char *
 {
 	return "";
-}
-
-auto CTranslate::ConTranslate(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CTranslate::ConTranslateId(IConsole::IResult *pResult, void *pUserData) -> void
-{
-}
-
-auto CTranslate::ConToggleTranslate(IConsole::IResult *pResult, void *pUserData) -> void
-{
 }
 
 auto CTranslate::ConTranslateLan(IConsole::IResult *pResult, void *pUserData) -> void
@@ -2316,28 +4912,13 @@ auto CTranslate::ShouldTranslateOutgoingChat(const char *pText) const -> bool
 	return bool{};
 }
 
-auto CTranslate::HasPendingJobs() const -> bool
-{
-	return bool{};
-}
-
 auto CTranslate::CanStartRequest() const -> bool
 {
 	return bool{};
 }
 
-auto CTranslate::TranslateLine(CChat::CLine &Line, bool ShowProgress, bool RespectIgnoredIncomingLanguages) -> void
+auto CTranslate::TranslateLine(CChat::CLine &Line, bool RespectIgnoredIncomingLanguages) -> void
 {
-}
-
-auto CTranslate::IsIncomingChatTranslationCandidate(const CChat::CLine &Line) -> bool
-{
-	return bool{};
-}
-
-auto CTranslate::IsLocalIncomingChatLine(const CChat::CLine &Line) const -> bool
-{
-	return bool{};
 }
 
 auto CTranslate::OnConsoleInit() -> void
@@ -2348,24 +4929,302 @@ auto CTranslate::OnRender() -> void
 {
 }
 
-auto CTranslate::Translate(int Id, bool ShowProgress) -> void
+auto CTranslate::AutoTranslate(CChat::CLine &Line) -> void
 {
 }
 
-auto CTranslate::Translate(const char *pName, bool ShowProgress) -> void
+auto CTranslate::TranslateMessage(CChat::CLine &Line) -> void
 {
 }
 
-auto CTranslate::Translate(CChat::CLine &Line, bool ShowProgress) -> void
-{
-}
-
-auto CTranslate::TryTranslateOutgoingChat(int Team, const char *pText) -> bool
+auto CTranslate::ChatDoTranslateOutgoing(int Team, const char *pText) -> bool
 {
 	return bool{};
 }
 
-auto CTranslate::AutoTranslate(CChat::CLine &Line) -> void
+auto CTranslate::ToggleShiftClick() -> void
+{
+}
+
+auto CTwitchChat::OnUpdate() -> void
+{
+}
+
+auto CTwitchChat::OnShutdown() -> void
+{
+}
+
+auto CTwitchChat::Start() REQUIRES_STD_MUTEX_UNLOCKED(m_StatusMutex) -> void
+{
+}
+
+auto CTwitchChat::Stop() -> void
+{
+}
+
+auto CTwitchChat::IsActive() const -> bool
+{
+	return bool{};
+}
+
+auto CTwitchChat::State() const -> EState
+{
+	return EState{};
+}
+
+auto CTwitchChat::GetStatusText(char *pBuf, int BufSize) const REQUIRES_STD_MUTEX_UNLOCKED(m_StatusMutex) -> void
+{
+}
+
+auto CTwitchChat::SetStatus(const char *pMessage) REQUIRES_STD_MUTEX_UNLOCKED(m_StatusMutex) -> void
+{
+}
+
+auto CTwitchChat::SetState(EState State) -> void
+{
+}
+
+auto CTwitchChat::QueueChatMessage(const char *pName, const char *pText) -> void
+{
+}
+
+auto CTwitchChat::FlushChatMessages() -> void
+{
+}
+
+auto CTwitchChat::WorkerMain(const std::string &Channel) REQUIRES_STD_MUTEX_UNLOCKED(m_StatusMutex) -> void
+{
+}
+
+auto CTwitchChat::RunConnection(const std::string &Channel, bool &ImmediateReconnect) REQUIRES_STD_MUTEX_UNLOCKED(m_StatusMutex) -> bool
+{
+	return bool{};
+}
+
+auto CTwitchChat::HandleIrcLine(const char *pLine) -> void
+{
+}
+
+auto CTwitchChat::ParseChannel(const char *pInput, char *pOut, int OutSize) -> bool
+{
+	return bool{};
+}
+
+auto CTwitchChat::ExtractTagValue(const char *pTags, const char *pKey, char *pOut, int OutSize) -> bool
+{
+	return bool{};
+}
+
+auto CBcUiAnimations::TypingAnimSupportsText(const char *pText) -> bool
+{
+	return bool{};
+}
+
+auto CBcUiAnimations::ResetTypingAnimation() -> void
+{
+}
+
+auto CBcUiAnimations::OnChatReset() -> void
+{
+}
+
+auto CBcUiAnimations::OnChatEnable() -> void
+{
+}
+
+auto CBcUiAnimations::OnChatDisable() -> void
+{
+}
+
+auto CBcUiAnimations::SyncTypingBaseline(CLineInput &Input) -> void
+{
+}
+
+auto CBcUiAnimations::RefreshTypingAnimation(CLineInput &Input, bool ChatOpen, bool HasComposition) -> void
+{
+}
+
+auto CBcUiAnimations::ChatOpenOffsetY(float ScreenHeight, bool ChatOpen) const -> float
+{
+	return float{};
+}
+
+auto CBcUiAnimations::ChatMessageYOffset(int64_t LineTime, int64_t Now) const -> float
+{
+	return float{};
+}
+
+auto CBcUiAnimations::ChatInputClipRect(const CUIRect &ClippingRect, float ScreenWidth) const -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CBcUiAnimations::RenderChatTypingInput(CLineInput &Input, const CUIRect &InputCursorRect, float FontSize, float MessageMaxWidth, bool Changed) -> STextBoundingBox
+{
+	return STextBoundingBox{};
+}
+
+auto CBcUiAnimations::KillfeedSlideOffsetX(ITextRender *pTextRender, int64_t AppearTime, int64_t Now, const STextContainerIndex &VictimText, const STextContainerIndex &KillerText, int TeamSize, int FirstVictimId, int KillerId) const -> float
+{
+	return float{};
+}
+
+auto CBcUiAnimations::ScaleMenuButtonRect(const CUIRect &Base, float Scale) -> CUIRect
+{
+	return CUIRect{};
+}
+
+auto CBcUiAnimations::UpdateMainMenuButtonScales(const CUIRect *pButtons, int Count, CUi *pUi, float FrameTime) -> void
+{
+}
+
+auto CBcUiAnimations::MainMenuButtonScale(int Index) const -> float
+{
+	return float{};
+}
+
+auto BestClientUiTheme::LeafTarget(int Leaf) -> SSettingsLeafTarget
+{
+	return SSettingsLeafTarget{};
+}
+
+auto BestClientUiTheme::LeafFromState(int SettingsPage, int TClientTab, int BestClientTab) -> int
+{
+	return int{};
+}
+
+auto BestClientUiTheme::GroupForLeaf(int Leaf) -> int
+{
+	return int{};
+}
+
+auto BestClientUiTheme::IsLeafVisible(int Leaf, int TcTabFlags, int BcTabFlags) -> bool
+{
+	return bool{};
+}
+
+auto BestClientUiTheme::ApplyLeaf(CMenus *pMenus, int Leaf) -> void
+{
+}
+
+auto BestClientUiTheme::AnimateVerticalLeafSwitch(int SelectedLeaf, float DeltaTime) -> BCUiAnimations::STabSwitch
+{
+	return BCUiAnimations::STabSwitch{};
+}
+
+auto BestClientUiTheme::VerticalLeafContentOffsets(float Progress, int FromLeaf, int ToLeaf, float Height, float &FromOffset, float &ToOffset) -> void
+{
+}
+
+auto BestClientUiTheme::AppendExport(char *pBuf, int Size, bool SkipDefaults) -> void
+{
+}
+
+auto BestClientUiTheme::SaveFile(IStorage *pStorage) -> void
+{
+}
+
+auto BestClientUiTheme::LoadFile(IStorage *pStorage) -> void
+{
+}
+
+auto BestClientUiTheme::DrawCheckBoxChecked(const CUIRect *pBox, float ColorMul) -> void
+{
+}
+
+auto BestClientUiTheme::DoScrollbarH(CUi *pUi, const void *pId, const CUIRect *pRect, float Current, const char *pValueText) -> float
+{
+	return float{};
+}
+
+auto CUpdater::GUARDED_BY(m_Lock) -> EUpdaterState m_State
+{
+	return EUpdaterState m_State{};
+}
+
+auto CUpdater::ResetTask() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::StartReleaseFetch() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::ParseReleaseTask() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::StartArchiveDownload() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::LaunchApplyScriptAndQuit() REQUIRES(!m_Lock) -> bool
+{
+	return bool{};
+}
+
+auto CUpdater::SetCurrentState(EUpdaterState NewState) REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::SetStatus(const char *pStatus) REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::SetPercent(int Percent) REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::MainMenuOpen() -> bool
+{
+	return bool{};
+}
+
+CUpdater::CUpdater()
+{
+}
+
+auto CUpdater::GetCurrentState() REQUIRES(!m_Lock) -> EUpdaterState
+{
+	return EUpdaterState{};
+}
+
+auto CUpdater::GetCurrentFile(char *pBuf, int BufSize) REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::GetCurrentPercent() REQUIRES(!m_Lock) -> int
+{
+	return int{};
+}
+
+auto CUpdater::CheckForUpdate() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::InitiateUpdate() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::ApplyUpdateAndRestart() REQUIRES(!m_Lock) -> void
+{
+}
+
+auto CUpdater::GetLatestVersionString() REQUIRES(!m_Lock) -> const char *
+{
+	return "";
+}
+
+auto CUpdater::HasCompletedCheck() -> bool
+{
+	return bool{};
+}
+
+auto CUpdater::Init() -> void
+{
+}
+
+auto CUpdater::Update() REQUIRES(!m_Lock) -> void
 {
 }
 
@@ -2393,9 +5252,27 @@ auto BestClientVisualizer::CVisualizerAnalyzer::RunFft(std::vector<std::complex<
 {
 }
 
+auto BestClientVisualizer::CVisualizerAnalyzer::ResetBandState() -> void
+{
+}
+
+auto BestClientVisualizer::CVisualizerAnalyzer::FadeBandsToSilence(float Factor) -> void
+{
+}
+
 auto BestClientVisualizer::CVisualizerAnalyzer::ResolveMainFftSize(int SampleRate) -> int
 {
 	return int{};
+}
+
+auto BestClientVisualizer::CVisualizerAnalyzer::BandEdgeHz(float T) -> float
+{
+	return float{};
+}
+
+auto BestClientVisualizer::CVisualizerAnalyzer::BandEq(float BandT) -> float
+{
+	return float{};
 }
 
 BestClientVisualizer::CVisualizerAnalyzer::CVisualizerAnalyzer()
@@ -2518,6 +5395,16 @@ auto CVoiceChat::IsClientTalking(int ClientId) const -> bool
 	return bool{};
 }
 
+auto CVoiceChat::IsNameMuted(const char *pName) const -> bool
+{
+	return bool{};
+}
+
+auto CVoiceChat::GetNameVolumePercent(const char *pName) const -> int
+{
+	return int{};
+}
+
 auto CVoiceChat::GetClientVolumePercent(int ClientId) const -> std::optional<int>
 {
 	return std::optional<int>{};
@@ -2611,14 +5498,18 @@ auto CVoiceChat::HasPendingPlaybackAudio() const -> bool
 	return bool{};
 }
 
-auto CVoiceChat::HasRecentVoiceActivity(int64_t Now) const -> bool
+auto CVoiceChat::IsHostLookupPending() const -> bool
 {
 	return bool{};
 }
 
-auto CVoiceChat::OpenNetworking() -> bool
+auto CVoiceChat::ResetFailedHostLookup() -> void
 {
-	return bool{};
+}
+
+auto CVoiceChat::OpenNetworking() -> EVoiceNetOpen
+{
+	return EVoiceNetOpen{};
 }
 
 auto CVoiceChat::OpenSecondaryNetworking() -> bool
@@ -2721,6 +5612,10 @@ auto CVoiceChat::ShouldTransmit() const -> bool
 	return bool{};
 }
 
+auto CVoiceChat::NotifyUnofficialTalkAttempt() -> void
+{
+}
+
 auto CVoiceChat::IsInGameOnlyBlocked() const -> bool
 {
 	return bool{};
@@ -2752,21 +5647,6 @@ auto CVoiceChat::IsEnableYourGroupMode() const -> bool
 }
 
 auto CVoiceChat::IsVoiceTeamAudible(int Team) const -> bool
-{
-	return bool{};
-}
-
-auto CVoiceChat::IsUcTeamOverrideMode() const -> bool
-{
-	return bool{};
-}
-
-auto CVoiceChat::UcTargetVoiceTeam() const -> int
-{
-	return int{};
-}
-
-auto CVoiceChat::IsUcIncludeOwnTeamMode() const -> bool
 {
 	return bool{};
 }
@@ -2836,6 +5716,71 @@ auto CVoiceChat::IsPositionWithinRadiusFilter(vec2 Position) const -> bool
 	return bool{};
 }
 
+auto CVoiceChat::FetchServerList() -> void
+{
+}
+
+auto CVoiceChat::FinishServerList() -> void
+{
+}
+
+auto CVoiceChat::ResetServerListTask() -> void
+{
+}
+
+auto CVoiceChat::StartServerListPings() -> void
+{
+}
+
+auto CVoiceChat::CloseServerListPingSocket() -> void
+{
+}
+
+auto CVoiceChat::LoadMutedNamesFromFile() -> void
+{
+}
+
+auto CVoiceChat::SaveMutedNamesToFile() -> void
+{
+}
+
+auto CVoiceChat::SyncNameLists() -> void
+{
+}
+
+auto CVoiceChat::EffectiveServerAddress() const -> std::string
+{
+	return std::string{};
+}
+
+auto CVoiceChat::EffectiveServerLabel() const -> const char *
+{
+	return "";
+}
+
+auto CVoiceChat::IsManagedServerConfig() const -> bool
+{
+	return bool{};
+}
+
+auto CVoiceChat::CurrentHelloAuthTimestamp() const -> uint64_t
+{
+	return uint64_t{};
+}
+
+auto CVoiceChat::SendModPlayerListReq() -> void
+{
+}
+
+auto CVoiceChat::SendModMuteReq(uint16_t SessionId, bool Mute) -> void
+{
+}
+
+auto CVoiceChat::HasRecentVoiceActivity(int64_t Now) const -> bool
+{
+	return bool{};
+}
+
 auto CVoiceChat::SetPanelActive(bool Active) -> void
 {
 }
@@ -2868,21 +5813,13 @@ auto CVoiceChat::RenderSettingsSection(CUIRect View) -> void
 {
 }
 
+auto CVoiceChat::RenderModSection(CUIRect View) -> void
+{
+}
+
 auto CVoiceChat::SortedPeerIds() const -> std::vector<uint16_t>
 {
 	return std::vector<uint16_t>{};
-}
-
-auto CVoiceChat::FetchServerList() -> void
-{
-}
-
-auto CVoiceChat::FinishServerList() -> void
-{
-}
-
-auto CVoiceChat::ResetServerListTask() -> void
-{
 }
 
 auto CVoiceChat::FetchSoundboardList() -> void
@@ -2972,59 +5909,26 @@ auto CVoiceChat::DeleteLocalVoiceRecordItem(int Index) -> void
 {
 }
 
-auto CVoiceChat::StartServerListPings() -> void
-{
-}
-
-auto CVoiceChat::CloseServerListPingSocket() -> void
-{
-}
-
-auto CVoiceChat::LoadMutedNamesFromFile() -> void
-{
-}
-
-auto CVoiceChat::SaveMutedNamesToFile() -> void
-{
-}
-
-auto CVoiceChat::EffectiveServerAddress() const -> std::string
-{
-	return std::string{};
-}
-
-auto CVoiceChat::EffectiveServerLabel() const -> const char *
-{
-	return "";
-}
-
-auto CVoiceChat::IsManagedServerConfig() const -> bool
-{
-	return bool{};
-}
-
-auto CVoiceChat::CurrentHelloAuthTimestamp() const -> uint64_t
-{
-	return uint64_t{};
-}
-
 auto CVoiceChat::AppendHelloAuthProof(std::vector<uint8_t> &vPacket) const -> void
 {
 }
 
+auto CVoiceChat::IsUcTeamOverrideMode() const -> bool
+{
+	return bool{};
+}
+
+auto CVoiceChat::UcTargetVoiceTeam() const -> int
+{
+	return int{};
+}
+
+auto CVoiceChat::IsUcIncludeOwnTeamMode() const -> bool
+{
+	return bool{};
+}
+
 auto CVoiceChat::SendModAuthReq() -> void
-{
-}
-
-auto CVoiceChat::SendModPlayerListReq() -> void
-{
-}
-
-auto CVoiceChat::SendModMuteReq(uint16_t SessionId, bool Mute) -> void
-{
-}
-
-auto CVoiceChat::RenderModSection(CUIRect View) -> void
 {
 }
 
@@ -3068,45 +5972,158 @@ auto CVoiceChat::ConRecordVoiceStop(IConsole::IResult *pResult, void *pUserData)
 {
 }
 
-auto CMenus::AssetsEditorClearAssets() -> void
+auto CVoteMapPreview::Update(CGameClient *pClient, const char *pDescription, const char *pReason) -> void
 {
 }
 
-auto CMenus::AssetsEditorReloadAssets() -> void
-{
-}
-
-auto CMenus::AssetsEditorReloadAssetsImagesOnly() -> void
-{
-}
-
-auto CMenus::AssetsEditorResetPartSlots() -> void
-{
-}
-
-auto CMenus::AssetsEditorEnsureDefaultExportNames() -> void
-{
-}
-
-auto CMenus::AssetsEditorSyncExportNameFromType() -> void
-{
-}
-
-auto CMenus::AssetsEditorCommitExportNameForType() -> void
-{
-}
-
-auto CMenus::AssetsEditorValidateRequiredSlotsForType(int Type) -> void
-{
-}
-
-auto CMenus::AssetsEditorBuildFamilyKey(int Type, const CDataSprite *pSprite, char *pOut, int OutSize) -> void
-{
-}
-
-auto CMenus::AssetsEditorCopyRectScaledNearest(CImageInfo &Dst, const CImageInfo &Src, int DstX, int DstY, int DstW, int DstH, int SrcX, int SrcY, int SrcW, int SrcH) -> bool
+auto CVoteMapPreview::ParseDescription(const char *pDescription, const char *pReason) -> bool
 {
 	return bool{};
+}
+
+auto CVoteMapPreview::Draw(IGraphics *pGraphics, const CUIRect &Rect, int Corners, float Rounding, float Alpha) const -> void
+{
+}
+
+auto CVoteMapPreview::Reset(IGraphics *pGraphics) -> void
+{
+}
+
+auto CVoteMapPreview::Cancel(IGraphics *pGraphics) -> void
+{
+}
+
+auto CVoteMapPreview::Suspend(IGraphics *pGraphics) -> void
+{
+}
+
+auto CVoteMapPreview::Render(CGameClient *pClient, const char *pDescription, const char *pReason, const CUIRect &Rect, int Corners, float Rounding, float Alpha) -> bool
+{
+	return bool{};
+}
+
+auto CWeaponVfx::RenderWeaponLaser(vec2 From, vec2 Pos, ColorRGBA OuterColor, ColorRGBA InnerColor, float TicksBody, float TicksHead, int Type) const -> bool
+{
+	return bool{};
+}
+
+auto CWeaponVfx::RenderRocketTrail(const CProjectileData &Data, float Time, float Curvature, float Speed, float Alpha) -> bool
+{
+	return bool{};
+}
+
+auto CWeaponVfx::TriggerExplosion(vec2 Pos, float Alpha) -> bool
+{
+	return bool{};
+}
+
+auto CWeaponVfx::AddShake(float Intensity, float Duration, vec2 SourcePos) -> void
+{
+}
+
+auto CWeaponVfx::ApplyCameraShake(vec2 &Center) -> void
+{
+}
+
+auto CWeaponVfx::OnInit() -> void
+{
+}
+
+auto CWeaponVfx::OnRender() -> void
+{
+}
+
+auto CWeaponVfx::OnReset() -> void
+{
+}
+
+auto CWeaponVfx::UpdateSimulation(float Dt) -> void
+{
+}
+
+auto CWeaponVfx::RenderActiveVfx() const -> void
+{
+}
+
+auto CWeaponVfx::RenderRocketTrajectory(const vec2 *pPoints, const float *pAlphas, int NumPoints, int Mode, float Power) -> void
+{
+}
+
+auto CWeaponVfx::RenderExplosion(vec2 Pos, const ColorRGBA &Color, int Mode, float Power) -> void
+{
+}
+
+auto CWeaponVfx::TriggerNukeExplosion(vec2 Pos, const ColorRGBA &Color, float Scale, int StackLevel) -> void
+{
+}
+
+auto CWeaponVfx::TriggerBombExplosion(vec2 Pos, const ColorRGBA &Color, float Scale) -> void
+{
+}
+
+auto CWeaponVfx::TriggerNuclearMushroom(vec2 Pos, const ColorRGBA &Color, float Scale) -> void
+{
+}
+
+auto CWeaponVfx::TriggerBlackHoleSingularity(vec2 Pos, const ColorRGBA &Color, float Scale) -> void
+{
+}
+
+auto CWeaponVfx::TriggerQuasarHyperBlast(vec2 Pos, const ColorRGBA &Color, float Scale) -> void
+{
+}
+
+auto CWeaponVfx::CancelLowerTierVfx(vec2 Pos, int NewStackLevel, float Radius) -> void
+{
+}
+
+auto CWeaponVfx::RenderLaser(vec2 From, vec2 Pos, const ColorRGBA &OuterColor, const ColorRGBA &InnerColor, float WidthScale, float TicksHead, int Mode, float Power) const -> void
+{
+}
+
+auto CWeaponVfx::RenderImpactStar(vec2 Pos, const ColorRGBA &Color, float Scale, float TicksHead) const -> void
+{
+}
+
+auto CWeaponVfx::RenderLaserRings(vec2 Pos, const ColorRGBA &Color, float Power, float TicksHead, int Mode) const -> void
+{
+}
+
+auto CWeaponVfx::CreateShockwave(vec2 Pos, float MaxRadius , float Duration , const ColorRGBA &Color) -> void
+{
+}
+
+auto CMenus::LoadEntitiesPreview(const char *pName) -> IGraphics::CTextureHandle
+{
+	return IGraphics::CTextureHandle{};
+}
+
+auto CMenus::AssetsEditorResolvePath(int Category, const char *pName, char *pOut, int OutSize) const -> bool
+{
+	return bool{};
+}
+
+auto CMenus::AssetsEditorLoadImage(int Category, const char *pName, SAssetsEditorImage &Out) -> bool
+{
+	return bool{};
+}
+
+auto CMenus::AssetsEditorRebuildSlots(int Side) -> void
+{
+}
+
+auto CMenus::AssetsEditorAssignPickedAsset(int Side, int Category, const char *pName) -> bool
+{
+	return bool{};
+}
+
+auto CMenus::AssetsEditorCopyScaled(CImageInfo &Dst, const CImageInfo &Src, int DstX, int DstY, int DstW, int DstH, int SrcX, int SrcY, int SrcW, int SrcH) const -> bool
+{
+	return bool{};
+}
+
+auto CMenus::AssetsEditorColorize(CImageInfo &Image, int X, int Y, int W, int H, const SAssetsEditorPartSlot &Slot) const -> void
+{
 }
 
 auto CMenus::AssetsEditorComposeImage(CImageInfo &OutputImage) -> bool
@@ -3117,6 +6134,10 @@ auto CMenus::AssetsEditorComposeImage(CImageInfo &OutputImage) -> bool
 auto CMenus::AssetsEditorExport() -> bool
 {
 	return bool{};
+}
+
+auto CMenus::AssetsEditorUpdatePreview() -> void
+{
 }
 
 auto CMenus::AssetsEditorCancelDrag() -> void
@@ -3135,28 +6156,164 @@ auto CMenus::AssetsEditorRenderExitConfirm(const CUIRect &Rect) -> void
 {
 }
 
-auto CMenus::AssetsEditorCollectHoveredCandidates(const CUIRect &Rect, int Type, const std::vector<SAssetsEditorPartSlot> &vSlots, vec2 Mouse, std::vector<int> &vOutCandidates) const -> void
+auto CMenus::AssetsEditorCollectHovered(const CUIRect &Rect, int Category, const std::vector<SAssetsEditorPartSlot> &vSlots, vec2 Mouse, std::vector<int> &vOut) const -> void
 {
 }
 
-auto CMenus::AssetsEditorResolveHoveredSlotWithCycle(const CUIRect &Rect, int Type, const std::vector<SAssetsEditorPartSlot> &vSlots, vec2 Mouse, bool ClickedLmb, int PreferredSlotIndex) -> int
+auto CMenus::AssetsEditorResolveHovered(const CUIRect &Rect, int Category, const std::vector<SAssetsEditorPartSlot> &vSlots, vec2 Mouse, bool ClickedLmb, SAssetsEditorHoverCycle &Cycle, const SAssetsEditorPartSlot *pPreferred) -> int
 {
 	return int{};
 }
 
-auto CMenus::AssetsEditorApplyDrop(int TargetSlotIndex, const char *pDonorName, int SourceSlotIndex, bool ApplyAllSameSize) -> void
+auto CMenus::AssetsEditorApplyDrop(int TargetSlotIndex, int DonorSlotIndex) -> void
 {
 }
 
-auto CMenus::AssetsEditorUpdatePreviewIfDirty() -> void
+auto CMenus::AssetsEditorClearSlotColor(int SlotIndex) -> void
 {
 }
 
-auto CMenus::AssetsEditorRenderCanvas(const CUIRect &Rect, IGraphics::CTextureHandle Texture, int W, int H, int Type, bool ShowGrid, int HighlightSlot) -> void
+auto CMenus::AssetsEditorResetSlot(int SlotIndex) -> void
+{
+}
+
+auto CMenus::AssetsEditorOpenColorPopup(int SlotIndex, float X, float Y) -> void
+{
+}
+
+auto CMenus::AssetsEditorPopupColorEditor(void *pContext, CUIRect View, bool Active) -> CUi::EPopupMenuFunctionResult
+{
+	return CUi::EPopupMenuFunctionResult{};
+}
+
+auto CMenus::AssetsEditorRenderCanvas(const CUIRect &Rect, IGraphics::CTextureHandle Texture, int Width, int Height, int Category, const std::vector<SAssetsEditorPartSlot> &vSlots, int HighlightSlot, bool DropHighlight) -> void
 {
 }
 
 auto CMenus::RenderAssetsEditorScreen(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::FrozenSkinSettingsHeight() -> float
+{
+	return float{};
+}
+
+auto CMenus::RenderFrozenSkinSettings(CUIRect &View) -> void
+{
+}
+
+auto CMenus::RenderClientSideSkinSettings(const CUIRect &View) -> void
+{
+}
+
+auto CMenus::SetBestClientSettingsTab(int Tab) -> void
+{
+}
+
+auto CMenus::GetBestClientSettingsTab() const -> int
+{
+	return int{};
+}
+
+auto CMenus::OpenBestClientFun() -> void
+{
+}
+
+auto CMenus::CloseBestClientFun() -> void
+{
+}
+
+auto CMenus::FinishWelcomeToStylePicker() -> void
+{
+}
+
+auto CMenus::RenderPopupStylePicker(CUIRect Box) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientConfigPresets(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClient(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderAnimatedSkinSettings(CUIRect View) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientVisuals(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::DoTickAmountSlider(int *pValue, const CUIRect *pRect, const char *pLabel, int Min, int Max, int Scale) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientGameplay(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientOthers(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::PopupVoiceModeration(void *pContext, CUIRect View, bool Active) -> CUi::EPopupMenuFunctionResult
+{
+	return CUi::EPopupMenuFunctionResult{};
+}
+
+auto CMenus::RenderSettingsBestClientInfo(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientWeaponGlow(CUIRect &Column) -> void
+{
+}
+
+auto CMenus::DoRocketPreview(const CUIRect *pRect) -> void
+{
+}
+
+auto CMenus::RenderChangelog(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::ReturnToTraining() -> void
+{
+}
+
+auto CMenus::RenderTraining(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientFx(CUIRect &Column, bool HookColumn) -> void
+{
+}
+
+auto CMenus::RenderSettingsBestClientFun(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsNavNewStyle(CUIRect &TabBar) -> void
+{
+}
+
+auto CMenus::RenderSettingsPageAt(CUIRect MainView, int SettingsPage, int TClientTab, int BestClientTab) -> void
+{
+}
+
+auto CMenus::RenderSettingsPage(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsContentNewStyle(CUIRect MainView) -> void
+{
+}
+
+auto CMenus::RenderSettingsContentLegacyStyle(CUIRect MainView) -> void
 {
 }
 

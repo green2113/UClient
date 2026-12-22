@@ -1391,7 +1391,7 @@ void CMenus::RenderSettingsTClientChatBinds(CUIRect MainView)
 	static float s_PrevScrollOffset = 0.0f;
 
 	MainView.HSplitTop(Margin, nullptr, &MainView);
-	SetSettingsLinkContext(SETTINGS_TCLIENT, CUClientSettingsLink::TClientTabToken(s_CurCustomTab));
+	SetSettingsLinkContext(SETTINGS_TCLIENT, CUClientSettingsLink::TClientTabToken(s_CurTClientSettingsTab));
 	MainView.VSplitRight(5.0f, &MainView, nullptr); // Padding for scrollbar
 	MainView.VSplitLeft(5.0f, nullptr, &MainView); // Padding for scrollbar
 

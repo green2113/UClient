@@ -15,6 +15,8 @@
 #include <generated/protocol7.h>
 
 #include <optional>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -84,6 +86,7 @@ public:
 		bool m_BestClientFake = false;
 		bool m_BestClientLight = false;
 		bool m_BestClientEgo = false; // bestclient
+		bool m_UcClient = false;
 
 		// bestclient
 		// skin info 0.6
@@ -148,6 +151,8 @@ public:
 	SHA256_DIGEST m_MapSha256{};
 	char m_aMapUrl[512]{};
 	// bestclient
+	int m_NumUcClientPlayers = 0;
+	bool m_HasUcClientPlayers = false;
 
 	static int EstimateLatency(int Loc1, int Loc2);
 	static bool ParseLocation(int *pResult, const char *pString);
@@ -325,6 +330,7 @@ public:
 		SORT_FAVORITES,
 		// bestclient
 		SORT_NUMBESTCLIENT,
+		SORT_NUMUCLIENT,
 		SORT_NUMRUSHIE,
 		// bestclient
 	};
@@ -435,6 +441,7 @@ public:
 	virtual const char *GetTutorialServer() = 0;
 	// bestclient
 	virtual void SetBestClientPlayers(const std::vector<CBestClientPlayerEntry> &vPlayers) = 0;
+	virtual void SetUcClientPlayers(const std::unordered_map<std::string, std::unordered_set<std::string>> &UcPlayersByServer) = 0;
 	// bestclient
 };
 

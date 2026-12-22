@@ -323,7 +323,7 @@ void CClientIndicator::OnReset()
 	const int ClientState = Client()->State();
 	const bool MapReload = ClientState == IClient::STATE_ONLINE || ClientState == IClient::STATE_LOADING;
 
-	if(MapReload && (IsUcPresenceUdpEnabled() || g_Config.m_BcClientIndicator))
+	if(MapReload && (IsUcPresenceUdpEnabled() || true))
 	{
 		ResetPresenceStateForMapReload();
 		return;
@@ -471,7 +471,7 @@ void CClientIndicator::OnStateChange(int NewState, int OldState)
 	else if(NewState == IClient::STATE_ONLINE)
 	{
 		DebugLog("state -> online, refreshing token/browser cache");
-		if(g_Config.m_BcClientIndicator)
+		if(true)
 		{
 			RefreshBrowserCache(false);
 			RefreshToken(false);
@@ -497,10 +497,7 @@ bool CClientIndicator::IsPlayerBestClient(int ClientId) const
 	return false;
 #else
 	const CGameClient *pGameClient = GameClient();
-	if(pGameClient && pGameClient->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_OTHERS_CLIENT_INDICATOR))
-		return false;
-
-	if(Client()->State() != IClient::STATE_ONLINE || !g_Config.m_BcClientIndicator)
+	if(Client()->State() != IClient::STATE_ONLINE || !true)
 		return false;
 	for(const int LocalId : GameClient()->m_aLocalIds)
 	{
@@ -525,9 +522,8 @@ bool CClientIndicator::IsPlayerBestClient(int ClientId) const
 		return false;
 
 	const CServerInfo &Info = pCurrentServer->m_Info;
-	for(int Index = 0; Index < minimum(Info.m_NumReceivedClients, (int)MAX_CLIENTS); ++Index)
+	for(const auto &Client : Info.m_vClients)
 	{
-		const CServerInfo::CClient &Client = Info.m_aClients[Index];
 		if(Client.m_BestClient && str_comp(Client.m_aName, pPlayerName) == 0)
 			return true;
 	}
@@ -543,10 +539,7 @@ bool CClientIndicator::IsPlayerDeveloper(int ClientId) const
 	return false;
 #else
 	const CGameClient *pGameClient = GameClient();
-	if(pGameClient && pGameClient->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_OTHERS_CLIENT_INDICATOR))
-		return false;
-
-	if(Client()->State() != IClient::STATE_ONLINE || !g_Config.m_BcClientIndicator)
+	if(Client()->State() != IClient::STATE_ONLINE || !true)
 		return false;
 	if(m_DeveloperClientIds.find(ClientId) != m_DeveloperClientIds.end())
 		return true;
@@ -565,9 +558,8 @@ bool CClientIndicator::IsPlayerDeveloper(int ClientId) const
 		return false;
 
 	const CServerInfo &Info = pCurrentServer->m_Info;
-	for(int Index = 0; Index < minimum(Info.m_NumReceivedClients, (int)MAX_CLIENTS); ++Index)
+	for(const auto &Client : Info.m_vClients)
 	{
-		const CServerInfo::CClient &Client = Info.m_aClients[Index];
 		if(Client.m_BestClientDeveloper && str_comp(Client.m_aName, pPlayerName) == 0)
 			return true;
 	}
@@ -587,10 +579,7 @@ bool CClientIndicator::GetPlayerVersionLabel(int ClientId, char *pVersion, int V
 	return false;
 #else
 	const CGameClient *pGameClient = GameClient();
-	if(pGameClient && pGameClient->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_OTHERS_CLIENT_INDICATOR))
-		return false;
-
-	if(Client()->State() != IClient::STATE_ONLINE || !g_Config.m_BcClientIndicator)
+	if(Client()->State() != IClient::STATE_ONLINE || !true)
 		return false;
 
 	for(const int LocalId : GameClient()->m_aLocalIds)
@@ -633,7 +622,7 @@ void CClientIndicator::RefreshBrowserCache(bool Force)
 	(void)Force;
 	return;
 #endif
-	if(g_Config.m_BcClientIndicator == 0)
+	if(false)
 		return;
 	NormalizeBestClientIndicatorConfig();
 	if(g_Config.m_BcClientIndicatorBrowserUrl[0] == '\0')
@@ -657,7 +646,7 @@ void CClientIndicator::RefreshBrowserCache(bool Force)
 	m_pBrowserTask->IpResolve(IPRESOLVE::V4);
 	// The indicator web endpoint is deployed with a self-signed certificate by default.
 	m_pBrowserTask->VerifyPeer(false);
-	m_pBrowserTask->CloseConnection(true);
+	m_pBrowserTask->Abort();
 	m_pBrowserTask->LogProgress(HTTPLOG::FAILURE);
 	DebugLogF("starting browser request url=%s", g_Config.m_BcClientIndicatorBrowserUrl);
 	m_LastBrowserRefreshTick = time_get();
@@ -670,7 +659,7 @@ void CClientIndicator::RefreshToken(bool Force)
 	(void)Force;
 	return;
 #endif
-	if(g_Config.m_BcClientIndicator == 0 || g_Config.m_BcClientIndicatorSendInfo == 0)
+	if(false || g_Config.m_BcClientIndicatorSendInfo == 0)
 		return;
 	NormalizeBestClientIndicatorConfig();
 	if(g_Config.m_BcClientIndicatorTokenUrl[0] == '\0')
@@ -694,7 +683,7 @@ void CClientIndicator::RefreshToken(bool Force)
 	m_pTokenTask->IpResolve(IPRESOLVE::V4);
 	// Keep token bootstrap aligned with the self-signed indicator deployment.
 	m_pTokenTask->VerifyPeer(false);
-	m_pTokenTask->CloseConnection(true);
+	m_pTokenTask->Abort();
 	m_pTokenTask->LogProgress(HTTPLOG::FAILURE);
 	DebugLogF("starting token request url=%s", g_Config.m_BcClientIndicatorTokenUrl);
 	m_LastTokenRefreshTick = time_get();
@@ -1838,11 +1827,10 @@ void CClientIndicator::PruneStaleRemoteCursors()
 
 void CClientIndicator::RenderLiveCursorIndicatorPill(const char *pText, const ColorRGBA &DotColor)
 {
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 
 	const CUIRect Screen = *Ui()->Screen();
-	Graphics()->MapScreen(Screen.x, Screen.y, Screen.w, Screen.h);
+	Graphics()->MapScreen(CScreenRect(Screen.x, Screen.y, Screen.w, Screen.h));
 
 	const float FontSize = 8.0f;
 	const float PadX = 6.0f;
@@ -1872,7 +1860,7 @@ void CClientIndicator::RenderLiveCursorIndicatorPill(const char *pText, const Co
 	TextRender()->Text(Pill.x + PadX + DotR * 2.0f + DotGap, Pill.y + PadY, FontSize, pText, -1.0f);
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 
-	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CClientIndicator::RenderLiveCursorSharingIndicator()
@@ -1907,13 +1895,11 @@ void CClientIndicator::OnRender()
 
 	// Map the screen to the game world at the current camera/zoom so world-absolute cursor
 	// positions land at the correct spot on the shared map.
-	float ScreenX0, ScreenY0, ScreenX1, ScreenY1;
-	Graphics()->GetScreen(&ScreenX0, &ScreenY0, &ScreenX1, &ScreenY1);
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 
 	const vec2 Center = GameClient()->m_Camera.m_Center;
-	float aPoints[4];
-	Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom, aPoints);
-	Graphics()->MapScreen(aPoints[0], aPoints[1], aPoints[2], aPoints[3]);
+	const CScreenRect WorldScreen = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
+	Graphics()->MapScreen(WorldScreen);
 
 	const float Scale = maximum(1, g_Config.m_TcCursorScale) / 100.0f;
 	float ScaleX = 1.0f, ScaleY = 1.0f;
@@ -1971,7 +1957,7 @@ void CClientIndicator::OnRender()
 		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
 	}
 
-	Graphics()->MapScreen(ScreenX0, ScreenY0, ScreenX1, ScreenY1);
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CClientIndicator::PresenceHttpPlayerId(char *pBuffer, int BufferSize) const
@@ -3129,9 +3115,8 @@ bool CClientIndicator::IsPlayerUClient(int ClientId) const
 		return StoreResult(false);
 
 	const CServerInfo &Info = pCurrentServer->m_Info;
-	for(int Index = 0; Index < minimum(Info.m_NumReceivedClients, (int)MAX_CLIENTS); ++Index)
+	for(const auto &ClientInfo : Info.m_vClients)
 	{
-		const CServerInfo::CClient &ClientInfo = Info.m_aClients[Index];
 		if(ClientInfo.m_UcClient && str_comp(ClientInfo.m_aName, pPlayerName) == 0)
 			return StoreResult(true);
 	}
@@ -3260,8 +3245,8 @@ bool CClientIndicator::IsBrowserSnapshotEnabled() const
 	return false;
 #else
 	const CGameClient *pGameClient = GameClient();
-	return g_Config.m_BcClientIndicator != 0 &&
-	       (!pGameClient || !pGameClient->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_OTHERS_CLIENT_INDICATOR));
+	return true &&
+	       true;
 #endif
 }
 
@@ -3271,9 +3256,9 @@ bool CClientIndicator::IsPresenceEnabled() const
 	return false;
 #else
 	const CGameClient *pGameClient = GameClient();
-	return g_Config.m_BcClientIndicator != 0 &&
+	return true &&
 	       Client()->State() == IClient::STATE_ONLINE &&
-	       (!pGameClient || !pGameClient->m_BestClient.IsComponentDisabled(CBestClient::COMPONENT_OTHERS_CLIENT_INDICATOR));
+	       true;
 #endif
 }
 
@@ -3338,4 +3323,55 @@ void CClientIndicator::SetPresenceBlockReason(const char *pReason)
 void CClientIndicator::ClearPresenceBlockReason()
 {
 	m_LastPresenceBlockReason.clear();
+}
+
+bool CClientIndicator::IsPlayerFakeVersion(int ClientId) const
+{
+	if(!IsPlayerBestClient(ClientId))
+		return false;
+	const char *pPlayerName = PlayerNameForClient(ClientId);
+	if(pPlayerName[0] == '\0')
+		return false;
+	char aServerAddress[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aServerAddress, sizeof(aServerAddress), true);
+	bool BrowserFake = false;
+	if(m_BrowserCache.HasPlayer(aServerAddress, pPlayerName, nullptr, &BrowserFake) && BrowserFake)
+		return true;
+	const IServerBrowser::CServerEntry *pCurrentServer = ServerBrowser()->Find(Client()->ServerAddress());
+	if(!pCurrentServer)
+		return false;
+	for(const auto &ClientInfo : pCurrentServer->m_Info.m_vClients)
+	{
+		if(ClientInfo.m_BestClientFake && str_comp(ClientInfo.m_aName, pPlayerName) == 0)
+			return true;
+	}
+	return false;
+}
+
+bool CClientIndicator::IsPlayerLightEdition(int ClientId) const
+{
+	if(Client()->State() != IClient::STATE_ONLINE)
+		return false;
+	const char *pPlayerName = PlayerNameForClient(ClientId);
+	if(pPlayerName[0] == '\0')
+		return false;
+	char aServerAddress[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Client()->ServerAddress(), aServerAddress, sizeof(aServerAddress), true);
+	bool BrowserLight = false;
+	if(m_BrowserCache.HasPlayer(aServerAddress, pPlayerName, nullptr, nullptr, &BrowserLight) && BrowserLight)
+		return true;
+	const IServerBrowser::CServerEntry *pCurrentServer = ServerBrowser()->Find(Client()->ServerAddress());
+	if(!pCurrentServer)
+		return false;
+	for(const auto &ClientInfo : pCurrentServer->m_Info.m_vClients)
+	{
+		if(ClientInfo.m_BestClientLight && str_comp(ClientInfo.m_aName, pPlayerName) == 0)
+			return true;
+	}
+	return false;
+}
+
+bool CClientIndicator::IsBrowserCacheRefreshing() const
+{
+	return m_pBrowserTask != nullptr;
 }

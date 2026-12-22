@@ -23,6 +23,8 @@
 #include <game/client/components/bestclient/bestclient.h>
 // bestclient
 
+#include <generated/client_data.h>
+
 #include <game/client/animstate.h>
 #include <game/client/components/bestclient/clientindicator/version_label.h>
 #include <game/client/components/countryflags.h>
@@ -41,6 +43,33 @@
 static constexpr ColorRGBA HIGHLIGHTED_TEXT_COLOR = ColorRGBA(0.4f, 0.4f, 1.0f, 1.0f);
 
 // bestclient
+
+static void RenderBestClientIcon(IGraphics *pGraphics, const CUIRect &Rect, ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), bool Developer = false)
+{
+	pGraphics->TextureSet(g_pData->m_aImages[Developer ? IMAGE_BCDEVICON : IMAGE_BCICON].m_Id);
+	pGraphics->QuadsBegin();
+	pGraphics->SetColor(Color);
+	pGraphics->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
+	const IGraphics::CQuadItem Quad(Rect.x, Rect.y, Rect.w, Rect.h);
+	pGraphics->QuadsDrawTL(&Quad, 1);
+	pGraphics->QuadsEnd();
+	pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+static void RenderUcClientIcon(IGraphics *pGraphics, const IGraphics::CTextureHandle &Texture, const CUIRect &Rect, ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f))
+{
+	if(!Texture.IsValid())
+		return;
+	pGraphics->TextureSet(Texture);
+	pGraphics->QuadsBegin();
+	pGraphics->SetColor(Color);
+	pGraphics->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
+	const IGraphics::CQuadItem Quad(Rect.x, Rect.y, Rect.w, Rect.h);
+	pGraphics->QuadsDrawTL(&Quad, 1);
+	pGraphics->QuadsEnd();
+	pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 static CUIRect CenterSquareIcon(const CUIRect &Rect, float Margin)
 {
 	CUIRect Icon = Rect;
@@ -2112,7 +2141,7 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 						return false;
 					for(int ClientIndex = 0; ClientIndex < Friend.ServerInfo()->m_NumClients; ++ClientIndex)
 					{
-						const auto &Client = Friend.ServerInfo()->m_aClients[ClientIndex];
+						const auto &Client = Friend.ServerInfo()->m_vClients[ClientIndex];
 						if(!Client.m_UcClient)
 							continue;
 						if(Friend.Name()[0] != '\0')
@@ -2155,7 +2184,7 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 						return false;
 					for(int ClientIndex = 0; ClientIndex < Friend.ServerInfo()->m_NumClients; ++ClientIndex)
 					{
-						const auto &Client = Friend.ServerInfo()->m_aClients[ClientIndex];
+						const auto &Client = Friend.ServerInfo()->m_vClients[ClientIndex];
 						if(!Client.m_BestClient)
 							continue;
 						if(Friend.Name()[0] != '\0')

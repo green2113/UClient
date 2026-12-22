@@ -334,6 +334,9 @@ void CUi::SSelectionPopupContext::Reset()
 	// bestclient
 	m_OpenUpward = false;
 	// bestclient
+	m_UsesEntryIcons = false;
+	m_EntryIconTexture = IGraphics::CTextureHandle();
+	m_vEntryIcons.clear();
 }
 
 CUi::EPopupMenuFunctionResult CUi::PopupSelection(void *pContext, CUIRect View, bool Active)
@@ -374,10 +377,27 @@ CUi::EPopupMenuFunctionResult CUi::PopupSelection(void *pContext, CUIRect View, 
 		View.HSplitTop(pSelectionPopup->m_EntryHeight, &Slot, &View);
 		if(pScrollRegion->AddRect(Slot))
 		{
-			if(pUI->DoButton_PopupMenu(&pSelectionPopup->m_vButtonContainers[Index], Entry.c_str(), &Slot, pSelectionPopup->m_FontSize, TEXTALIGN_ML, pSelectionPopup->m_EntryPadding, pSelectionPopup->m_TransparentButtons))
+			CUIRect ButtonRect = Slot;
+			CUIRect IconRect = {0.0f, 0.0f, 0.0f, 0.0f};
+			if(pSelectionPopup->m_UsesEntryIcons)
+				ButtonRect.VSplitLeft(Slot.h, &IconRect, &ButtonRect);
+
+			if(pUI->DoButton_PopupMenu(&pSelectionPopup->m_vButtonContainers[Index], Entry.c_str(), &ButtonRect, pSelectionPopup->m_FontSize, TEXTALIGN_ML, pSelectionPopup->m_EntryPadding, pSelectionPopup->m_TransparentButtons))
 			{
 				pSelectionPopup->m_pSelection = &Entry;
 				pSelectionPopup->m_SelectionIndex = Index;
+			}
+
+			if(pSelectionPopup->m_UsesEntryIcons && Index < pSelectionPopup->m_vEntryIcons.size() && pSelectionPopup->m_vEntryIcons[Index] && pSelectionPopup->m_EntryIconTexture.IsValid())
+			{
+				CUIRect Icon;
+				IconRect.Margin(1.0f, &Icon);
+				pUI->Graphics()->TextureSet(pSelectionPopup->m_EntryIconTexture);
+				pUI->Graphics()->QuadsBegin();
+				pUI->Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				IGraphics::CQuadItem QuadItem(Icon.x, Icon.y, Icon.w, Icon.h);
+				pUI->Graphics()->QuadsDrawTL(&QuadItem, 1);
+				pUI->Graphics()->QuadsEnd();
 			}
 		}
 		++Index;
@@ -425,6 +445,18 @@ void CUi::ShowPopupSelection(float X, float Y, SSelectionPopupContext *pContext)
 int CUi::DoDropDown(CUIRect *pRect, int CurSelection, const char **pStrs, int Num, SDropDownState &State)
 {
 	return DoDropDown(pRect, CurSelection, pStrs, Num, State, false);
+}
+
+int CUi::DoDropDown(CUIRect *pRect, int CurSelection, const char **pStrs, int Num, SDropDownState &State, const bool *pEntryIcons, IGraphics::CTextureHandle EntryIconTexture)
+{
+	const int Result = DoDropDown(pRect, CurSelection, pStrs, Num, State, false);
+	if(pEntryIcons != nullptr)
+	{
+		State.m_SelectionPopupContext.m_UsesEntryIcons = true;
+		State.m_SelectionPopupContext.m_EntryIconTexture = EntryIconTexture;
+		State.m_SelectionPopupContext.m_vEntryIcons.assign(pEntryIcons, pEntryIcons + Num);
+	}
+	return Result;
 }
 
 int CUi::DoDropDown(CUIRect *pRect, int CurSelection, const char **pStrs, int Num, SDropDownState &State, bool OpenUpward)

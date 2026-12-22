@@ -354,7 +354,6 @@ CHudEditor::SModuleVisual CHudEditor::GetModuleVisual(HudLayout::EModule Module)
 		break;
 	case HudLayout::MODULE_NOTIFY_BACK:
 		Visual.m_Rect = GameClient()->m_Hud.GetNotifyWhenBackHudEditorRect();
-		Visual.m_Rounding = 2.0f;
 		break;
 	case HudLayout::MODULE_FINISH_PREDICTION:
 		Visual.m_Rect = GameClient()->m_FinishPrediction.GetHudEditorRect();

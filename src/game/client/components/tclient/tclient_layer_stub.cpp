@@ -404,7 +404,8 @@ auto CScripting::OnConsoleInit() -> void
 
 CProfile::CProfile(int BodyColor, int FeetColor, int CountryFlag, int Emote, const char *pSkinName, const char *pName, const char *pClan,
 		const char *pAssetEntities , const char *pAssetGame , const char *pAssetParticles ,
-		const char *pAssetHud , const char *pAssetExtras , const char *pAssetCursor , const char *pAssetArrow)
+		const char *pAssetHud , const char *pAssetExtras , const char *pAssetCursor , const char *pAssetArrow ,
+		const char *pAssetEmoticons , const char *pAssetAudio)
 {
 }
 
@@ -418,7 +419,8 @@ auto CSkinProfiles::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUs
 
 auto CSkinProfiles::AddProfile(int BodyColor, int FeetColor, int CountryFlag, int Emote, const char *pSkinName, const char *pName, const char *pClan,
 		const char *pAssetEntities , const char *pAssetGame , const char *pAssetParticles ,
-		const char *pAssetHud , const char *pAssetExtras , const char *pAssetCursor , const char *pAssetArrow) -> void
+		const char *pAssetHud , const char *pAssetExtras , const char *pAssetCursor , const char *pAssetArrow ,
+		const char *pAssetEmoticons , const char *pAssetAudio) -> void
 {
 }
 
@@ -674,7 +676,7 @@ auto CTClient::NeedUpdate() -> bool
 	return bool{};
 }
 
-auto CTClient::RenderMiniVoteHud() -> void
+auto CTClient::RenderMiniVoteHud(bool Preview) -> void
 {
 }
 
@@ -710,6 +712,10 @@ auto CTrails::ClearHistory(int ClientId) -> void
 auto CTrails::ShouldPredictPlayer(int ClientId) -> bool
 {
 	return bool{};
+}
+
+auto CWarList::CheckHarvestJob() -> void
+{
 }
 
 auto CWarList::ConNameIndex(IConsole::IResult *pResult, void *pUserData) -> void
@@ -792,6 +798,18 @@ auto CWarList::OnNewSnapshot() -> void
 {
 }
 
+auto CWarList::OnRender() -> void
+{
+}
+
+auto CWarList::OnShutdown() -> void
+{
+}
+
+auto CWarList::OnReset() -> void
+{
+}
+
 auto CWarList::OnConsoleInit() -> void
 {
 }
@@ -804,7 +822,7 @@ auto CWarList::UpdateWarEntry(int Index, const char *pName, const char *pClan, c
 {
 }
 
-auto CWarList::UpsertWarType(int Index, const char *pType, ColorRGBA Color, bool UseGradient , ColorRGBA Color2) -> void
+auto CWarList::UpsertWarType(int Index, const char *pType, ColorRGBA Color) -> void
 {
 }
 
@@ -820,7 +838,7 @@ auto CWarList::AddWarEntry(const char *pName, const char *pClan, const char *pRe
 {
 }
 
-auto CWarList::AddWarType(const char *pType, ColorRGBA Color, bool UseGradient , ColorRGBA Color2) -> void
+auto CWarList::AddWarType(const char *pType, ColorRGBA Color) -> void
 {
 }
 
@@ -863,16 +881,6 @@ auto CWarList::GetClanColor(int ClientId) -> ColorRGBA
 	return ColorRGBA{};
 }
 
-auto CWarList::BuildGradientColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2) -> std::vector<STextColorSplit>
-{
-	return std::vector<STextColorSplit>{};
-}
-
-auto CWarList::BuildAnimatedGradientColorSplits(const char *pText, const ColorRGBA &Color1, const ColorRGBA &Color2, float Phase) -> std::vector<STextColorSplit>
-{
-	return std::vector<STextColorSplit>{};
-}
-
 auto CWarList::GetAnyWar(int ClientId) -> bool
 {
 	return bool{};
@@ -910,6 +918,15 @@ auto CWarList::FindWarType(const char *pType) -> CWarType *
 auto CWarList::FindWarEntry(const char *pName, const char *pClan, const char *pType) -> CWarEntry *
 {
 	return nullptr;
+}
+
+auto CMenus::SetTClientSettingsTab(int Tab) -> void
+{
+}
+
+auto CMenus::GetTClientSettingsTab() const -> int
+{
+	return int{};
 }
 
 auto CMenus::DoLine_KeyReader(CUIRect &View, CButtonContainer &ReaderButton, CButtonContainer &ClearButton, const char *pName, const char *pCommand) -> bool

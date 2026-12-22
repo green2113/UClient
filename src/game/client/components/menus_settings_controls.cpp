@@ -918,7 +918,7 @@ void CMenusSettingsControls::DoVisualKey(CUIRect Cell, int Key, const char *pLab
 	const bool Hovered = Ui()->HotItem() == pId;
 
 	// Click opens the edit popup (only when no popup is currently open).
-	if(!Ui()->IsPopupOpen() && Ui()->DoButtonLogic(pId, 0, &Cell, BUTTONFLAG_LEFT, CUi::EButtonSoundType::BUTTON))
+	if(!Ui()->IsPopupOpen() && Ui()->DoButtonLogic(pId, 0, &Cell, BUTTONFLAG_LEFT))
 	{
 		m_BindEditKey = Key;
 		m_BindEditModifier = m_VisualModifierMask;
@@ -1298,12 +1298,10 @@ CUi::EPopupMenuFunctionResult CMenusSettingsControls::PopupBindEdit(void *pConte
 	}
 
 	// Scrollable list of predefined actions.
-	vec2 ScrollOffset(0.0f, 0.0f);
 	CScrollRegionParams ScrollParams;
 	ScrollParams.m_ScrollUnit = 3.0f * 20.0f;
-	pThis->m_BindEditScrollRegion.Begin(&View, &ScrollOffset, &ScrollParams);
+	pThis->m_BindEditScrollRegion.Begin(&View, &ScrollParams);
 	CUIRect ListView = View;
-	ListView.y += ScrollOffset.y;
 
 	pThis->m_vBindEditPresetButtons.resize(pThis->m_vBindOptions.size());
 	for(size_t i = 0; i < pThis->m_vBindOptions.size(); i++)

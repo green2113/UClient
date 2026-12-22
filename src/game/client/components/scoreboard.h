@@ -10,6 +10,8 @@
 #include <game/client/ui.h>
 #include <game/client/ui_rect.h>
 
+#include <vector>
+
 class CScoreboard : public CComponent
 {
 	struct CScoreboardRenderState
@@ -39,9 +41,20 @@ class CScoreboard : public CComponent
 	bool m_Active;
 
 	IGraphics::CTextureHandle m_DeadTeeTexture;
+	IGraphics::CTextureHandle m_UcLogoTexture;
 
 	std::optional<vec2> m_LastMousePos;
 	bool m_MouseUnlocked = false;
+
+	struct SSwapRequest
+	{
+		char m_aName[MAX_NAME_LENGTH] = "";
+		int64_t m_ReceivedAt = 0;
+		int64_t m_ReadyAt = 0;
+	};
+	std::vector<SSwapRequest> m_vSwapRequests;
+	void RemoveSwapRequest(const char *pName);
+	int SwapRequestState(const char *pName) const;
 
 	void SetUiMousePos(vec2 Pos);
 	void LockMouse();
@@ -136,6 +149,7 @@ public:
 	void OnConsoleInit() override;
 	void OnInit() override;
 	void OnReset() override;
+	void OnMessage(int MsgType, void *pRawMsg) override;
 	void OnShutdown() override;
 	void OnWindowResize() override;
 	void OnRender() override;
@@ -148,6 +162,7 @@ public:
 	bool IsShown() const;
 	void ResetTexts();
 	bool IsMouseUnlocked() const { return IsActive() && m_MouseUnlocked; }
+	void OnServerSwapMessage(const char *pMessage);
 	// bestclient
 };
 

@@ -5,34 +5,6 @@
 
 #include <algorithm>
 
-template<typename T>
-static constexpr T minimum(T a, T b)
-{
-	return (std::min)(a, b);
-}
-
-template<typename T>
-static constexpr T maximum(T a, T b)
-{
-	return (std::max)(a, b);
-}
-
-template<typename T>
-static constexpr T minimum(T a, T b, T c)
-{
-	return (std::min)(a, (std::min)(b, c));
-}
-
-template<typename T>
-static constexpr T maximum(T a, T b, T c)
-{
-	return (std::max)(a, (std::max)(b, c));
-}
-
-#include <array>
-#include <cmath>
-#include <cstring>
-
 namespace BestClientVisualizer
 {
 

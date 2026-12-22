@@ -12,6 +12,8 @@
 #include <game/client/render.h>
 #include <game/client/ui_rect.h> // bestclient
 
+#include <vector>
+
 struct SScoreInfo
 {
 	SScoreInfo()
@@ -125,6 +127,8 @@ class CHud : public CComponent
 	void RenderLocalTime(bool ForcePreview = false); // bestclient
 	void RenderFrozenHud(bool ForcePreview = false); // bestclient
 	void RenderNotifyLast(bool ForcePreview = false); // bestclient
+	void RenderNotifyWhenBack(bool ForcePreview = false);
+	void RenderDebugRaceProgress();
 
 	static constexpr float MOVEMENT_INFORMATION_LINE_HEIGHT = 8.0f;
 
@@ -167,6 +171,9 @@ public:
 	void RenderFrozenHudPreview() { RenderFrozenHud(true); }
 	CUIRect GetNotifyLastHudEditorRect() const { return GetNotifyLastRect(true); }
 	void RenderNotifyLastPreview() { RenderNotifyLast(true); }
+	CUIRect GetNotifyWhenBackRect(bool ForcePreview = false) const;
+	CUIRect GetNotifyWhenBackHudEditorRect() const { return GetNotifyWhenBackRect(true); }
+	void RenderNotifyWhenBackPreview() { RenderNotifyWhenBack(true); }
 	// bestclient
 	float GetPlayerRecordSeconds(int Dummy) const { return m_aPlayerRecord[Dummy]; }
 	// bestclient
@@ -179,6 +186,46 @@ public:
 private:
 	void RenderRecord();
 	void RenderDDRaceEffects();
+	bool RebuildFinishPredictionPathData() const;
+	bool EnsureFinishPredictionPathData() const;
+	float GetFinishPredictionDistanceAtPos(vec2 Pos) const;
+	float GetRacePathFromStartAtPos(vec2 Pos) const;
+	float GetRacePathProgressAtPos(vec2 Pos) const;
+	bool IsRacePathTileIndex(int Index) const;
+	float SampleRacePathDistanceField(const std::vector<int> &vDistances, vec2 Pos, bool RequireRacePath = false) const;
+	bool GetRacePathPosForClient(int ClientId, vec2 &Pos) const;
+	bool GetRacePathFromStartForClient(int ClientId, float &Distance) const;
+	bool GetRacePathProgressForClient(int ClientId, float &Progress) const;
+	bool GetRacePathDistanceForClient(int ClientId, float &Distance) const;
+	float GetFinishPredictionStartDistance() const;
+	void ResetFinishPredictionState(bool ClearFinishedRace = true) const;
+	bool GetDebugRaceProgress(float &Progress) const;
+	int m_aBackNotifyFreezeOrder[MAX_CLIENTS] = {};
+	int m_BackNotifyFreezeSeq = 0;
+	mutable std::vector<int> m_vFinishPredictionDistances;
+	mutable std::vector<int> m_vRacePathToFinishDistances;
+	mutable std::vector<int> m_vFinishPredictionFromStartDistances;
+	mutable std::vector<unsigned char> m_vFinishPredictionPassable;
+	mutable std::vector<ivec2> m_vFinishPredictionStartTiles;
+	mutable std::vector<ivec2> m_vFinishPredictionFinishTiles;
+	mutable int m_FinishPredictionMapWidth = 0;
+	mutable int m_FinishPredictionMapHeight = 0;
+	mutable int m_FinishPredictionFreezePenalty = 0;
+	mutable int m_FinishPredictionRaceLength = -1;
+	mutable bool m_FinishPredictionBuildFailed = false;
+	mutable int m_FinishPredictionFailedWidth = -1;
+	mutable int m_FinishPredictionFailedHeight = -1;
+	mutable int m_FinishPredictionFailedPenalty = -1;
+	mutable int m_FinishPredictionRaceStartTick = -1;
+	mutable float m_FinishPredictionRaceStartDistance = -1.0f;
+	mutable float m_FinishPredictionLastProgress = 0.0f;
+	mutable int64_t m_FinishPredictionSmoothedFinishTimeMs = -1;
+	mutable int m_FinishPredictionLastPredictTick = -1;
+	mutable int m_FinishPredictionFinishedRaceTick = -1;
+	int64_t GetFinishPredictionScoreboardTimeMs(int ClientId) const;
+	int64_t GetFinishPredictionBestTimeMs() const;
+	int64_t GetFinishPredictionPersonalBestTimeMs() const;
+	int64_t GetFinishPredictionAverageTimeMs() const;
 	void GetFrozenTeamCounts(int &NumInTeam, int &NumFrozen, int &LocalTeamId, int *pNumUnfreezing = nullptr) const; // bestclient
 	float m_TimeCpDiff;
 	float m_aPlayerRecord[NUM_DUMMIES];

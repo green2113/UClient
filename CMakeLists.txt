@@ -1013,7 +1013,7 @@ endif()
 if(TARGET_OS STREQUAL "windows")
   set(PLATFORM_CLIENT)
   set(PLATFORM_CLIENT_LIBS opengl32.lib winmm.lib imm32.lib)
-  list(APPEND PLATFORM_CLIENT_LIBS mmdevapi.lib comdlg32.lib) # bestclient
+  list(APPEND PLATFORM_CLIENT_LIBS mmdevapi.lib comdlg32.lib psapi.lib) # bestclient
   set(PLATFORM_LIBS)
   list(APPEND PLATFORM_LIBS shlwapi.lib) # PathIsRelativeW
   list(APPEND PLATFORM_LIBS version.lib) # GetFileVersionInfoSizeW
@@ -3466,12 +3466,6 @@ if(CLIENT)
     components/bestclient/clientindicator/presence_cache.cpp
     components/bestclient/clientindicator/presence_cache.h
     components/bestclient/clientindicator/protocol.h
-    components/bestclient/cherry_gifs.cpp
-    components/bestclient/cherry_gifs.h
-    components/bestclient/clans/clans.cpp
-    components/bestclient/clans/clans.h
-    components/bestclient/cherry_gifs_cache.cpp
-    components/bestclient/cherry_gifs_cache.h
     components/bestclient/chat_bubbles.cpp
     components/bestclient/chat_bubbles.h
     components/bestclient/cloud_input.cpp
@@ -3482,14 +3476,8 @@ if(CLIENT)
     components/bestclient/fast_practice.h
     components/bestclient/automation/automation.cpp
     components/bestclient/automation/automation.h
-    components/bestclient/gif_bubbles.cpp
-    components/bestclient/gif_bubbles.h
-    components/bestclient/gif_wheel.cpp
-    components/bestclient/gif_wheel.h
     components/bestclient/gradient.cpp
     components/bestclient/gradient.h
-    components/bestclient/hookcombo.cpp
-    components/bestclient/hookcombo.h
     components/bestclient/hud_editor.cpp
     components/bestclient/hud_editor.h
     components/bestclient/inputs.cpp
@@ -3499,12 +3487,8 @@ if(CLIENT)
     components/bestclient/music_player.h
     components/bestclient/quick_binds.cpp
     components/bestclient/quick_binds.h
-    components/bestclient/r_jelly.cpp
-    components/bestclient/r_jelly.h
     components/bestclient/rollback_demo.cpp
     components/bestclient/rollback_demo.h
-    components/bestclient/self_time_cp.cpp
-    components/bestclient/self_time_cp.h
     components/bestclient/subsystem_runtime.h
     components/bestclient/translate.cpp
     components/bestclient/translate.h
@@ -3522,7 +3506,6 @@ if(CLIENT)
     components/bestclient/visualizer/source_wasapi.cpp
     components/bestclient/visualizer/types.h
     components/bestclient/voice/protocol.h
-    components/bestclient/voice/server.cpp
     components/bestclient/voice/soundboard_file_dialog.cpp
     components/bestclient/voice/voice.cpp
     components/bestclient/voice/voice.h
@@ -3713,6 +3696,7 @@ if(CLIENT)
   set_source_files_properties(src/game/editor/multimapping/multimapping_session.cpp PROPERTIES
     COMPILE_DEFINITIONS CONF_MULTIMAPPING_LEGACY_NAMES)
   # bestclient
+  list(REMOVE_ITEM GAME_CLIENT "${PROJECT_SOURCE_DIR}/src/game/client/components/bestclient/voice/server.cpp")
   set(CLIENT_SRC ${ENGINE_CLIENT} ${PLATFORM_CLIENT} ${GAME_CLIENT} ${GAME_EDITOR} ${GAME_MAP} ${GAME_GENERATED_CLIENT})
 
   set(DEPS_CLIENT ${DEPS} ${GLEW_DEP})
