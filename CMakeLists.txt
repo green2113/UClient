@@ -3892,9 +3892,6 @@ if(CLIENT)
     endif()
   endforeach()
 
-  list(APPEND TARGETS_OWN game-client)
-  list(APPEND TARGETS_LINK game-client)
-
   if(WIN32)
     set(VERSION_COMPANY "${CLIENT_EXECUTABLE} Team")
     set(VERSION_PRODUCT_NAME "BestClient")

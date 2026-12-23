@@ -26,6 +26,32 @@ mark_as_advanced(WAVPACK_LIBRARY WAVPACK_INCLUDEDIR)
 set(WAVPACK_LIBRARIES ${WAVPACK_LIBRARY})
 set(WAVPACK_INCLUDE_DIRS ${WAVPACK_INCLUDEDIR})
 
+# A universal macOS link needs every requested slice. Homebrew bottles are
+# often arm64-only, so fall back to the bundled decoder in that case.
+if(WAVPACK_FOUND AND TARGET_OS STREQUAL "mac" AND CMAKE_OSX_ARCHITECTURES)
+  execute_process(
+    COMMAND lipo -archs "${WAVPACK_LIBRARY}"
+    OUTPUT_VARIABLE WAVPACK_ARCHS
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE WAVPACK_LIPO_RESULT
+  )
+  if(NOT WAVPACK_LIPO_RESULT EQUAL 0)
+    set(WAVPACK_FOUND OFF)
+  else()
+    foreach(WAVPACK_ARCH IN LISTS CMAKE_OSX_ARCHITECTURES)
+      if(NOT " ${WAVPACK_ARCHS} " MATCHES " ${WAVPACK_ARCH} ")
+        set(WAVPACK_FOUND OFF)
+      endif()
+    endforeach()
+  endif()
+  if(NOT WAVPACK_FOUND)
+    message(STATUS "Wavpack library '${WAVPACK_LIBRARY}' is missing architectures '${CMAKE_OSX_ARCHITECTURES}', using bundled decoder")
+    unset(WAVPACK_LIBRARY CACHE)
+    set(WAVPACK_LIBRARIES)
+  endif()
+endif()
+
 if(WAVPACK_FOUND)
   is_bundled(WAVPACK_BUNDLED "${WAVPACK_LIBRARY}")
   if(WAVPACK_BUNDLED AND TARGET_OS STREQUAL "windows")
