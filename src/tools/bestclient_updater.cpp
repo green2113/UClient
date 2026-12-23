@@ -658,6 +658,11 @@ static DWORD WINAPI WorkerThread(LPVOID pParam)
 	wchar_t aBackup[MAX_PATH];
 	_snwprintf_s(aBackup, std::size(aBackup), _TRUNCATE, L"%ls\\update\\backup_%lu", pA->aInstallDir, pA->Pid);
 	DeleteTree(aBackup);
+	wchar_t aLegacyCfg[MAX_PATH], aBackupCfg[MAX_PATH];
+	_snwprintf_s(aLegacyCfg, std::size(aLegacyCfg), _TRUNCATE, L"%ls\\%ls", pA->aInstallDir, kSettingsFile);
+	_snwprintf_s(aBackupCfg, std::size(aBackupCfg), _TRUNCATE, L"%ls\\%ls", aBackup, kSettingsFile);
+	if(GetFileAttributesW(aLegacyCfg) != INVALID_FILE_ATTRIBUTES)
+		CopyFileW(aLegacyCfg, aBackupCfg, FALSE);
 	for(const wchar_t *pRel : k_aUserDirs)
 	{
 		wchar_t aSrc[MAX_PATH], aDst[MAX_PATH];
