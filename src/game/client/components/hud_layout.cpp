@@ -46,6 +46,7 @@ namespace HudLayout
 			{0.0f, 152.0f, 100, 0, true, false, 0x66000000U, 100},
 			{84.5f, 152.0f, 100, 0, true, false, 0x66000000U, 100},
 			{484.0f, 172.0f, 100, 0, true, true, 0x66000000U, 100},
+			{100.0f, 24.0f, 100, 0, true, false, 0x66000000U, 100}, // NOTIFY_BACK
 			{250.0f, 258.0f, 100, 0, true, true, 0x66000000U, 100},
 			{200.0f, 168.0f, 100, 0, true, true, 0xE6000033U, 100},
 			{5.0f, 5.0f, 100, 0, true, false, 0x66000000U, 100}, // bestclient
@@ -75,6 +76,7 @@ namespace HudLayout
 			"keystrokes_keyboard",
 			"keystrokes_mouse",
 			"dummy_actions",
+			"notify_back",
 			"swap_timer",
 			"edge_info",
 			"player_state", // bestclient
@@ -527,7 +529,7 @@ namespace HudLayout
 
 	const char *Id(EModule Module)
 	{
-		return Module >= 0 && Module < MODULE_COUNT ? gs_apModuleIds[Module] : "unknown";
+		return Module >= 0 && Module < MODULE_COUNT && gs_apModuleIds[Module] ? gs_apModuleIds[Module] : "unknown";
 	}
 
 	const char *Name(EModule Module)
@@ -541,7 +543,7 @@ namespace HudLayout
 			return MODULE_COUNT;
 		for(int i = 0; i < MODULE_COUNT; ++i)
 		{
-			if(str_comp(gs_apModuleIds[i], pId) == 0)
+			if(gs_apModuleIds[i] && str_comp(gs_apModuleIds[i], pId) == 0)
 				return (EModule)i;
 		}
 		return MODULE_COUNT;

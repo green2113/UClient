@@ -171,8 +171,7 @@ void CGameClient::OnConsoleInit()
 					      &m_FlyingNamePlates, // bestclient
 					      &m_Players,
 					      &m_MovingTilesBackground, // TClient
-						  &m_CloudInput, // BestClient
-					      &m_CloudInput, // bestclient
+					      &m_CloudInput, // BestClient
 					      &m_FastPractice, // bestclient
 					      &m_Automation, // bestclient
 					      &m_BcAutoMargin, // bestclient
@@ -221,7 +220,6 @@ void CGameClient::OnConsoleInit()
 					      &m_VoiceChat, // bestclient
 					      &m_Hud,
 					      &m_SpecTelePreview, // after HUD so overlay text is not covered by the world
-					      &m_BestClient, // bestclient
 					      &m_BcConfigPresets, // bestclient
 					      &m_Translate, // bestclient
 					      // bestclient

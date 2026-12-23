@@ -14,7 +14,9 @@ class CGoresAI : public CComponent
 	bool m_WaitingForSpawn = false;
 	static void ConGoresAI(IConsole::IResult *pResult, void *pUserData);
 	bool CanPlay() const;
-	void Start(int Mode, bool Replan);
+	void Start(int Mode, bool Replan, int DragTarget = -1);
+	int m_DragTarget = -1;
+	bool m_DragNearest = false;
 	void Stop(const char *pReason);
 
 public:

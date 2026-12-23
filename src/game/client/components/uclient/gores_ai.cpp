@@ -15,12 +15,15 @@
 #include <game/client/prediction/entities/character.h>
 #include <game/client/uclient_base.h>
 #include <game/collision.h>
+#include <game/gamecore.h>
 #include <game/layers.h>
+#include <game/map/render_map.h>
 #include <game/mapbugs.h>
 #include <game/mapitems.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <queue>
@@ -37,16 +40,29 @@ public:
 		PLAN,
 		HYBRID,
 		SPEEDRUN,
+		DRAG_NEAR = 5,
+		DRAG_ID = 6,
 	};
-	CRun(CGameWorld &World, int ClientId, int Mode, IStorage *pStorage, SHA256_DIGEST MapHash, bool Replan = false, bool Started = false) :
+	CRun(CGameWorld &World, int ClientId, int Mode, IStorage *pStorage, SHA256_DIGEST MapHash, IMap *pMap, int RoundStartTick, bool Replan = false, bool Started = false, int DragTarget = -1) :
 		m_Server(World), m_pCollision(World.Collision()), m_ClientId(ClientId), m_Mode(Mode),
-		m_Started(Started), m_pStorage(pStorage), m_MapHash(MapHash), m_Replan(Replan) {}
+		m_pMap(pMap), m_RoundStartTick(RoundStartTick), m_DragTarget(DragTarget), m_Started(Started), m_pStorage(pStorage), m_MapHash(MapHash), m_Replan(Replan) {}
 	bool Started() const { return m_Started; }
+	bool Dragging() const { return m_DragTarget >= 0; }
+	int DragTarget() const { return m_DragTarget; }
+	bool LocalRaceFinished() const { return m_LocalRaceFinished; }
+	bool TargetRaceFinished() const { return m_TargetRaceFinished; }
+	void MarkRaceFinish(int ClientId)
+	{
+		if(ClientId == m_ClientId)
+			m_LocalRaceFinished = true;
+		if(ClientId == m_DragTarget)
+			m_TargetRaceFinished = true;
+	}
 	bool BuildRoute();
 	const char *Decide(int Tick, CNetObj_PlayerInput &Input, const CNetObj_PlayerInput *pPending, const CNetObj_DDNetCharacter *pSnapshot = nullptr);
 	void StoreInput(CNetObj_PlayerInput &Input);
 #if defined(CONF_HEADLESS_CLIENT)
-	static void TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter = 0, int SpawnNumber = 0, bool Replan = false, int Push = 0);
+	static void TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter = 0, int SpawnNumber = 0, bool Replan = false, int Push = 0, int DragTarget = -1);
 #endif
 
 	CGameWorld &m_Server;
@@ -79,6 +95,34 @@ private:
 	std::span<CTileInfo> m_vTiles; // The join simulation borrows the planner's route.
 	bool m_HasTeleports = false;
 	bool m_AllowFreezePass = false;
+	IMap *m_pMap = nullptr;
+	int m_RoundStartTick = 0;
+	int m_DragTarget = -1;
+	bool m_LocalRaceFinished = false;
+	bool m_TargetRaceFinished = false;
+	bool m_TargetCrossedFinish = false;
+	struct CQuadHazard
+	{
+		int m_Tile = 0;
+		bool m_Animated = false;
+		int m_PosEnv = -1;
+		int m_PosEnvOffset = 0;
+		vec2 m_aLocal[5]{};
+	};
+	struct CLaserHazard
+	{
+		vec2 m_Pos{};
+		float m_Rotation = 0.0f;
+		float m_AngularSpeed = 0.0f;
+		int m_Length = 0;
+		int m_Speed = 0;
+		int m_CurveLength = 0;
+	};
+	std::vector<CQuadHazard> m_vQuads;
+	std::vector<CLaserHazard> m_vLasers;
+	mutable int m_HazardTick = -1;
+	mutable std::vector<std::array<vec2, 5>> m_vHazardQuadPoints;
+	mutable std::vector<vec2> m_vHazardLaserEnds;
 	int m_LastServerTick = -1;
 	bool m_Started = false;
 	bool m_TargetingFinish = false;
@@ -171,15 +215,22 @@ private:
 	size_t m_ReplayUntil = 0;
 	vec2 m_Obstacle{};
 	int m_FlightDir = 0;
-	bool LiveCorrections() const { return m_Mode == HYBRID || m_Mode == SPEEDRUN; }
+	bool LiveCorrections() const { return m_Mode == HYBRID || m_Mode == SPEEDRUN || Dragging(); }
+	void HoldTargetInput(CGameWorld &World) const;
+	bool TargetFinished(CGameWorld &World) const;
 	bool Walkable(int Index) const;
 	bool CanMove(int From, int To) const;
 	float Remaining(vec2 Pos, bool Started) const;
+	float PartnerRemaining(vec2 Pos, bool Started) const;
 	float ClearanceCost(vec2 Pos, vec2 Vel) const;
 	float ControlCost(const CNetObj_PlayerInput &Previous, const CNetObj_PlayerInput &Action) const;
 	int FindTeleport(vec2 From, vec2 To, int Ticks, vec2 &Entrance, vec2 &Exit) const;
 	const char *Trace(vec2 From, vec2 To, bool &Started, bool &Finished, bool Observed) const;
-	bool Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment = false) const;
+	void LoadHazards();
+	void EvalQuad(const CQuadHazard &Quad, int GameTick, vec2 *pPoints) const;
+	vec2 LaserEnd(const CLaserHazard &Laser, int GameTick) const;
+	const char *HazardAt(vec2 Pos, int GameTick) const;
+	bool Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment = false, bool KeepPartner = true) const;
 	void Copy(CGameWorld &World, CGameWorld &Source) const;
 	std::vector<CNetObj_PlayerInput> Actions(CGameWorld &World, const CNetObj_PlayerInput &Input, float AngleOffset) const;
 	float AirJumpCost(CGameWorld &Source, const CCharacterCore &End, float PreviousCost) const;
@@ -188,17 +239,293 @@ private:
 	bool TryFlight(CGameWorld &Source, const CNetObj_PlayerInput &Input, std::vector<CFrame> &vFlight, int64_t Deadline, const vec2 *pPlannedEnd = nullptr);
 	float LaunchBonus(const CNetObj_PlayerInput &Action, bool Started);
 	void RankSpeedrunPaths();
-	bool ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input);
+	bool ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input, int64_t Deadline);
 	void KeepPrefix(std::unique_ptr<CPath> &pPath);
 	const char *AdvancePlan(const CNetObj_PlayerInput &Input, int64_t Deadline);
 	bool CommitNextStep();
 	bool TrackPlan(int Index, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline);
 	bool HybridInput(int Tick, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline);
+	bool DragInput(bool Started, CNetObj_PlayerInput &Input, int64_t Deadline);
 	const char *PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int64_t Deadline);
 };
 
+void CGoresAI::CRun::LoadHazards()
+{
+	m_vQuads.clear();
+	m_vLasers.clear();
+	if(!m_pMap)
+		return;
+
+	auto AddLaser = [&](vec2 Pos, int Index, auto EntityAt) {
+		if(Index < ENTITY_LASER_FAST_CCW || Index > ENTITY_LASER_FAST_CW)
+			return;
+		int Ind = Index - ENTITY_LASER_STOP;
+		int SideMul = 0;
+		if(Ind < 0)
+		{
+			Ind = -Ind;
+			SideMul = 1;
+		}
+		else if(Ind > 0)
+			SideMul = -1;
+		float AngularSpeed = 0.0f;
+		if(Ind == 1)
+			AngularSpeed = pi / 360;
+		else if(Ind == 2)
+			AngularSpeed = pi / 180;
+		else if(Ind == 3)
+			AngularSpeed = pi / 90;
+		AngularSpeed *= SideMul;
+		const int aDx[] = {0, 1, 1, 1, 0, -1, -1, -1};
+		const int aDy[] = {1, 1, 0, -1, -1, -1, 0, 1};
+		const int TileX = (int)(Pos.x / 32.0f);
+		const int TileY = (int)(Pos.y / 32.0f);
+		for(int Side = 0; Side < 8; ++Side)
+		{
+			int LengthIndex = 0;
+			int LengthDist = 0;
+			for(int Dist = 1; Dist <= 8; ++Dist)
+			{
+				const int Candidate = EntityAt(TileX + Dist * aDx[Side], TileY + Dist * aDy[Side]);
+				if(Candidate >= ENTITY_LASER_SHORT && Candidate <= ENTITY_LASER_LONG)
+				{
+					LengthIndex = Candidate;
+					LengthDist = Dist;
+					break;
+				}
+			}
+			if(!LengthIndex)
+				continue;
+			CLaserHazard Laser;
+			Laser.m_Pos = Pos;
+			Laser.m_Rotation = pi / 4 * Side;
+			Laser.m_AngularSpeed = AngularSpeed;
+			Laser.m_Length = 32 * 3 + 32 * (LengthIndex - ENTITY_LASER_SHORT) * 3;
+			Laser.m_CurveLength = Laser.m_Length;
+			const int CurveIndex = EntityAt(TileX + (LengthDist + 1) * aDx[Side], TileY + (LengthDist + 1) * aDy[Side]);
+			if(CurveIndex >= ENTITY_LASER_C_SLOW && CurveIndex <= ENTITY_LASER_C_FAST)
+			{
+				Laser.m_Speed = 1 + (CurveIndex - ENTITY_LASER_C_SLOW) * 2;
+				Laser.m_CurveLength = Laser.m_Length;
+			}
+			else if(CurveIndex >= ENTITY_LASER_O_SLOW && CurveIndex <= ENTITY_LASER_O_FAST)
+			{
+				Laser.m_Speed = 1 + (CurveIndex - ENTITY_LASER_O_SLOW) * 2;
+				Laser.m_CurveLength = 0;
+			}
+			m_vLasers.push_back(Laser);
+		}
+	};
+
+	int GroupsStart, LayersStart, GroupsNum, LayersNum;
+	m_pMap->GetType(MAPITEMTYPE_GROUP, &GroupsStart, &GroupsNum);
+	m_pMap->GetType(MAPITEMTYPE_LAYER, &LayersStart, &LayersNum);
+	for(int GroupIndex = 0; GroupIndex < GroupsNum; ++GroupIndex)
+	{
+		const auto *pGroup = static_cast<CMapItemGroup *>(m_pMap->GetItem(GroupsStart + GroupIndex));
+		if(!pGroup)
+			continue;
+		for(int LayerIndex = 0; LayerIndex < pGroup->m_NumLayers; ++LayerIndex)
+		{
+			const auto *pLayer = static_cast<CMapItemLayer *>(m_pMap->GetItem(LayersStart + pGroup->m_StartLayer + LayerIndex));
+			if(!pLayer)
+				continue;
+			if(pLayer->m_Type == LAYERTYPE_QUADS)
+			{
+				const auto *pQuadsLayer = reinterpret_cast<const CMapItemLayerQuads *>(pLayer);
+				char aName[30];
+				if(!IntsToStr(pQuadsLayer->m_aName, std::size(pQuadsLayer->m_aName), aName, sizeof(aName)))
+					continue;
+				int Tile = 0;
+				if(!str_comp(aName, "QFr"))
+					Tile = TILE_FREEZE;
+				else if(!str_comp(aName, "QUnFr"))
+					Tile = TILE_UNFREEZE;
+				else if(!str_comp(aName, "QDeath"))
+					Tile = TILE_DEATH;
+				else
+					continue;
+				const auto *pQuads = static_cast<const CQuad *>(m_pMap->GetDataSwapped(pQuadsLayer->m_Data));
+				if(!pQuads)
+					continue;
+				for(int QuadIndex = 0; QuadIndex < pQuadsLayer->m_NumQuads; ++QuadIndex)
+				{
+					CQuadHazard Quad;
+					Quad.m_Tile = Tile;
+					Quad.m_PosEnv = pQuads[QuadIndex].m_PosEnv;
+					Quad.m_PosEnvOffset = pQuads[QuadIndex].m_PosEnvOffset;
+					Quad.m_Animated = Quad.m_PosEnv >= 0;
+					for(int Point = 0; Point < 5; ++Point)
+						Quad.m_aLocal[Point] = vec2(fx2f(pQuads[QuadIndex].m_aPoints[Point].x), fx2f(pQuads[QuadIndex].m_aPoints[Point].y));
+					std::swap(Quad.m_aLocal[2], Quad.m_aLocal[3]);
+					m_vQuads.push_back(Quad);
+				}
+			}
+			else if(pLayer->m_Type == LAYERTYPE_TILES)
+			{
+				const auto *pTilemap = reinterpret_cast<const CMapItemLayerTilemap *>(pLayer);
+				const auto *pTiles = static_cast<const CTile *>(m_pMap->GetDataSwapped(pTilemap->m_Data));
+				if(!pTiles || pTilemap->m_Width <= 0 || pTilemap->m_Height <= 0)
+					continue;
+				auto EntityAt = [&](int x, int y) {
+					if(x < 0 || y < 0 || x >= pTilemap->m_Width || y >= pTilemap->m_Height)
+						return 0;
+					const int TileIndex = pTiles[y * pTilemap->m_Width + x].m_Index;
+					return TileIndex >= ENTITY_OFFSET ? TileIndex - ENTITY_OFFSET : 0;
+				};
+				for(int y = 0; y < pTilemap->m_Height; ++y)
+					for(int x = 0; x < pTilemap->m_Width; ++x)
+						AddLaser(vec2(x * 32.0f + 16.0f, y * 32.0f + 16.0f), EntityAt(x, y), EntityAt);
+			}
+		}
+	}
+
+	if(const CSwitchTile *pSwitch = m_pCollision->SwitchLayer())
+	{
+		const int Width = m_pCollision->GetWidth();
+		const int Height = m_pCollision->GetHeight();
+		auto EntityAt = [&](int x, int y) {
+			if(x < 0 || y < 0 || x >= Width || y >= Height)
+				return 0;
+			const int Type = pSwitch[y * Width + x].m_Type;
+			return Type >= ENTITY_OFFSET ? Type - ENTITY_OFFSET : 0;
+		};
+		for(int y = 0; y < Height; ++y)
+			for(int x = 0; x < Width; ++x)
+				AddLaser(m_pCollision->GetPos(y * Width + x), EntityAt(x, y), EntityAt);
+	}
+
+	if(!m_vQuads.empty() || !m_vLasers.empty())
+		log_info("gores_ai", "Hazards: %d quads, %d lasers", (int)m_vQuads.size(), (int)m_vLasers.size());
+}
+
+void CGoresAI::CRun::EvalQuad(const CQuadHazard &Quad, int GameTick, vec2 *pPoints) const
+{
+	vec2 Offset(0.0f, 0.0f);
+	float Angle = 0.0f;
+	if(Quad.m_Animated && m_pMap)
+	{
+		int EnvelopeStart, EnvelopeNum;
+		m_pMap->GetType(MAPITEMTYPE_ENVELOPE, &EnvelopeStart, &EnvelopeNum);
+		if(Quad.m_PosEnv >= 0 && Quad.m_PosEnv < EnvelopeNum)
+		{
+			const auto *pItem = static_cast<CMapItemEnvelope *>(m_pMap->GetItem(EnvelopeStart + Quad.m_PosEnv));
+			if(pItem && pItem->m_NumPoints > 0)
+			{
+				CMapBasedEnvelopePointAccess EnvelopePoints(m_pMap);
+				EnvelopePoints.SetPointsRange(pItem->m_StartPoint, pItem->m_NumPoints);
+				if(EnvelopePoints.NumPoints() > 0)
+				{
+					const double Time = (double)(GameTick - m_RoundStartTick + 1) / (double)SERVER_TICK_SPEED + Quad.m_PosEnvOffset / 1000.0;
+					ColorRGBA Result(0.0f, 0.0f, 0.0f, 0.0f);
+					CRenderMap::RenderEvalEnvelope(&EnvelopePoints, std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(Time)), Result, 3);
+					Offset = vec2(Result.r, Result.g);
+					Angle = Result.b / 360.0f * pi * 2.0f;
+				}
+			}
+		}
+	}
+	for(int i = 0; i < 5; ++i)
+		pPoints[i] = Offset + Quad.m_aLocal[i];
+	if(Angle != 0.0f)
+	{
+		for(int i = 0; i < 4; ++i)
+		{
+			const vec2 Relative = pPoints[i] - pPoints[4];
+			pPoints[i] = vec2(Relative.x * std::cos(Angle) - Relative.y * std::sin(Angle), Relative.x * std::sin(Angle) + Relative.y * std::cos(Angle)) + pPoints[4];
+		}
+	}
+}
+
+vec2 CGoresAI::CRun::LaserEnd(const CLaserHazard &Laser, int GameTick) const
+{
+	const int Interval = std::max(1, (int)((float)SERVER_TICK_SPEED * 0.15f));
+	const float TickLen = (float)SERVER_TICK_SPEED * 0.15f;
+	int Steps = 1;
+	if(GameTick > m_RoundStartTick)
+		Steps += GameTick / Interval - m_RoundStartTick / Interval;
+	float Rotation = Laser.m_Rotation + Laser.m_AngularSpeed * TickLen * Steps;
+	Rotation = std::fmod(Rotation, pi * 2.0f);
+	if(Rotation < 0.0f)
+		Rotation += pi * 2.0f;
+	float Curve = (float)Laser.m_CurveLength;
+	float LengthL = 0.0f;
+	int Speed = Laser.m_Speed;
+	for(int Step = 0; Step < Steps && Speed != 0; ++Step)
+	{
+		if((Curve >= Laser.m_Length && Speed > 0) || (Curve <= 0 && Speed < 0))
+			Speed = -Speed;
+		Curve += Speed * TickLen + LengthL;
+		LengthL = 0.0f;
+		if(Curve > Laser.m_Length)
+		{
+			LengthL = Curve - Laser.m_Length;
+			Curve = (float)Laser.m_Length;
+		}
+		else if(Curve < 0.0f)
+		{
+			LengthL = Curve;
+			Curve = 0.0f;
+		}
+	}
+	const vec2 Direction = vec2(std::sin(Rotation), std::cos(Rotation));
+	const vec2 Next = Laser.m_Pos + normalize(Direction) * Curve;
+	vec2 To = Next;
+	m_pCollision->IntersectNoLaser(Laser.m_Pos, Next, &To, nullptr);
+	return To;
+}
+
+const char *CGoresAI::CRun::HazardAt(vec2 Pos, int GameTick) const
+{
+	auto Inside = [](vec2 P, vec2 T0, vec2 T1, vec2 T2, vec2 T3) {
+		auto Left = [](vec2 A, vec2 B, vec2 Point) {
+			return (B.x - A.x) * (Point.y - A.y) - (B.y - A.y) * (Point.x - A.x) >= 0.0f;
+		};
+		return Left(T0, T1, P) && Left(T1, T3, P) && Left(T3, T2, P) && Left(T2, T0, P);
+	};
+	const float Radius = CCharacterCore::PhysicalSize() / 2.0f;
+	const vec2 aProbe[] = {Pos, Pos + vec2(Radius, 0), Pos + vec2(-Radius, 0), Pos + vec2(0, Radius), Pos + vec2(0, -Radius)};
+	if(m_HazardTick != GameTick)
+	{
+		m_HazardTick = GameTick;
+		m_vHazardQuadPoints.resize(m_vQuads.size());
+		for(size_t i = 0; i < m_vQuads.size(); ++i)
+			EvalQuad(m_vQuads[i], GameTick, m_vHazardQuadPoints[i].data());
+		m_vHazardLaserEnds.resize(m_vLasers.size());
+		for(size_t i = 0; i < m_vLasers.size(); ++i)
+			m_vHazardLaserEnds[i] = LaserEnd(m_vLasers[i], GameTick);
+	}
+	for(size_t QuadIndex = 0; QuadIndex < m_vQuads.size(); ++QuadIndex)
+	{
+		const CQuadHazard &Quad = m_vQuads[QuadIndex];
+		if(Quad.m_Tile == TILE_UNFREEZE)
+			continue;
+		const auto &aPoints = m_vHazardQuadPoints[QuadIndex];
+		for(vec2 Probe : aProbe)
+		{
+			if(!Inside(Probe, aPoints[0], aPoints[1], aPoints[3], aPoints[2]))
+				continue;
+			return Quad.m_Tile == TILE_DEATH ? "Death quad" : "Freeze quad";
+		}
+	}
+	for(size_t LaserIndex = 0; LaserIndex < m_vLasers.size(); ++LaserIndex)
+	{
+		const CLaserHazard &Laser = m_vLasers[LaserIndex];
+		const vec2 To = m_vHazardLaserEnds[LaserIndex];
+		const vec2 Delta = To - Laser.m_Pos;
+		const float LenSq = dot(Delta, Delta);
+		float T = 0.0f;
+		if(LenSq > 0.0f)
+			T = std::clamp(dot(Pos - Laser.m_Pos, Delta) / LenSq, 0.0f, 1.0f);
+		if(distance(Pos, Laser.m_Pos + Delta * T) <= Radius)
+			return "Freeze laser";
+	}
+	return nullptr;
+}
+
 bool CGoresAI::CRun::BuildRoute()
 {
+	LoadHazards();
 	const int Width = m_pCollision->GetWidth();
 	const int Height = m_pCollision->GetHeight();
 	if(Width <= 0 || Height <= 0 || Width > 4 * 1024 * 1024 / Height)
@@ -320,6 +647,8 @@ bool CGoresAI::CRun::BuildRoute()
 
 void CGoresAI::CRun::LoadPlan(const CNetObj_PlayerInput &Input)
 {
+	if(Dragging())
+		return;
 	// Plan and hybrid share inputs. Speedrun must not skip its second pass
 	// just because a regular plan exists for the same spawn.
 	char aMap[SHA256_MAXSTRSIZE], aTune[SHA256_MAXSTRSIZE], aPrefix[160];
@@ -385,6 +714,8 @@ void CGoresAI::CRun::LoadPlan(const CNetObj_PlayerInput &Input)
 
 void CGoresAI::CRun::SavePlan() const
 {
+	if(Dragging())
+		return;
 	std::vector<CStoredFrame> vFrames;
 	vFrames.reserve(m_vPlan.size());
 	for(const auto &Frame : m_vPlan)
@@ -445,10 +776,12 @@ bool CGoresAI::CRun::ReplayPlan(CPath &Path, const CNetObj_PlayerInput &Input, i
 		{
 			// Run the normal hybrid controller on a private world. Record the
 			// corrections so even plan-only playback can repeat this approach.
-			m_pJoin = std::make_unique<CRun>(m_Branch, m_ClientId, HYBRID, m_pStorage, m_MapHash, false, Path.m_Started);
+			m_pJoin = std::make_unique<CRun>(m_Branch, m_ClientId, HYBRID, m_pStorage, m_MapHash, m_pMap, m_RoundStartTick, false, Path.m_Started, m_DragTarget);
 			m_pJoin->m_vTiles = m_vTiles;
 			m_pJoin->m_HasTeleports = m_HasTeleports;
 			m_pJoin->m_AllowFreezePass = m_AllowFreezePass;
+			m_pJoin->m_vQuads = m_vQuads;
+			m_pJoin->m_vLasers = m_vLasers;
 			m_pJoin->m_vPlan = m_vCached;
 			m_pJoin->m_PlanGoal = m_vTiles[m_pCollision->GetPureMapIndex(m_vCached.back().m_Pos)].m_TeleIn;
 			m_pJoin->m_PlayTick = m_Branch.GameTick() + 1 - m_CacheStart;
@@ -537,6 +870,35 @@ float CGoresAI::CRun::Remaining(vec2 Pos, bool Started) const
 		if(j >= 0 && j < (int)m_vTiles.size() && m_vTiles[j].*Cost >= 0 &&
 			std::abs(i % Width - j % Width) <= 1 && CanMove(i, j))
 			Best = std::min(Best, m_vTiles[j].*Cost * 32.0f + distance(Pos, m_pCollision->GetPos(j)));
+	}
+	return Best;
+}
+
+float CGoresAI::CRun::PartnerRemaining(vec2 Pos, bool Started) const
+{
+	const float Direct = Remaining(Pos, Started);
+	if(std::isfinite(Direct))
+		return Direct;
+	// Freeze is allowed for the partner, but freeze tiles are outside the
+	// walking route. Measure from the nearest reachable tile instead.
+	const int Width = m_pCollision->GetWidth();
+	const int Height = m_pCollision->GetHeight();
+	const int Index = m_pCollision->GetPureMapIndex(Pos);
+	if(Index < 0 || Index >= (int)m_vTiles.size())
+		return Direct;
+	auto Cost = Started ? &CTileInfo::m_ToFinish : &CTileInfo::m_ToStart;
+	float Best = std::numeric_limits<float>::infinity();
+	const int Col = Index % Width;
+	const int Row = Index / Width;
+	for(int y = std::max(0, Row - 6); y <= std::min(Height - 1, Row + 6); ++y)
+	{
+		for(int x = std::max(0, Col - 6); x <= std::min(Width - 1, Col + 6); ++x)
+		{
+			const int Next = y * Width + x;
+			if(m_vTiles[Next].*Cost < 0)
+				continue;
+			Best = std::min(Best, m_vTiles[Next].*Cost * 32.0f + distance(Pos, m_pCollision->GetPos(Next)));
+		}
 	}
 	return Best;
 }
@@ -674,24 +1036,117 @@ void CGoresAI::CRun::Copy(CGameWorld &World, CGameWorld &Source) const
 	World.m_WorldConfig.m_PredictDDRace = true;
 }
 
-bool CGoresAI::CRun::Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment) const
+void CGoresAI::CRun::HoldTargetInput(CGameWorld &World) const
+{
+	if(!Dragging())
+		return;
+	auto *pTarget = World.GetCharacterById(m_DragTarget);
+	if(!pTarget)
+		return;
+	// The other player's next input is unknown. Keep the last seen input for
+	// this short prediction, then resync from the snapshot on the next tick.
+	pTarget->OnDirectInput(pTarget->LatestInput());
+}
+
+bool CGoresAI::CRun::TargetFinished(CGameWorld &World) const
+{
+	if(!Dragging() || m_TargetRaceFinished || m_TargetCrossedFinish)
+		return true;
+	auto *pTarget = World.GetCharacterById(m_DragTarget);
+	if(!pTarget)
+		return false;
+	const int Index = m_pCollision->GetPureMapIndex(pTarget->Core()->m_Pos);
+	return Index >= 0 && Index < (int)m_vTiles.size() && m_vTiles[Index].m_Finish;
+}
+
+bool CGoresAI::CRun::Step(CGameWorld &World, const CNetObj_PlayerInput &Action, bool &Started, bool &Finished, bool Segment, bool KeepPartner) const
 {
 	auto *pChar = World.GetCharacterById(m_ClientId);
 	const vec2 From = pChar->Core()->m_Pos;
+	vec2 PartnerFrom = From;
+	if(Dragging())
+	{
+		if(auto *pTarget = World.GetCharacterById(m_DragTarget))
+			PartnerFrom = pTarget->Core()->m_Pos;
+	}
 	pChar->OnDirectInput(&Action);
+	HoldTargetInput(World);
 	++World.m_GameTick;
 	pChar->OnPredictedInput(&Action);
+	if(Dragging())
+	{
+		if(auto *pTarget = World.GetCharacterById(m_DragTarget))
+			pTarget->OnPredictedInput(pTarget->LatestInput());
+	}
 	World.Tick();
 	pChar = World.GetCharacterById(m_ClientId);
 	if(!pChar || pChar->Core()->m_DeepFrozen || pChar->Core()->m_LiveFrozen)
 		return false;
 	if(pChar->m_FreezeTime > 0 && !m_AllowFreezePass)
 		return false;
+	// Client prediction does not apply DDRace teleporters. The spawn shaft on
+	// this map leaves only through an evil teleporter, so simulate that here.
+	bool Teleported = false;
+	const int MapIndex = m_pCollision->GetPureMapIndex(pChar->Core()->m_Pos);
+	const int TeleNumber = std::max(m_pCollision->IsTeleport(MapIndex), m_pCollision->IsEvilTeleport(MapIndex));
+	if(TeleNumber)
+	{
+		const auto &vExits = const_cast<CCollision *>(m_pCollision)->TeleOuts(TeleNumber - 1);
+		if(!vExits.empty())
+		{
+			CCharacterCore Core = pChar->GetCore();
+			Core.m_Pos = vExits.front();
+			if(m_pCollision->IsEvilTeleport(MapIndex))
+				Core.m_Vel = vec2(0, 0);
+			pChar->SetCore(Core);
+			pChar->ResetHook();
+			Teleported = true;
+		}
+	}
 	// Tick sets m_PrevPos after teleportation, before deferred movement.
 	// Never trace the artificial straight line between separate rooms.
 	const vec2 To = pChar->Core()->m_Pos;
-	if(Trace(pChar->m_PrevPos, To, Started, Finished, false))
+	if(Trace(Teleported ? To : pChar->m_PrevPos, To, Started, Finished, false))
 		return false;
+	if(HazardAt(To, World.GameTick()))
+		return false;
+	if(Dragging())
+	{
+		auto *pTarget = World.GetCharacterById(m_DragTarget);
+		if(!pTarget)
+			return false;
+		const int PartnerMap = m_pCollision->GetPureMapIndex(pTarget->Core()->m_Pos);
+		const int PartnerTele = std::max(m_pCollision->IsTeleport(PartnerMap), m_pCollision->IsEvilTeleport(PartnerMap));
+		bool PartnerTeleported = false;
+		if(PartnerTele)
+		{
+			const auto &vExits = const_cast<CCollision *>(m_pCollision)->TeleOuts(PartnerTele - 1);
+			if(!vExits.empty())
+			{
+				CCharacterCore Core = pTarget->GetCore();
+				Core.m_Pos = vExits.front();
+				if(m_pCollision->IsEvilTeleport(PartnerMap))
+					Core.m_Vel = vec2(0, 0);
+				pTarget->SetCore(Core);
+				pTarget->ResetHook();
+				PartnerTeleported = true;
+			}
+		}
+		if(KeepPartner)
+		{
+			const int TargetIndex = m_pCollision->GetPureMapIndex(pTarget->Core()->m_Pos);
+			if(TargetIndex < 0 || TargetIndex >= (int)m_vTiles.size() || m_vTiles[TargetIndex].m_Death)
+				return false;
+			if(const char *pHazard = HazardAt(pTarget->Core()->m_Pos, World.GameTick()))
+			{
+				if(str_comp(pHazard, "Death quad") == 0)
+					return false;
+			}
+			// Freeze is fine. A teleport that sends the partner backward is not.
+			if(PartnerTeleported && PartnerRemaining(pTarget->Core()->m_Pos, Started) > PartnerRemaining(PartnerFrom, Started) + 32.0f)
+				return false;
+		}
+	}
 	// Stopping on freeze leaves the tee frozen in place until the timer
 	// expires, then the same tile freezes it again.
 	if(m_AllowFreezePass && pChar->m_FreezeTime > 0 && pChar->IsGrounded() &&
@@ -717,7 +1172,7 @@ std::vector<CNetObj_PlayerInput> CGoresAI::CRun::Actions(CGameWorld &World, cons
 {
 	auto *pChar = World.GetCharacterById(m_ClientId);
 	const auto &Core = *pChar->Core();
-	if(pChar->m_FreezeTime > 0)
+	if(pChar->m_FreezeTime > 0 && !m_AllowFreezePass)
 	{
 		// Freeze ignores direction, jump and hook until an unfreeze tile.
 		CNetObj_PlayerInput Action = Input;
@@ -761,6 +1216,15 @@ std::vector<CNetObj_PlayerInput> CGoresAI::CRun::Actions(CGameWorld &World, cons
 			// Shallow ceiling pulls build horizontal speed without climbing as far.
 			for(float Ray : {8.5f, 9.5f, 14.5f, 15.5f})
 				TryHook(Ray);
+		}
+	}
+	if(Dragging() && m_PlayTick >= 0)
+	{
+		if(auto *pTarget = World.GetCharacterById(m_DragTarget))
+		{
+			const vec2 Aim = pTarget->Core()->m_Pos - Core.m_Pos;
+			if(length(Aim) > 1.0f && length(Aim) <= Core.m_Tuning.m_HookLength)
+				Add(Aim);
 		}
 	}
 	return vActions;
@@ -1109,7 +1573,7 @@ void CGoresAI::CRun::RankSpeedrunPaths()
 	m_vNext.resize(32);
 }
 
-bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input)
+bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input, int64_t Deadline)
 {
 	const bool Compare = m_Mode == SPEEDRUN && m_PlayTick < 0;
 	const bool Racing = m_Optimizing || (m_Mode == SPEEDRUN && m_PlayTick >= 0);
@@ -1124,6 +1588,8 @@ bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input)
 		!m_vPlan.empty() && Path.m_vFrames.size() == m_vPlan.size() ? 0.5f : 0.0f;
 	for(const auto &Action : Actions(Path.m_World, Input, AngleOffset))
 	{
+		if(time_get_impl() >= Deadline)
+			break;
 		Copy(m_Trial, Path.m_World);
 		bool Started = Path.m_Started;
 		bool Finished = false;
@@ -1147,7 +1613,7 @@ bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input)
 		}
 		if(!Safe)
 			continue;
-		if(Finished)
+		if(Finished && (!Dragging() || m_PlayTick < 0 || TargetFinished(m_Trial)))
 		{
 			const int Goal = m_vTiles[m_pCollision->GetPureMapIndex(aFrames[Count - 1].m_Pos)].m_TeleIn;
 			if(Compare && !m_vFastest.empty())
@@ -1197,6 +1663,17 @@ bool CGoresAI::CRun::ExpandPath(CPath &Path, const CNetObj_PlayerInput &Input)
 		}
 		else
 			Score = Score - JumpCost + LaunchBonus(Action, Started) - Clearance - ControlCost(Previous, Action);
+		if(Dragging())
+		{
+			if(auto *pTarget = m_Trial.GetCharacterById(m_DragTarget))
+			{
+				Score -= PartnerRemaining(pTarget->Core()->m_Pos, Started);
+				if(m_Trial.GetCharacterById(m_ClientId)->Core()->HookedPlayer() == m_DragTarget)
+					Score += 24.0f;
+			}
+			else
+				Score -= 10000.0f;
+		}
 		if(!std::isfinite(Score))
 			continue;
 		auto Slot = std::find_if(m_vNext.begin(), m_vNext.end(), [&](const auto &pOther) {
@@ -1300,7 +1777,7 @@ const char *CGoresAI::CRun::AdvancePlan(const CNetObj_PlayerInput &Input, int64_
 			std::vector<CFrame> vFlight;
 			// As with ExpandPath, finish one bounded node before yielding.
 			// Cutting off its candidates mid-flight makes the route depend on CPU load.
-			if(TryFlight(Path.m_World, Input, vFlight, std::numeric_limits<int64_t>::max()))
+			if(TryFlight(Path.m_World, Input, vFlight, Deadline))
 			{
 				// Retain the exact jump tick, not just a score for a hypothetical flight.
 				if(m_Mode == SPEEDRUN)
@@ -1317,7 +1794,7 @@ const char *CGoresAI::CRun::AdvancePlan(const CNetObj_PlayerInput &Input, int64_
 				Path.m_AirJumpCost = 0;
 			}
 		}
-		if(ExpandPath(Path, Input))
+		if(ExpandPath(Path, Input, Deadline))
 		{
 			m_pBestPrefix.reset();
 			m_vPaths.clear();
@@ -1572,6 +2049,156 @@ bool CGoresAI::CRun::TrackPlan(int Index, bool Started, CNetObj_PlayerInput &Inp
 	return true;
 }
 
+bool CGoresAI::CRun::DragInput(bool Started, CNetObj_PlayerInput &Input, int64_t Deadline)
+{
+	auto *pSelf = m_Root.GetCharacterById(m_ClientId);
+	auto *pTarget = m_Root.GetCharacterById(m_DragTarget);
+	if(!pSelf || !pTarget)
+		return false;
+
+	const float StartSelf = Remaining(pSelf->Core()->m_Pos, Started);
+	const float StartPartner = PartnerRemaining(pTarget->Core()->m_Pos, Started);
+	const float HookReach = pSelf->Core()->m_Tuning.m_HookLength;
+	const bool PartnerBehind = StartPartner > StartSelf + 32.0f;
+	CNetObj_PlayerInput Best = Input;
+	float BestScore = -std::numeric_limits<float>::infinity();
+
+	const int64_t SearchDeadline = Deadline - time_freq() / 500;
+	for(const auto &Action : Actions(m_Root, Input, 0.0f))
+	{
+		if(time_get_impl() >= SearchDeadline)
+			break;
+		Copy(m_Trial, m_Root);
+		bool Crossed = Started;
+		bool Goal = false;
+		bool Safe = true;
+		for(int n = 0; n < 10 && Safe && !Goal; ++n)
+			Safe = Step(m_Trial, Action, Crossed, Goal, true);
+		if(!Safe)
+			continue;
+		auto *pEnd = m_Trial.GetCharacterById(m_ClientId);
+		auto *pPartner = m_Trial.GetCharacterById(m_DragTarget);
+		if(!pEnd || !pPartner)
+			continue;
+		const vec2 ScoredEnd = pEnd->Core()->m_Pos;
+		const vec2 ScoredPartner = pPartner->Core()->m_Pos;
+		const bool ScoredCrossed = Crossed;
+		const bool ScoredHooked = pEnd->Core()->HookedPlayer() == m_DragTarget;
+		// A release can drop the partner after this short window. Keep looking
+		// until they land, and reject the action if that landing is freeze.
+		for(int n = 0; n < 40 && Safe && !Goal; ++n)
+		{
+			if(pEnd->IsGrounded() && pPartner->IsGrounded())
+				break;
+			Safe = Step(m_Trial, Action, Crossed, Goal, true);
+			pEnd = m_Trial.GetCharacterById(m_ClientId);
+			pPartner = m_Trial.GetCharacterById(m_DragTarget);
+			if(!pEnd || !pPartner)
+				Safe = false;
+		}
+		if(!Safe)
+			continue;
+		auto LandsOnFreeze = [&](vec2 Pos, bool Grounded) {
+			if(Grounded || m_AllowFreezePass)
+				return false;
+			for(int Down = 0; Down <= 192; Down += 16)
+			{
+				const int Index = m_pCollision->GetPureMapIndex(Pos + vec2(0, (float)Down));
+				if(Index < 0 || Index >= (int)m_vTiles.size())
+					return false;
+				if(m_vTiles[Index].m_Freeze)
+					return true;
+				if(m_vTiles[Index].m_Blocked)
+					return false;
+			}
+			return false;
+		};
+		const bool Hooked = pEnd->Core()->m_HookState == HOOK_GRABBED;
+		if(!Hooked && LandsOnFreeze(pEnd->Core()->m_Pos, pEnd->IsGrounded()))
+			continue;
+
+		const vec2 End = ScoredEnd;
+		const float Gap = distance(End, ScoredPartner);
+		const float PartnerLeft = PartnerRemaining(ScoredPartner, ScoredCrossed);
+		const float SelfLeft = Remaining(End, ScoredCrossed);
+		float Score = -2.0f * PartnerLeft - 0.4f * SelfLeft;
+		if(PartnerBehind)
+			Score -= Gap * 0.8f;
+		if(ScoredHooked)
+			Score += PartnerBehind || pTarget->m_FreezeTime > 0 ? 120.0f : 40.0f;
+		if(PartnerLeft + 4.0f < StartPartner)
+			Score += 80.0f;
+		if(Gap > HookReach)
+			Score -= 200.0f + Gap;
+		// Crossing the start line switches Remaining from the start tile to
+		// the finish. Without this bonus the search refuses to leave spawn.
+		if(ScoredCrossed && !Started)
+			Score += 32.0f * m_vTiles.size();
+		// Do not abandon a partner who is still behind and reachable.
+		if(PartnerBehind && Gap < HookReach && !ScoredHooked &&
+			PartnerLeft >= StartPartner - 1.0f && Gap > distance(pSelf->Core()->m_Pos, pTarget->Core()->m_Pos) + 24.0f)
+			Score -= 300.0f;
+		if(Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Action;
+		}
+	}
+	if(!std::isfinite(BestScore))
+	{
+		// No scored pull kept both tees safe. First keep the partner off
+		// freeze as well; only if that is impossible, save the tee alone.
+		for(int Pass = 0; Pass < 2 && !std::isfinite(BestScore); ++Pass)
+		{
+			const bool KeepPartner = Pass == 0;
+			auto vFallback = Actions(m_Root, Input, 0.0f);
+			CNetObj_PlayerInput Hold = Input;
+			Hold.m_Direction = Hold.m_Jump = Hold.m_Hook = 0;
+			vFallback.insert(vFallback.begin(), Hold);
+			for(const auto &Action : vFallback)
+			{
+				// Always judge a short hold, even if the scored search used the tick budget.
+				Copy(m_Trial, m_Root);
+				bool Crossed = Started;
+				bool Goal = false;
+				bool Safe = true;
+				for(int n = 0; n < 8 && Safe; ++n)
+					Safe = Step(m_Trial, Action, Crossed, Goal, true, KeepPartner);
+				if(!Safe)
+					continue;
+				auto *pEnd = m_Trial.GetCharacterById(m_ClientId);
+				if(!pEnd)
+					continue;
+				const bool Hooked = pEnd->Core()->m_HookState == HOOK_GRABBED;
+				if(!Hooked && !pEnd->IsGrounded() && !m_AllowFreezePass)
+				{
+					bool FreezeBelow = false;
+					for(int Down = 0; Down <= 192 && !FreezeBelow; Down += 16)
+					{
+						const int Index = m_pCollision->GetPureMapIndex(pEnd->Core()->m_Pos + vec2(0, (float)Down));
+						if(Index < 0 || Index >= (int)m_vTiles.size() || m_vTiles[Index].m_Blocked)
+							break;
+						FreezeBelow = m_vTiles[Index].m_Freeze;
+					}
+					if(FreezeBelow)
+						continue;
+				}
+				const float Score = -Remaining(pEnd->Core()->m_Pos, Crossed);
+				if(Score > BestScore)
+				{
+					BestScore = Score;
+					Best = Action;
+				}
+			}
+		}
+	}
+	if(!std::isfinite(BestScore))
+		return false;
+	Best.m_PlayerFlags = Input.m_PlayerFlags;
+	Input = Best;
+	return true;
+}
+
 bool CGoresAI::CRun::HybridInput(int Tick, bool Started, CNetObj_PlayerInput &Input, int64_t Deadline)
 {
 	if(m_Root.GameTick() != Tick - 1)
@@ -1688,9 +2315,10 @@ const char *CGoresAI::CRun::PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int
 		if(TimedOut && (!LiveCorrections() || m_vPaths.empty()))
 			return "Precomputation timed out";
 		const bool Settled = length(Core.m_Vel) <= 0.1f && Core.m_HookState == HOOK_IDLE;
+		const bool DragReady = Dragging() && Tick - m_WaitTick >= SERVER_TICK_SPEED / 2 && Core.m_HookState == HOOK_IDLE;
 		if(m_vPaths.empty())
 		{
-			if(m_Server.GameTick() < m_WaitTick || !Settled)
+			if(m_Server.GameTick() < m_WaitTick || (!Settled && !DragReady))
 				return nullptr;
 			if(m_AdjustingOrigin && !m_vCached.empty())
 				TryReturnToOrigin(Input);
@@ -1714,7 +2342,7 @@ const char *CGoresAI::CRun::PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int
 
 		// The search ran from a snapshot. A push must neither interrupt it nor
 		// cause its first input to be sent from a different position.
-		if(!Settled || Core.m_Pos != m_PlanOrigin || m_Started != m_PlanStarted)
+		if((!Settled && !Dragging()) || Core.m_Pos != m_PlanOrigin || m_Started != m_PlanStarted)
 		{
 			// Reuse the alternate-spawn join search, even if writing the cache
 			// failed. Its normal beam search continues if no splice is safe.
@@ -1776,7 +2404,7 @@ const char *CGoresAI::CRun::PlanOrPlay(int Tick, CNetObj_PlayerInput &Input, int
 
 const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const CNetObj_PlayerInput *pPending, const CNetObj_DDNetCharacter *pSnapshot)
 {
-	const int64_t Deadline = time_get_impl() + time_freq() / 250; // 4 ms of a 20 ms tick
+	const int64_t Deadline = time_get_impl() + time_freq() / (Dragging() ? 160 : 250); // drag needs both tees
 	const auto *pServerChar = m_Server.GetCharacterById(m_ClientId);
 	if(!pServerChar)
 		return "Missing server character";
@@ -1813,13 +2441,23 @@ const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const C
 	}
 	if(const char *pError = Trace(Previous, m_LastServerPos, m_Started, Finished, true))
 		return pError;
+	if(Dragging())
+	{
+		auto *pTarget = m_Server.GetCharacterById(m_DragTarget);
+		if(!pTarget)
+			return "Drag target missing";
+		if(TargetFinished(m_Server))
+			m_TargetCrossedFinish = true;
+	}
 	Input.m_Direction = Input.m_Jump = Input.m_Hook = 0;
 	Input.m_WantedWeapon = Input.m_NextWeapon = Input.m_PrevWeapon = 0;
 	Input.m_TargetX = 0;
 	Input.m_TargetY = -1000;
 	Input.m_PlayerFlags &= ~PLAYERFLAG_INPUT_MANUAL;
 	Input.m_PlayerFlags |= PLAYERFLAG_INPUT_ABSOLUTE;
-	if((m_Mode != REALTIME && m_PlayTick < 0) || (m_Mode == PLAN && m_PlanGoal >= 0))
+	if(!Dragging() && ((m_Mode != REALTIME && m_PlayTick < 0) || (m_Mode == PLAN && m_PlanGoal >= 0)))
+		return PlanOrPlay(Tick, Input, Deadline);
+	if(Dragging() && m_PlayTick < 0)
 		return PlanOrPlay(Tick, Input, Deadline);
 
 	// SnapInput runs before OnPredict. Reconstruct the state just before this
@@ -1841,28 +2479,40 @@ const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const C
 	// Reserve time for real-time steering if the moving search fails.
 	// A normal teleport preserves velocity. Even in plan mode, steer while
 	// computing the next segment, then resume exact playback once ready.
-	if(m_Mode != REALTIME && (Finished || HybridInput(Tick, Started, Input, Deadline - time_freq() / 500)))
+	const bool PairFinished = Finished && (!Dragging() || m_TargetCrossedFinish || m_TargetRaceFinished);
+	if(!Dragging() && m_Mode != REALTIME && (PairFinished || HybridInput(Tick, Started, Input, Deadline - time_freq() / 500)))
 	{
 		m_ProgressTick = -1;
 		return nullptr;
 	}
-
 	const vec2 Origin = m_Root.GetCharacterById(m_ClientId)->Core()->m_Pos;
 	const float Current = Remaining(Origin, Started);
 	if(!std::isfinite(Current) && !m_vTiles[m_pCollision->GetPureMapIndex(Origin)].m_Freeze)
 		return "Route disconnected";
-	if(m_ProgressTick < 0 || Current + 8.0f < m_BestDistance || Started != m_TargetingFinish)
+	float DragCurrent = Current;
+	if(Dragging())
+	{
+		if(auto *pTarget = m_Root.GetCharacterById(m_DragTarget))
+			DragCurrent += PartnerRemaining(pTarget->Core()->m_Pos, Started);
+	}
+	if(m_ProgressTick < 0 || DragCurrent + 8.0f < m_BestDistance || Started != m_TargetingFinish)
 	{
 		m_TargetingFinish = Started;
-		m_BestDistance = Current;
+		m_BestDistance = DragCurrent;
 		m_BestPos = Origin;
 		m_ProgressTick = Tick;
 	}
 	const int Stalled = Tick - m_ProgressTick;
-	if(Stalled > 4 * SERVER_TICK_SPEED)
+	if(Stalled > (Dragging() ? 8 : 4) * SERVER_TICK_SPEED)
 		return "No progress after trying alternative hooks";
-	if(Finished)
+	if(Finished && (!Dragging() || m_TargetCrossedFinish || m_TargetRaceFinished))
 		return nullptr; // Wait for the server's RaceFinish, not a simulated win.
+	if(Dragging() && m_PlayTick >= 0)
+	{
+		if(DragInput(Started, Input, Deadline))
+			return nullptr;
+		return "No safe drag action";
+	}
 
 	// Keep the most promising first actions, then try changing direction,
 	// releasing or reattaching the hook and jumping again from those states.
@@ -1877,7 +2527,7 @@ const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const C
 	CNetObj_PlayerInput Fallback = Input;
 	int SafeTicks = 0;
 	const bool Escape = Stalled > SERVER_TICK_SPEED / 2;
-	constexpr int Duration = 8;
+	const int Duration = Dragging() ? 14 : 8;
 	auto Expand = [&](CGameWorld &Source, bool FromStart, const CChoice *pParent) {
 		for(const auto &Action : Actions(Source, Input, Escape ? (Stalled % 7) / 7.0f : 0.0f))
 		{
@@ -1888,17 +2538,31 @@ const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const C
 			bool Goal = false;
 			bool Safe = true;
 			for(int n = 0; n < Duration && Safe && !Goal; ++n)
-			{
 				Safe = Step(m_Trial, Action, Crossed, Goal, true);
-				// A short dodge can buy time to change direction on the next tick.
-				if(!pParent && Safe && n + 1 > SafeTicks)
-				{
-					SafeTicks = n + 1;
-					Fallback = Action;
-				}
-			}
 			if(!Safe)
 				continue;
+			if(Dragging())
+			{
+				// Releasing now can drop the partner after the short horizon.
+				// Look ahead only while they are still falling unhooked.
+				bool RollCrossed = Crossed;
+				bool RollGoal = Goal;
+				for(int n = 0; n < 16 && Safe && !RollGoal; ++n)
+				{
+					auto *pSelf = m_Trial.GetCharacterById(m_ClientId);
+					auto *pTarget = m_Trial.GetCharacterById(m_DragTarget);
+					if(!pSelf || !pTarget || pTarget->IsGrounded() || pSelf->Core()->HookedPlayer() == m_DragTarget)
+						break;
+					Safe = Step(m_Trial, Action, RollCrossed, RollGoal, true);
+				}
+				if(!Safe)
+					continue;
+			}
+			if(!pParent)
+			{
+				SafeTicks = Duration;
+				Fallback = Action;
+			}
 			auto *pEnd = m_Trial.GetCharacterById(m_ClientId);
 			const vec2 End = pEnd->Core()->m_Pos;
 			const float JumpCost = AirJumpCost(Source, *pEnd->Core(), pParent ? pParent->m_AirJumpCost : 0.0f);
@@ -1911,7 +2575,25 @@ const char *CGoresAI::CRun::Decide(int Tick, CNetObj_PlayerInput &Input, const C
 			}
 			if(Crossed && !Started)
 				Score += 32.0f * m_vTiles.size();
-			if(Goal)
+			if(Dragging())
+			{
+				if(auto *pTarget = m_Trial.GetCharacterById(m_DragTarget))
+				{
+					const float Gap = distance(End, pTarget->Core()->m_Pos);
+					const float HookReach = pEnd->Core()->m_Tuning.m_HookLength;
+					const float PartnerLeft = PartnerRemaining(pTarget->Core()->m_Pos, Crossed);
+					// Partner progress is the drag objective. Stay close enough
+					// to hook, and keep the mutual pull inside the simulation.
+					Score = -0.35f * Remaining(End, Crossed) - 2.0f * PartnerLeft - JumpCost;
+					if(Gap > HookReach)
+						Score -= Gap;
+					if(pEnd->Core()->HookedPlayer() == m_DragTarget)
+						Score += 50.0f;
+				}
+				else
+					Score -= 10000.0f;
+			}
+			if(Goal && (!Dragging() || TargetFinished(m_Trial)))
 				Score = 1e10f - (m_Trial.GameTick() - Tick) * 2048.0f;
 			else
 			{
@@ -1974,7 +2656,7 @@ void CGoresAI::CRun::StoreInput(CNetObj_PlayerInput &Input)
 }
 
 #if defined(CONF_HEADLESS_CLIENT)
-void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter, int SpawnNumber, bool Replan, int Push)
+void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, int DelayAfter, int SpawnNumber, bool Replan, int Push, int DragTarget)
 {
 	auto pMap = CreateMap();
 	if(!pMap->Load(pStorage, pPath, IStorage::TYPE_ALL))
@@ -2019,8 +2701,14 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 	Tee.m_Weapon = WEAPON_GUN;
 	World.NetObjBegin(CTeamsCore(), 0);
 	World.NetCharAdd(0, &Tee, nullptr, 0, true);
+	if(DragTarget > 0)
+	{
+		CNetObj_Character Partner = Tee;
+		Partner.m_X += 48;
+		World.NetCharAdd(DragTarget, &Partner, nullptr, 0, false);
+	}
 	World.NetObjEnd();
-	CRun Run(World, 0, Mode, pStorage, pMap->Sha256(), Replan);
+	CRun Run(World, 0, Mode, pStorage, pMap->Sha256(), pMap.get(), 0, Replan, false, DragTarget);
 	if(!Run.BuildRoute())
 	{
 		log_info("gores_test", "No safe route");
@@ -2101,7 +2789,7 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 		aPending[1] = Input;
 		Race.Advance(World.GetCharacterById(0)->m_PrevPos, World.GetCharacterById(0)->Core()->m_Pos, Started && !WasStarted);
 		Hooked |= World.GetCharacterById(0)->Core()->m_HookState == HOOK_GRABBED;
-		if(Finished && (Hooked || Mode == SPEEDRUN))
+		if(Finished && (Hooked || Mode == SPEEDRUN) && (!Run.Dragging() || Run.TargetFinished(World)))
 		{
 			if(TestPush && !Run.m_AdjustingOrigin)
 			{
@@ -2116,6 +2804,11 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 			const double Ms = 1000.0 / time_freq();
 			log_info("gores_test", "Simulated finish: %d ticks, wait %d ticks, race %d ticks, %.1f units, changes %d, reversals %d, braking ticks %d, hook changes %d, corrections %d, avg %.2f ms, max %.2f ms",
 				i - Waiting, Waiting, Race.m_Ticks, Race.m_Distance, Changes, Reversals, BrakingTicks, HookChanges, Corrections, Total * Ms / i, Peak * Ms);
+			if(Run.Dragging())
+			{
+				auto *pTarget = World.GetCharacterById(Run.DragTarget());
+				log_info("gores_test", "Drag partner at (%.0f, %.0f)", pTarget ? pTarget->Core()->m_Pos.x : -1.0f, pTarget ? pTarget->Core()->m_Pos.y : -1.0f);
+			}
 			return;
 		}
 	}
@@ -2139,7 +2832,7 @@ bool CGoresAI::CanPlay() const
 
 void CGoresAI::OnConsoleInit()
 {
-	Console()->Register("uc_gores_ai", "i[mode]", CFGFLAG_CLIENT, ConGoresAI, this, "Gores AI: 0 stop, 1 real-time, 2 plan before moving, 3 hybrid, 4 speedrun (time then distance)");
+	Console()->Register("uc_gores_ai", "i[mode] ?i[client id]", CFGFLAG_CLIENT, ConGoresAI, this, "Gores AI: 0 stop, 1 real-time, 2 plan before moving, 3 hybrid, 4 speedrun, 5 drag nearest player, 6 drag client id");
 	Console()->Register("uc_gores_replan", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUserData) {
 		auto *pSelf = static_cast<CGoresAI *>(pUserData);
 		const int Mode = pSelf->Active() && pSelf->m_pRun->m_Mode != CRun::REALTIME ? pSelf->m_pRun->m_Mode : CRun::HYBRID;
@@ -2162,6 +2855,11 @@ void CGoresAI::OnConsoleInit()
 		if(pSelf->Client()->State() == IClient::STATE_OFFLINE)
 			CRun::TestMap(pSelf->Storage(), pResult->GetString(0), CRun::PLAN);
 	}, this, "Test precomputed Gores movement in an isolated prediction world");
+	Console()->Register("uc_gores_test_drag", "s[map path]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUserData) {
+		auto *pSelf = static_cast<CGoresAI *>(pUserData);
+		if(pSelf->Client()->State() == IClient::STATE_OFFLINE)
+			CRun::TestMap(pSelf->Storage(), pResult->GetString(0), CRun::HYBRID, 0, 0, false, 0, 1);
+	}, this, "Test dragging a second tee through a Gores map");
 	Console()->Register("uc_gores_test_hybrid", "s[map path] ?i[delay after tick] ?i[spawn index] ?i[replan] ?i[speedrun]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUserData) {
 		auto *pSelf = static_cast<CGoresAI *>(pUserData);
 		const int Mode = pResult->NumArguments() > 4 && pResult->GetInteger(4) ? CRun::SPEEDRUN : CRun::HYBRID;
@@ -2181,9 +2879,14 @@ void CGoresAI::ConGoresAI(IConsole::IResult *pResult, void *pUserData)
 		pSelf->Stop("Stopped");
 		return;
 	}
-	if(Mode < CRun::REALTIME || Mode > CRun::SPEEDRUN)
+	if(Mode < CRun::REALTIME || Mode > CRun::DRAG_ID)
 	{
-		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Use 0 to stop, 1 for real-time, 2 to plan first, 3 for hybrid or 4 for speedrun");
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Use 0 to stop, 1 for real-time, 2 to plan first, 3 for hybrid, 4 for speedrun, 5 to drag the nearest player, or 6 <client id> to drag one player");
+		return;
+	}
+	if(Mode == CRun::DRAG_ID && pResult->NumArguments() < 2)
+	{
+		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Use uc_gores_ai 6 <client id>");
 		return;
 	}
 	if(pSelf->Active())
@@ -2191,10 +2894,10 @@ void CGoresAI::ConGoresAI(IConsole::IResult *pResult, void *pUserData)
 		pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Stop with uc_gores_ai 0 before switching modes");
 		return;
 	}
-	pSelf->Start(Mode, false);
+	pSelf->Start(Mode, false, Mode == CRun::DRAG_ID ? pResult->GetInteger(1) : -1);
 }
 
-void CGoresAI::Start(int Mode, bool Replan)
+void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 {
 	auto *pGame = GameClient();
 	if(!CanPlay() || !pGame->m_Snap.m_pLocalCharacter)
@@ -2202,8 +2905,53 @@ void CGoresAI::Start(int Mode, bool Replan)
 		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Join the game with menus, chat and practice closed");
 		return;
 	}
+	const int LocalId = pGame->m_Snap.m_LocalClientId;
+	if(Replan && Active())
+	{
+		DragTarget = m_pRun->DragTarget();
+		if(m_DragNearest)
+			Mode = CRun::DRAG_NEAR;
+		else if(DragTarget >= 0)
+			Mode = CRun::DRAG_ID;
+	}
+	else if(Mode == CRun::DRAG_NEAR || Mode == CRun::DRAG_ID)
+	{
+		m_DragNearest = Mode == CRun::DRAG_NEAR;
+		if(Mode == CRun::DRAG_NEAR)
+		{
+			float Best = 1e9f;
+			DragTarget = -1;
+			const vec2 LocalPos = vec2((float)pGame->m_Snap.m_pLocalCharacter->m_X, (float)pGame->m_Snap.m_pLocalCharacter->m_Y);
+			for(int i = 0; i < MAX_CLIENTS; ++i)
+			{
+				if(i == LocalId || !pGame->m_Snap.m_aCharacters[i].m_Active)
+					continue;
+				const auto &Char = pGame->m_Snap.m_aCharacters[i].m_Cur;
+				const float Dist = distance(LocalPos, vec2((float)Char.m_X, (float)Char.m_Y));
+				if(Dist < Best)
+				{
+					Best = Dist;
+					DragTarget = i;
+				}
+			}
+		}
+		if(DragTarget < 0 || DragTarget >= MAX_CLIENTS || DragTarget == LocalId || !pGame->m_Snap.m_aCharacters[DragTarget].m_Active)
+		{
+			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "No drag target");
+			return;
+		}
+		m_DragTarget = DragTarget;
+	}
+	else
+	{
+		m_DragNearest = false;
+		m_DragTarget = -1;
+		DragTarget = -1;
+	}
+	const int RunMode = (Mode == CRun::DRAG_NEAR || Mode == CRun::DRAG_ID) ? CRun::HYBRID : Mode;
 	const bool Started = Replan && Active() && !m_WaitingForSpawn && m_pRun->Started();
-	auto pRun = std::make_unique<CRun>(pGame->m_GameWorld, pGame->m_Snap.m_LocalClientId, Mode, Storage(), pGame->Map()->Sha256(), Replan, Started);
+	const int RoundStartTick = pGame->m_Snap.m_pGameInfoObj ? pGame->m_Snap.m_pGameInfoObj->m_RoundStartTick : 0;
+	auto pRun = std::make_unique<CRun>(pGame->m_GameWorld, LocalId, RunMode, Storage(), pGame->Map()->Sha256(), pGame->Map(), RoundStartTick, Replan, Started, DragTarget);
 	if(!pRun->BuildRoute())
 	{
 		if(Active())
@@ -2220,7 +2968,8 @@ void CGoresAI::Start(int Mode, bool Replan)
 	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", Replan ? "Recalculating without cached inputs" :
 		Mode == CRun::SPEEDRUN ? "Speedrun: optimizing race time, then distance" :
 		Mode == CRun::HYBRID ? "Hybrid: planning with live corrections" :
-		Mode == CRun::PLAN ? "Planning before moving" : "Started");
+		Mode == CRun::PLAN ? "Planning before moving" :
+		DragTarget >= 0 ? "Dragging player to the finish" : "Started");
 }
 
 void CGoresAI::Stop(const char *pReason)
@@ -2255,7 +3004,8 @@ void CGoresAI::OnMessage(int MsgType, void *pRawMsg)
 	if(!Active() || MsgType != NETMSGTYPE_SV_RACEFINISH)
 		return;
 	const auto *pMsg = static_cast<const CNetMsg_Sv_RaceFinish *>(pRawMsg);
-	if(pMsg->m_ClientId == m_pRun->m_ClientId)
+	m_pRun->MarkRaceFinish(pMsg->m_ClientId);
+	if(m_pRun->LocalRaceFinished() && (!m_pRun->Dragging() || m_pRun->TargetRaceFinished()))
 		Stop("Server confirmed finish");
 }
 
@@ -2279,7 +3029,7 @@ bool CGoresAI::SnapInput(CNetObj_PlayerInput &Input)
 	}
 	if(m_WaitingForSpawn)
 	{
-		Start(m_pRun->m_Mode, false);
+		Start(m_DragNearest ? CRun::DRAG_NEAR : m_DragTarget >= 0 ? CRun::DRAG_ID : m_pRun->m_Mode, false, m_DragTarget);
 		if(!Active())
 			return false;
 	}
