@@ -14,6 +14,11 @@
 #include <limits>
 #include <memory>
 
+// Fast Build force-includes versioninfo.h, which defines VERSION as a string.
+#ifdef VERSION
+#undef VERSION
+#endif
+
 #if defined(CONF_FAMILY_WINDOWS)
 #include <base/windows.h>
 
