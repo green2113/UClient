@@ -55,6 +55,7 @@
 #include <game/client/components/tclient/colored_parts.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui_scrollregion.h> // bestclient
+#include <game/client/uclient_base.h>
 #include <game/localization.h>
 
 #include <algorithm> // bestclient
@@ -209,6 +210,127 @@ static bool IsTrimmedUrlChar(char c)
 		c == ')' || c == ']' || c == '}' || c == '"' || c == '\'' || c == '>';
 }
 
+#if UCLIENT_HAS_BESTCLIENT
+static ColorRGBA ChatLinkColor()
+{
+	return ColorRGBA(0.45f, 0.75f, 1.0f, 1.0f);
+}
+
+static bool IsChatLinkUrl(const char *pUrl)
+{
+	return str_startswith(pUrl, "http://") || str_startswith(pUrl, "https://");
+}
+
+static void MeasureChatLinkBounds(ITextRender *pTextRender, const CTextCursor &Cursor, const char *pDisplayText, int DisplayLength, const std::string &TargetUrl, std::vector<STextBoundingBox> &vBounds, std::vector<std::string> &vLinks)
+{
+	CTextCursor LinkCursor = Cursor;
+	LinkCursor.m_LongestLineWidth = 0.0f;
+	LinkCursor.m_LineCount = 1;
+	LinkCursor.m_vColorSplits.clear();
+	pTextRender->TextEx(&LinkCursor, pDisplayText, DisplayLength);
+	if(LinkCursor.m_LineCount <= 1 || Cursor.m_LineWidth <= 0.0f)
+	{
+		vBounds.push_back(LinkCursor.BoundingBox());
+		vLinks.push_back(TargetUrl);
+		return;
+	}
+
+	// Wrapped links get one hit box per visual line so the whole URL stays clickable.
+	const char *pCursor = pDisplayText;
+	int Remaining = DisplayLength;
+	CTextCursor Walk = Cursor;
+	Walk.m_vColorSplits.clear();
+	while(Remaining > 0)
+	{
+		const float Available = Walk.m_LineWidth > 0.0f ? maximum(1.0f, Walk.m_LineWidth - (Walk.m_X - Walk.m_StartX)) : -1.0f;
+		int Take = Remaining;
+		if(Available > 0.0f)
+		{
+			int Low = 1;
+			int High = Remaining;
+			int Best = 1;
+			while(Low <= High)
+			{
+				const int Mid = (Low + High) / 2;
+				if(pTextRender->TextWidth(Walk.m_FontSize, pCursor, Mid, -1.0f, Walk.m_Flags) <= Available)
+				{
+					Best = Mid;
+					Low = Mid + 1;
+				}
+				else
+					High = Mid - 1;
+			}
+			Take = Best;
+		}
+		CTextCursor Part = Walk;
+		Part.m_LongestLineWidth = 0.0f;
+		Part.m_LineCount = 1;
+		pTextRender->TextEx(&Part, pCursor, Take);
+		vBounds.push_back(Part.BoundingBox());
+		vLinks.push_back(TargetUrl);
+		pTextRender->TextEx(&Walk, pCursor, Take);
+		pCursor += Take;
+		Remaining -= Take;
+	}
+}
+#endif
+
+static void AppendChatTextWithLinks(ITextRender *pTextRender, STextContainerIndex &TextContainerIndex, CTextCursor &Cursor, const char *pText, std::vector<STextBoundingBox> *pLinkBounds, std::vector<std::string> *pLinks)
+{
+	if(pLinkBounds)
+		pLinkBounds->clear();
+	if(pLinks)
+		pLinks->clear();
+	if(!pText || pText[0] == '\0')
+		return;
+
+#if !UCLIENT_HAS_BESTCLIENT
+	pTextRender->CreateOrAppendTextContainer(TextContainerIndex, &Cursor, pText);
+	return;
+#else
+	int SegmentStart = 0;
+	for(int i = 0; pText[i] != '\0';)
+	{
+		if(!IsChatLinkUrl(pText + i) || (i > 0 && !IsTokenEnd(pText[i - 1]) && pText[i - 1] != '(' && pText[i - 1] != '['))
+		{
+			const char *pOld = pText + i;
+			str_utf8_decode(&pOld);
+			i = (int)(pOld - pText);
+			continue;
+		}
+
+		const char *pEnd = pText + i;
+		while(!IsTokenEnd(*pEnd))
+			++pEnd;
+		int UrlLen = (int)(pEnd - (pText + i));
+		while(UrlLen > 0 && IsTrimmedUrlChar(pText[i + UrlLen - 1]))
+			--UrlLen;
+		if(UrlLen <= 0)
+		{
+			++i;
+			continue;
+		}
+
+		if(i > SegmentStart)
+			pTextRender->CreateOrAppendTextContainer(TextContainerIndex, &Cursor, pText + SegmentStart, i - SegmentStart);
+
+		std::string TargetUrl(pText + i, UrlLen);
+		if(pLinkBounds && pLinks)
+			MeasureChatLinkBounds(pTextRender, Cursor, pText + i, UrlLen, TargetUrl, *pLinkBounds, *pLinks);
+
+		const auto SavedColorSplits = Cursor.m_vColorSplits;
+		Cursor.m_vColorSplits.emplace_back(Cursor.m_CharCount, UrlLen, ChatLinkColor());
+		pTextRender->CreateOrAppendTextContainer(TextContainerIndex, &Cursor, pText + i, UrlLen);
+		Cursor.m_vColorSplits = SavedColorSplits;
+
+		i += UrlLen;
+		SegmentStart = i;
+	}
+	if(pText[SegmentStart] != '\0')
+		pTextRender->CreateOrAppendTextContainer(TextContainerIndex, &Cursor, pText + SegmentStart);
+#endif
+}
+
 static std::string ExtractUrlExtensionLower(const std::string &Url)
 {
 	const size_t QueryPos = Url.find_first_of("?#");
@@ -286,6 +408,10 @@ void CChat::CLine::Reset(CChat &This)
 	m_HasServerJoinLink = false;
 	m_ServerAnnouncement = false;
 	m_vReactions.clear();
+	m_vLinkBounds.clear();
+	m_vLinks.clear();
+	m_aUClientHeightApplied[0] = false;
+	m_aUClientHeightApplied[1] = false;
 	m_aDisplayText[0] = '\0';
 	m_aMapUrl[0] = '\0';
 	m_aUClientRoomName[0] = '\0';
@@ -1132,6 +1258,9 @@ bool CChat::OnInput(const IInput::CEvent &Event)
 			if(CChatQoL::TryConvertWrongLayoutSlashCommand(*this, pLine, aConvertedLine, sizeof(aConvertedLine)))
 				pLine = aConvertedLine;
 			// bestclient
+			char aReplyLine[MAX_CHAT_LENGTH];
+			if(m_Mode != MODE_UCLIENT && TryEncodePendingReply(pLine, aReplyLine, sizeof(aReplyLine)))
+				pLine = aReplyLine;
 			if(m_Mode != MODE_UCLIENT && GameClient()->m_Translate.ChatDoTranslateOutgoing(m_Mode == MODE_TEAM ? 1 : 0, pLine))
 				; // Do nothing as outgoing translate was queued
 			else
@@ -1704,6 +1833,13 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	if(ClientId == CLIENT_MSG)
 		CustomColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageClientColor));
 
+	const char *pHighlightText = pLine;
+	CUClientChatReply::SReplyMeta HighlightReplyMeta;
+	char aHighlightDisplay[MAX_CHAT_LENGTH];
+	aHighlightDisplay[0] = '\0';
+	if(CUClientChatReply::IsReplyFeatureEnabled() && CUClientChatReply::TryParseReply(pLine, HighlightReplyMeta, aHighlightDisplay, sizeof(aHighlightDisplay)))
+		pHighlightText = aHighlightDisplay;
+
 	// bestclient
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 	{
@@ -1711,7 +1847,19 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 		{
 			for(int LocalId : GameClient()->m_aLocalIds)
 			{
-				Highlighted |= LocalId >= 0 && LineShouldHighlight(pLine, GameClient()->m_aClients[LocalId].m_aName);
+				Highlighted |= LocalId >= 0 && LineShouldHighlight(pHighlightText, GameClient()->m_aClients[LocalId].m_aName);
+			}
+		}
+		else if(Team == TEAM_UCLIENT && ClientId == CLIENT_MSG)
+		{
+			for(int LocalId : GameClient()->m_aLocalIds)
+			{
+				if(LocalId < 0)
+					continue;
+				const char *pLocalName = GameClient()->m_aClients[LocalId].m_aName;
+				if(m_aPendingUClientName[0] != '\0' && str_comp(m_aPendingUClientName, pLocalName) == 0)
+					continue;
+				Highlighted |= LineShouldHighlight(pHighlightText, pLocalName);
 			}
 		}
 	}
@@ -1719,7 +1867,21 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	{
 		// on demo playback use local id from snap directly,
 		// since m_aLocalIds isn't valid there
-		Highlighted |= GameClient()->m_Snap.m_LocalClientId >= 0 && LineShouldHighlight(pLine, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_aName);
+		Highlighted |= GameClient()->m_Snap.m_LocalClientId >= 0 && LineShouldHighlight(pHighlightText, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_aName);
+	}
+
+	if(Team == TEAM_UCLIENT && !g_Config.m_UcChatDisableAudienceMentions)
+	{
+		Highlighted |= LineContainsUClientAudienceMention(pHighlightText, "@everyone");
+		Highlighted |= LineContainsUClientAudienceMention(pHighlightText, "@here");
+	}
+	if(HighlightReplyMeta.m_Valid)
+	{
+		for(int LocalId : GameClient()->m_aLocalIds)
+		{
+			if(LocalId >= 0 && str_comp(HighlightReplyMeta.m_aReplyToName, GameClient()->m_aClients[LocalId].m_aName) == 0)
+				Highlighted = true;
+		}
 	}
 
 	if(g_Config.m_BcChatOnlyTagsAndWhispers && !Highlighted && Team < 2)
@@ -1852,7 +2014,7 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 			}
 		}
 	}
-	else if(ClientId == CLIENT_MSG)
+	else if(ClientId == CLIENT_MSG && !(Team == TEAM_UCLIENT && Highlighted))
 	{
 		// No sound yet
 	}
@@ -1994,6 +2156,8 @@ void CChat::OnPrepareLines(float y)
 
 		TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
 		Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
+		Line.m_vLinkBounds.clear();
+		Line.m_vLinks.clear();
 
 		char aClientId[16] = "";
 		if(g_Config.m_ClShowIds && Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
@@ -2121,7 +2285,9 @@ void CChat::OnPrepareLines(float y)
 		}
 
 		ColorRGBA Color;
-		if(Line.m_CustomColor)
+		if(Line.m_Highlighted)
+			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageHighlightColor));
+		else if(Line.m_CustomColor)
 			Color = *Line.m_CustomColor;
 		else if(Line.m_ClientId == SERVER_MSG)
 			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageSystemColor));
@@ -2129,8 +2295,6 @@ void CChat::OnPrepareLines(float y)
 			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UcMessageColor));
 		else if(Line.m_ClientId == CLIENT_MSG)
 			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageClientColor));
-		else if(Line.m_Highlighted)
-			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageHighlightColor));
 		else if(Line.m_Team)
 			Color = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageTeamColor));
 		else // regular message
@@ -2170,13 +2334,19 @@ void CChat::OnPrepareLines(float y)
 		else
 		{
 			ColoredParts.AddSplitsToCursor(AppendCursor);
-			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, pText);
+			AppendChatTextWithLinks(TextRender(), Line.m_TextContainerIndex, AppendCursor, pText, &Line.m_vLinkBounds, &Line.m_vLinks);
 			AppendCursor.m_vColorSplits.clear();
 		}
 
-		Line.m_ReplyButtonAnchorX = AppendCursor.m_X;
-		Line.m_ReplyButtonAnchorY = AppendCursor.m_Y;
+		const CTextCursor &AnchorCursor = AppendCursor.m_Y > LineCursor.m_Y || (AppendCursor.m_Y == LineCursor.m_Y && AppendCursor.m_X >= LineCursor.m_X) ? AppendCursor : LineCursor;
+		Line.m_ReplyButtonAnchorX = AnchorCursor.m_X;
+		Line.m_ReplyButtonAnchorY = AnchorCursor.m_Y;
 		Line.m_ReplyButtonAnchorValid = CanShowReplyButton(Line);
+
+		const float RenderedHeight = maximum(LineCursor.Height(), AppendCursor.Height()) + RealMsgPaddingY;
+		if(Line.m_aYOffset[OffsetType] < RenderedHeight)
+			Line.m_aYOffset[OffsetType] = RenderedHeight;
+		Line.m_aUClientHeightApplied[OffsetType] = false;
 
 		if(!g_Config.m_ClChatOld && (Line.m_aText[0] != '\0' || Line.m_aName[0] != '\0'))
 		{
@@ -2422,6 +2592,8 @@ void CChat::OnRender()
 	CChatScroll::SActionFrame ActionFrame = CChatScroll::BeginActions(*this);
 	m_TranslateMessageHoverLine = -1;
 	m_HoveredReplyLineIndex = -1;
+	m_HoveredLink.clear();
+	m_HoveredServerJoinLineIndex = -1;
 	float RenderY = y + m_BacklogScrollOffset;
 	bool AllowTopClip = true;
 	// bestclient
@@ -2447,6 +2619,8 @@ void CChat::OnRender()
 		const float LineRenderY = RenderY + GameClient()->m_BcUiAnimations.ChatMessageYOffset(Line.m_Time, Now);
 		const float LineW = ChatWidth();
 		const int ArrayIndex = ((m_CurrentLine - i) + MAX_LINES) % MAX_LINES;
+		Line.m_LineRect = {x, LineRenderY, LineW, LineH};
+		Line.m_LineRectValid = true;
 		CChatScroll::NoteLineHover(ActionFrame, *this, ArrayIndex, x, LineW, LineRenderY, LineH, ChatInteractionActive);
 		if(g_Config.m_BcTranslateMessageButton && ChatInteractionActive && Line.m_ClientId >= 0 && Line.m_aName[0] != '\0' && Line.m_aText[0] != '\0')
 		{
@@ -2521,6 +2695,23 @@ void CChat::OnRender()
 			const ColorRGBA TextOutlineColor = TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(Blend * ModuleAlpha);
 			TextRender()->RenderTextContainer(Line.m_TextContainerIndex, TextColor, TextOutlineColor, 0, (LineRenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset);
 		}
+#if UCLIENT_HAS_BESTCLIENT
+		if(m_Mode != MODE_NONE && !Line.m_vLinkBounds.empty())
+		{
+			const float TextOffsetY = (LineRenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset;
+			const vec2 MousePos = ChatMousePos();
+			for(size_t LinkIndex = 0; LinkIndex < Line.m_vLinkBounds.size() && LinkIndex < Line.m_vLinks.size(); ++LinkIndex)
+			{
+				const STextBoundingBox &Bounds = Line.m_vLinkBounds[LinkIndex];
+				if(MousePos.x >= Bounds.m_X && MousePos.x <= Bounds.m_X + Bounds.m_W &&
+					MousePos.y >= Bounds.m_Y + TextOffsetY && MousePos.y <= Bounds.m_Y + TextOffsetY + Bounds.m_H)
+				{
+					m_HoveredLink = Line.m_vLinks[LinkIndex];
+					break;
+				}
+			}
+		}
+#endif
 		RenderUClientLineExtras(Line, x, LineRenderY, LineH, MeasureFontSize, Blend * ModuleAlpha);
 
 #if UCLIENT_HAS_BESTCLIENT
@@ -2534,8 +2725,15 @@ void CChat::OnRender()
 			{
 				const float TextOffsetY = (LineRenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset;
 				const float BtnSize = maximum(6.5f, MeasureFontSize * 0.34f);
-				const float BtnX = Line.m_ReplyButtonAnchorX + MeasureFontSize * 1.05f;
-				const float BtnY = Line.m_ReplyButtonAnchorY + TextOffsetY + maximum(0.0f, (MeasureFontSize - BtnSize) * 0.5f) - MeasureFontSize * 0.08f;
+				float BtnX = Line.m_ReplyButtonAnchorX + MeasureFontSize * 1.05f;
+				float BtnY = Line.m_ReplyButtonAnchorY + TextOffsetY + maximum(0.0f, (MeasureFontSize - BtnSize) * 0.5f) - MeasureFontSize * 0.08f;
+				const float LineRight = x + LineW - 2.0f;
+				if(BtnX + BtnSize > LineRight)
+					BtnX = maximum(x, LineRight - BtnSize);
+				if(BtnY + BtnSize > LineRenderY + LineH)
+					BtnY = maximum(LineRenderY, LineRenderY + LineH - BtnSize);
+				if(BtnY < LineRenderY)
+					BtnY = LineRenderY;
 				Line.m_ReplyButtonRect = {BtnX, BtnY, BtnSize, BtnSize};
 				Line.m_ReplyButtonRectValid = true;
 				m_HoveredReplyLineIndex = ArrayIndex;
@@ -2693,25 +2891,21 @@ void CChat::SendChatQueued(const char *pLine)
 		if(!g_Config.m_UcChat)
 			return;
 		AddHistoryEntry(TEAM_UCLIENT, pLine);
-		if(GameClient()->m_Translate.ChatDoTranslateOutgoing(TEAM_UCLIENT, pLine))
-		{
-			ClearPendingReply();
-			return;
-		}
 		const char *pPayload = pLine;
 		char aPayload[MAX_CHAT_LENGTH];
-		if(m_PendingReplyActive && CUClientChatReply::IsReplyFeatureEnabled())
-		{
-			const int ReplyIndex = ComputeSenderRecentIndex(m_PendingReplySourceLineIndex, m_aPendingReplyName, m_PendingReplyClientId);
-			if(ReplyIndex > 0 && CUClientChatReply::EncodeReply(m_aPendingReplyName, ReplyIndex, pLine, aPayload, sizeof(aPayload), m_PendingReplyClientId))
-				pPayload = aPayload;
-			ClearPendingReply();
-		}
+		if(TryEncodePendingReply(pLine, aPayload, sizeof(aPayload)))
+			pPayload = aPayload;
+		if(GameClient()->m_Translate.ChatDoTranslateOutgoing(TEAM_UCLIENT, pPayload))
+			return;
 		GameClient()->m_ClientIndicator.SendUClientChat(pPayload);
 		return;
 	}
 
-	SendTranslatedChatQueued(m_Mode == MODE_ALL ? 0 : 1, pLine);
+	const char *pPayload = pLine;
+	char aReplyPayload[MAX_CHAT_LENGTH];
+	if(TryEncodePendingReply(pLine, aReplyPayload, sizeof(aReplyPayload)))
+		pPayload = aReplyPayload;
+	SendTranslatedChatQueued(m_Mode == MODE_ALL ? 0 : 1, pPayload);
 	// bestclient
 }
 
@@ -2970,7 +3164,6 @@ void CChat::ApplyUClientIncomingLine(CLine &CurrentLine, int ClientId, int Team,
 	CurrentLine.m_Whisper = Team >= 2 && Team != TEAM_UCLIENT;
 	if(Team == TEAM_UCLIENT)
 	{
-		CurrentLine.m_CustomColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UcMessageColor));
 		str_copy(CurrentLine.m_aUClientRoomName, m_aPendingUClientRoomName, sizeof(CurrentLine.m_aUClientRoomName));
 		str_copy(CurrentLine.m_aUClientRoomId, m_aPendingUClientRoomId, sizeof(CurrentLine.m_aUClientRoomId));
 		CurrentLine.m_UClientSeq = ++m_UcSeqCounter;
@@ -3044,7 +3237,10 @@ void CChat::ApplyUClientLineHeights(int OffsetType, float FontSize, float AvailW
 		CLine &Line = m_aLines[i];
 		if(!Line.m_Initialized || Line.m_aYOffset[OffsetType] < 0.0f)
 			continue;
+		if(Line.m_aUClientHeightApplied[OffsetType])
+			continue;
 		Line.m_aYOffset[OffsetType] += UClientLineExtraHeight(Line, FontSize, AvailWidth);
+		Line.m_aUClientHeightApplied[OffsetType] = true;
 	}
 }
 
@@ -3075,10 +3271,30 @@ void CChat::RenderUClientLineExtras(CLine &Line, float X, float LineY, float Lin
 		TextRender()->Text(X + 4.0f, Y, FontSize * 0.85f, aMap, ChatWidth() - 8.0f);
 		Line.m_MapCardRect = {X, Y, ChatWidth(), FontSize * 2.4f};
 		Line.m_MapCardRectValid = true;
+		const float BtnW = FontSize * 4.2f;
+		const float BtnH = FontSize * 1.15f;
+		Line.m_MapDownloadBtnRect = {X + ChatWidth() - BtnW - 4.0f, Y + FontSize * 1.05f, BtnW, BtnH};
+		Line.m_MapDownloadBtnRectValid = m_Mode != MODE_NONE;
+		if(Line.m_MapDownloadBtnRectValid)
+		{
+			CUIRect BtnRect(Line.m_MapDownloadBtnRect.m_X, Line.m_MapDownloadBtnRect.m_Y, Line.m_MapDownloadBtnRect.m_W, Line.m_MapDownloadBtnRect.m_H);
+			BtnRect.Draw(ColorRGBA(0.16f, 0.16f, 0.16f, 0.82f * Blend), IGraphics::CORNER_ALL, 3.0f);
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, Blend);
+			TextRender()->Text(BtnRect.x, BtnRect.y + 1.0f, FontSize * 0.75f, Localize("Download"), BtnRect.w);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
 		Y += FontSize * 2.4f;
 	}
 	if(!Line.m_vReactions.empty())
+	{
 		LayoutReactionRow(Line, FontSize, ChatWidth(), X, Y, &Line.m_vReactionRects);
+		Line.m_ReactionRectsValid = true;
+	}
+	else
+	{
+		Line.m_vReactionRects.clear();
+		Line.m_ReactionRectsValid = false;
+	}
 }
 
 void CChat::RenderUClientChatChrome(float x, float y, float ScaledFontSize, float Width, float Height)
@@ -3117,6 +3333,17 @@ bool CChat::HandleUClientChatInput(const IInput::CEvent &Event)
 	{
 		const vec2 MousePos = ChatMousePos();
 #if UCLIENT_HAS_BESTCLIENT
+		if(!m_HoveredLink.empty())
+		{
+			GameClient()->m_Menus.PopupConfirmOpenLink(
+				Localize("Open link"),
+				Localize("Are you sure you want to open this link?"),
+				Localize("Yes"),
+				Localize("Cancel"),
+				m_HoveredLink.c_str(),
+				true);
+			return true;
+		}
 		if(m_HoveredReplyLineIndex >= 0 && m_HoveredReplyLineIndex < MAX_LINES)
 		{
 			CLine &Line = m_aLines[m_HoveredReplyLineIndex];
@@ -3146,12 +3373,11 @@ bool CChat::HandleUClientChatInput(const IInput::CEvent &Event)
 						return true;
 					}
 					SetPendingReply(Line.m_ClientId, pReplyName, m_HoveredReplyLineIndex, GetLineDisplayText(Line));
-					if(Line.m_UClient && g_Config.m_UcChat)
-						EnableMode(MODE_UCLIENT);
-					else if(Line.m_Team)
-						EnableMode(MODE_TEAM);
+					const int ReplyMode = (Line.m_UClient && g_Config.m_UcChat) ? MODE_UCLIENT : (Line.m_Team ? MODE_TEAM : MODE_ALL);
+					if(m_Mode == MODE_NONE)
+						EnableMode(ReplyMode == MODE_UCLIENT ? TEAM_UCLIENT : (ReplyMode == MODE_TEAM ? 1 : 0));
 					else
-						EnableMode(MODE_ALL);
+						m_Mode = ReplyMode;
 					return true;
 				}
 			}
@@ -3164,10 +3390,38 @@ bool CChat::HandleUClientChatInput(const IInput::CEvent &Event)
 				continue;
 			if(TryHandleSettingsLinkClick(Line, MousePos, FontSize()))
 				return true;
-			if(Line.m_HasServerJoinLink && Line.m_ServerJoinBoundsValid)
+			if(Line.m_HasServerJoinLink && Line.m_aServerJoinAddress[0] != '\0' && Line.m_LineRectValid)
 			{
-				const SRenderRect &R = Line.m_ScopeHoverRectValid ? Line.m_ScopeHoverRect : Line.m_LineRect;
-				(void)R;
+				const SRenderRect &R = Line.m_LineRect;
+				if(MousePos.x >= R.m_X && MousePos.x <= R.m_X + R.m_W &&
+					MousePos.y >= R.m_Y && MousePos.y <= R.m_Y + R.m_H)
+				{
+					GameClient()->m_Menus.RequestUClientServerJoin(Line.m_aServerJoinAddress, Line.m_aServerJoinServerName);
+					return true;
+				}
+			}
+			if(Line.m_ReactionRectsValid)
+			{
+				for(size_t ReactionIndex = 0; ReactionIndex < Line.m_vReactionRects.size() && ReactionIndex < Line.m_vReactions.size(); ++ReactionIndex)
+				{
+					const SRenderRect &R = Line.m_vReactionRects[ReactionIndex];
+					if(MousePos.x >= R.m_X && MousePos.x <= R.m_X + R.m_W &&
+						MousePos.y >= R.m_Y && MousePos.y <= R.m_Y + R.m_H)
+					{
+						ToggleLocalReaction(i, Line.m_vReactions[ReactionIndex].m_aEmoji);
+						return true;
+					}
+				}
+			}
+			if(Line.m_MapDownloadBtnRectValid)
+			{
+				const SRenderRect &R = Line.m_MapDownloadBtnRect;
+				if(MousePos.x >= R.m_X && MousePos.x <= R.m_X + R.m_W &&
+					MousePos.y >= R.m_Y && MousePos.y <= R.m_Y + R.m_H)
+				{
+					m_MapDownloadBtnPressLine = i;
+					return true;
+				}
 			}
 		}
 		if(m_ReplyCancelButtonRectValid)
@@ -3180,6 +3434,47 @@ bool CChat::HandleUClientChatInput(const IInput::CEvent &Event)
 			}
 		}
 	}
+	if((Event.m_Flags & IInput::FLAG_RELEASE) && Event.m_Key == KEY_MOUSE_1 && m_MapDownloadBtnPressLine >= 0)
+	{
+		const int PressLine = m_MapDownloadBtnPressLine;
+		m_MapDownloadBtnPressLine = -1;
+		if(PressLine < MAX_LINES)
+		{
+			const CLine &Line = m_aLines[PressLine];
+			const vec2 MousePos = ChatMousePos();
+			if(Line.m_MapDownloadBtnRectValid)
+			{
+				const SRenderRect &R = Line.m_MapDownloadBtnRect;
+				if(MousePos.x >= R.m_X && MousePos.x <= R.m_X + R.m_W &&
+					MousePos.y >= R.m_Y && MousePos.y <= R.m_Y + R.m_H)
+				{
+					OpenMapContextMenu(PressLine);
+					return true;
+				}
+			}
+		}
+	}
+#if UCLIENT_HAS_BESTCLIENT
+	if(m_Mode != MODE_NONE && (Event.m_Flags & IInput::FLAG_PRESS) && Event.m_Key == KEY_MOUSE_2)
+	{
+		const vec2 MousePos = ChatMousePos();
+		for(int i = 0; i < MAX_LINES; ++i)
+		{
+			CLine &Line = m_aLines[i];
+			if(!Line.m_Initialized || !Line.m_LineRectValid || !CanReactToLine(Line))
+				continue;
+			const SRenderRect &R = Line.m_LineRect;
+			if(MousePos.x >= R.m_X && MousePos.x <= R.m_X + R.m_W &&
+				MousePos.y >= R.m_Y && MousePos.y <= R.m_Y + R.m_H)
+			{
+				const vec2 WindowSize(maximum(1.0f, (float)Graphics()->WindowWidth()), maximum(1.0f, (float)Graphics()->WindowHeight()));
+				const vec2 UiPos = Ui()->UpdatedMousePos() * vec2(Ui()->Screen()->w, Ui()->Screen()->h) / WindowSize;
+				OpenReactionPicker(i, UiPos.x, UiPos.y);
+				return true;
+			}
+		}
+	}
+#endif
 	return false;
 }
 
@@ -3521,6 +3816,29 @@ void CChat::ClearPendingReply()
 	m_aPendingReplyName[0] = '\0';
 	m_aPendingReplyPreview[0] = '\0';
 	m_ReplyCancelButtonRectValid = false;
+}
+
+bool CChat::TryEncodePendingReply(const char *pLine, char *pOut, int OutSize)
+{
+	if(!pOut || OutSize <= 0)
+		return false;
+	pOut[0] = '\0';
+	if(!pLine || !m_PendingReplyActive || !CUClientChatReply::IsReplyFeatureEnabled())
+		return false;
+
+	const int ReplyIndex = ComputeSenderRecentIndex(m_PendingReplySourceLineIndex, m_aPendingReplyName, m_PendingReplyClientId);
+	const bool Encoded = ReplyIndex > 0 && CUClientChatReply::EncodeReply(m_aPendingReplyName, ReplyIndex, pLine, pOut, OutSize, m_PendingReplyClientId);
+	if(Encoded)
+	{
+		m_LastOutgoingReplyTime = time();
+		str_copy(m_aLastOutgoingReplyWire, pOut, sizeof(m_aLastOutgoingReplyWire));
+		m_LastOutgoingReplyToClientId = m_PendingReplyClientId;
+		m_LastOutgoingReplyMessageIndex = ReplyIndex;
+		str_copy(m_aLastOutgoingReplyToName, m_aPendingReplyName, sizeof(m_aLastOutgoingReplyToName));
+		str_copy(m_aLastOutgoingReplyPreview, m_aPendingReplyPreview, sizeof(m_aLastOutgoingReplyPreview));
+	}
+	ClearPendingReply();
+	return Encoded;
 }
 
 void CChat::StashUcReplySendScopePrompt(int ClientId, const char *pName, int SourceLineIndex, const char *pQuoteText)

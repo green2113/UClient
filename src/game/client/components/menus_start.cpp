@@ -20,6 +20,7 @@
 // bestclient
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
+#include <game/client/uclient_base.h>
 #include <game/localization.h>
 #include <game/version.h>
 
@@ -318,14 +319,20 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 		CurVersion.HSplitTop(16.0f, &VersionLine3, &CurVersion);
 
 		char aDDNetBuf[64];
-		char aTClientBuf[64];
-		char aBestClientBuf[64];
+		char aUClientBuf[64];
 		str_format(aDDNetBuf, sizeof(aDDNetBuf), "DDNet %s", GAME_RELEASE_VERSION);
-		str_format(aTClientBuf, sizeof(aTClientBuf), "TClient %s", TCLIENT_VERSION);
-		str_format(aBestClientBuf, sizeof(aBestClientBuf), "BestClient %s", BESTCLIENT_VERSION);
+		str_format(aUClientBuf, sizeof(aUClientBuf), "UClient %s", UCLIENT_VERSION);
 		Ui()->DoLabel(&VersionLine1, aDDNetBuf, 14.0f, TEXTALIGN_MR);
-		Ui()->DoLabel(&VersionLine2, aTClientBuf, 14.0f, TEXTALIGN_MR);
-		Ui()->DoLabel(&VersionLine3, aBestClientBuf, 14.0f, TEXTALIGN_MR);
+		Ui()->DoLabel(&VersionLine2, aUClientBuf, 14.0f, TEXTALIGN_MR);
+#if UCLIENT_HAS_TCLIENT
+		char aLayerBuf[64];
+#if UCLIENT_HAS_BESTCLIENT
+		str_format(aLayerBuf, sizeof(aLayerBuf), "BestClient %s", BESTCLIENT_VERSION);
+#else
+		str_format(aLayerBuf, sizeof(aLayerBuf), "TClient %s", TCLIENT_VERSION);
+#endif
+		Ui()->DoLabel(&VersionLine3, aLayerBuf, 14.0f, TEXTALIGN_MR);
+#endif
 
 		static CButtonContainer s_ConsoleButton;
 		SetIconMode();

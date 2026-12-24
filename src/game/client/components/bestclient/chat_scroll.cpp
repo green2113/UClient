@@ -259,6 +259,8 @@ void CChatScroll::MeasureHeights(CChat &Chat, float TextBegin, float FontSize, f
 		{
 			Line.m_aYOffset[0] = -1.0f;
 			Line.m_aYOffset[1] = -1.0f;
+			Line.m_aUClientHeightApplied[0] = false;
+			Line.m_aUClientHeightApplied[1] = false;
 		}
 
 		char aClientId[16] = "";
@@ -341,6 +343,7 @@ void CChatScroll::MeasureHeights(CChat &Chat, float TextBegin, float FontSize, f
 			pTextRender->TextEx(&AppendCursor, pText);
 
 		Line.m_aYOffset[OffsetType] = AppendCursor.Height() + RealMsgPaddingY;
+		Line.m_aUClientHeightApplied[OffsetType] = false;
 	}
 }
 

@@ -196,6 +196,9 @@ private:
 		bool m_SettingsLinkRectValid = false;
 		SRenderRect m_SettingsShortcutRect{};
 		bool m_SettingsShortcutRectValid = false;
+		std::vector<STextBoundingBox> m_vLinkBounds;
+		std::vector<std::string> m_vLinks;
+		bool m_aUClientHeightApplied[2] = {false, false};
 	};
 
 	bool m_PrevScoreBoardShowed;
@@ -352,6 +355,7 @@ private:
 	bool TryResolveReplyQuoteText(int ReplyClientId, const char *pReplyToName, const char *pWirePreview, char *pOut, int OutSize, int SkipLineIndex = -1) const;
 	void SetPendingReply(int ClientId, const char *pName, int SourceLineIndex, const char *pQuoteText);
 	void ClearPendingReply();
+	bool TryEncodePendingReply(const char *pLine, char *pOut, int OutSize);
 	void StashUcReplySendScopePrompt(int ClientId, const char *pName, int SourceLineIndex, const char *pQuoteText);
 	bool CanShowReplyButton(const CLine &Line) const;
 	void ApplySettingsLinkToLine(CLine &Line, const char *pSourceText);
@@ -469,6 +473,7 @@ private:
 	bool m_RoomButtonRectValid = false;
 	SRenderRect m_RoomButtonRect{};
 	int m_HoveredReplyLineIndex = -1;
+	std::string m_HoveredLink;
 	int m_HoveredSettingsShortcutLineIndex = -1;
 	int m_HoveredReactionLineIndex = -1;
 	int m_HoveredReactionIndex = -1;

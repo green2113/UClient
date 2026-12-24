@@ -669,6 +669,16 @@ void CGameClient::OnUpdate()
 	// bestclient
 
 	m_LocalServer.Update();
+
+	{
+		static int64_t s_LastAiSettingsPoll = 0;
+		const int64_t Now = time_get();
+		if(Now - s_LastAiSettingsPoll >= time_freq() * 120 / 1000)
+		{
+			s_LastAiSettingsPoll = Now;
+			UClientAi_PollLiveSettingsDump(ConfigManager(), Storage(), m_Binds.BindsJson().c_str());
+		}
+	}
 }
 
 void CGameClient::OnInput(const IInput::CEvent &Event)

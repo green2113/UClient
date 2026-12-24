@@ -1129,7 +1129,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 			}
 
 			// bestclient
-			if(ShowClientIndicator)
+			if(ShowClientIndicator && !GameClient()->m_ClientIndicator.IsPlayerUClient(pInfo->m_ClientId))
 			{
 				const CUIRect IconRect = {
 					IndicatorIconPosX,

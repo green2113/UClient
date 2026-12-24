@@ -14,6 +14,7 @@
 
 #include <game/client/animstate.h>
 #include <game/client/components/bestclient/bestclient.h> // bestclient
+#include <game/client/components/bestclient/clientindicator/client_indicator.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
@@ -535,31 +536,47 @@ void CSpectator::OnRender()
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, PlayerSelected ? 1.0f : 0.5f);
 			TeeAlpha = 1.0f;
 		}
-		// bestclient
-		const int ClientIndicatorImage = g_Config.m_BcClientIndicatorInScoreboard ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pInfo->m_ClientId) : -1;
+		const CClientIndicator &Indicator = GameClient()->m_ClientIndicator;
+		const bool IsUcPlayer = pInfo->m_ClientId >= 0 && Indicator.IsPlayerUClient(pInfo->m_ClientId);
+		const bool ShowUcIndicator = g_Config.m_UcClientIndicatorInScoreboard && IsUcPlayer;
+		const int ClientIndicatorImage = (!ShowUcIndicator && g_Config.m_BcClientIndicatorInScoreboard) ? Indicator.PlayerIndicatorImage(pInfo->m_ClientId) : -1;
 		const bool ShowBestClientIndicator = ClientIndicatorImage >= 0;
-		const float BestClientIconSize = FontSize * (0.8f + 0.3f * g_Config.m_BcClientIndicatorInSoreboardSize / 100.0f);
-		const float BestClientIconSpacing = 4.0f;
-		const float BestClientIconReserve = ShowBestClientIndicator ? BestClientIconSize + BestClientIconSpacing : 0.0f;
-		// bestclient
+		const int IndicatorSizePercent = ShowUcIndicator ? g_Config.m_UcClientIndicatorInScoreboardSize : g_Config.m_BcClientIndicatorInSoreboardSize;
+		const float IndicatorIconSize = FontSize * (0.8f + 0.3f * IndicatorSizePercent / 100.0f);
+		const float IndicatorIconSpacing = 4.0f;
+		const float IndicatorIconReserve = (ShowUcIndicator || ShowBestClientIndicator) ? IndicatorIconSize + IndicatorIconSpacing : 0.0f;
 
 		CTextCursor NameCursor;
-		NameCursor.SetPosition(vec2(Width / 2.0f + x + 50.0f + BestClientIconReserve, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f));
+		NameCursor.SetPosition(vec2(Width / 2.0f + x + 50.0f + IndicatorIconReserve, Height / 2.0f + y + BoxMove + (LineHeight - FontSize) / 2.f));
 		NameCursor.m_FontSize = FontSize;
 		NameCursor.m_Flags |= TEXTFLAG_ELLIPSIS_AT_END;
-		NameCursor.m_LineWidth = 180.0f;
+		NameCursor.m_LineWidth = 180.0f - IndicatorIconReserve;
+		if(NameCursor.m_LineWidth < 0.0f)
+			NameCursor.m_LineWidth = 0.0f;
 
-		// bestclient
-		if(ShowBestClientIndicator)
+		if(ShowUcIndicator && m_UcLogoTexture.IsValid())
 		{
 			const CUIRect IconRect = {
 				Width / 2.0f + x + 50.0f,
-				Height / 2.0f + y + BoxMove + (LineHeight - BestClientIconSize) / 2.0f,
-				BestClientIconSize,
-				BestClientIconSize};
+				Height / 2.0f + y + BoxMove + (LineHeight - IndicatorIconSize) / 2.0f,
+				IndicatorIconSize,
+				IndicatorIconSize};
+			Graphics()->TextureSet(m_UcLogoTexture);
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			const IGraphics::CQuadItem Quad(IconRect.x, IconRect.y, IconRect.w, IconRect.h);
+			Graphics()->QuadsDrawTL(&Quad, 1);
+			Graphics()->QuadsEnd();
+		}
+		else if(ShowBestClientIndicator)
+		{
+			const CUIRect IconRect = {
+				Width / 2.0f + x + 50.0f,
+				Height / 2.0f + y + BoxMove + (LineHeight - IndicatorIconSize) / 2.0f,
+				IndicatorIconSize,
+				IndicatorIconSize};
 			BestClientRenderIndicatorImage(Graphics(), IconRect, ClientIndicatorImage);
 		}
-		// bestclient
 
 		if(g_Config.m_ClShowIds)
 		{

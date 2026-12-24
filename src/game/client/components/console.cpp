@@ -1672,6 +1672,9 @@ void CGameConsole::OnRender()
 		// TClient: render client version
 		const char *pClientVersion = CLIENT_NAME " " CLIENT_RELEASE_VERSION;
 		TextRender()->Text(ButtonBar.x + ButtonBar.w - TextRender()->TextWidth(FONT_SIZE, pClientVersion) - 10.0f, FONT_SIZE / 2.0f + FONT_SIZE * 1.5f, FONT_SIZE, pClientVersion);
+
+		const char *pUClientVersion = "UClient " UCLIENT_VERSION;
+		TextRender()->Text(ButtonBar.x + ButtonBar.w - TextRender()->TextWidth(FONT_SIZE, pUClientVersion) - 10.0f, FONT_SIZE / 2.0f + FONT_SIZE * 3.0f, FONT_SIZE, pUClientVersion);
 	}
 }
 
