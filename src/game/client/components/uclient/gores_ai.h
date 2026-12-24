@@ -17,6 +17,7 @@ class CGoresAI : public CComponent
 	void Start(int Mode, bool Replan, int DragTarget = -1);
 	int m_DragTarget = -1;
 	bool m_DragNearest = false;
+	bool m_PracticeRun = false;
 	void Stop(const char *pReason);
 
 public:

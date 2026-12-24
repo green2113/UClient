@@ -1825,6 +1825,11 @@ auto CFastPractice::ApplyRaceTime(int &Seconds) const -> void
 {
 }
 
+auto CFastPractice::StoredInput(int Tick, int Conn) const -> CNetObj_PlayerInput
+{
+	return CNetObj_PlayerInput{};
+}
+
 auto CFastPractice::UpdateCharacterView(int ClientId) -> void
 {
 }
@@ -1950,11 +1955,6 @@ auto CFastPractice::ResetStoredInputs() -> void
 
 auto CFastPractice::StoreInput(const CNetObj_PlayerInput &Input, int Conn, int Tick) -> void
 {
-}
-
-auto CFastPractice::StoredInput(int Tick, int Conn) const -> CNetObj_PlayerInput
-{
-	return CNetObj_PlayerInput{};
 }
 
 auto CFastPractice::CanSpectate(int Id) const -> bool

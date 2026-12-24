@@ -211,14 +211,14 @@ std::string CChatScroll::BuildPlainTextLine(CChat &Chat, int LineIndex)
 	}
 
 	std::string Result;
-	if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0' && Line.m_Friend && g_Config.m_ClMessageFriend)
+	if(CChat::LineNeedsNameColon(Line) && Chat.ShouldShowFriendMarker(Line))
 		Result += "♥ ";
 	Result += aClientId;
 	Result += Line.m_aName;
 	if(Line.m_TimesRepeated > 0)
 		Result += aCount;
-	if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
-		Result += ": ";
+	if(CChat::LineNeedsNameColon(Line))
+		Result += CChat::LineNameSeparator(Line);
 	if(pTranslatedText)
 	{
 		Result += pTranslatedText;
@@ -303,18 +303,18 @@ void CChatScroll::MeasureHeights(CChat &Chat, float TextBegin, float FontSize, f
 		MeasureCursor.m_FontSize = FontSize;
 		MeasureCursor.m_Flags = 0;
 		MeasureCursor.m_LineWidth = LineWidth;
-		if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
+		if(CChat::LineNeedsTeePadding(Line))
 		{
 			MeasureCursor.m_X += RealMsgPaddingTee;
-			if(Line.m_Friend && g_Config.m_ClMessageFriend)
+			if(Chat.ShouldShowFriendMarker(Line))
 				pTextRender->TextEx(&MeasureCursor, "♥ ");
 		}
 		pTextRender->TextEx(&MeasureCursor, aClientId);
 		pTextRender->TextEx(&MeasureCursor, Line.m_aName);
 		if(Line.m_TimesRepeated > 0)
 			pTextRender->TextEx(&MeasureCursor, aCount);
-		if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
-			pTextRender->TextEx(&MeasureCursor, ": ");
+		if(CChat::LineNeedsNameColon(Line))
+			pTextRender->TextEx(&MeasureCursor, CChat::LineNameSeparator(Line));
 
 		CTextCursor AppendCursor = MeasureCursor;
 		AppendCursor.m_LongestLineWidth = 0.0f;

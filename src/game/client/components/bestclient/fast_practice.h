@@ -81,6 +81,7 @@ public:
 	CGameWorld &PracticePrevWorld() { return m_PracticePrevWorld; }
 	const CGameWorld &PracticeWorld() const { return m_PracticeWorld; }
 	const CGameWorld &PracticePrevWorld() const { return m_PracticePrevWorld; }
+	CNetObj_PlayerInput StoredInput(int Tick, int Conn) const;
 
 	void UpdateCharacterView(int ClientId);
 	bool GetMeowClientRenderPosition(int ClientId, vec2 &Pos) const;
@@ -221,7 +222,6 @@ private:
 	void CaptureServerInputs();
 	void ResetStoredInputs();
 	void StoreInput(const CNetObj_PlayerInput &Input, int Conn, int Tick);
-	CNetObj_PlayerInput StoredInput(int Tick, int Conn) const;
 	bool CanSpectate(int Id) const;
 	bool HasSpectatorPosition(int Id) const;
 	void SetSpectating(bool Active, int Target, bool WantSpec = false);

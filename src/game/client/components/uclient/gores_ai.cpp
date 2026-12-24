@@ -1029,6 +1029,7 @@ const char *CGoresAI::CRun::Trace(vec2 From, vec2 To, bool &Started, bool &Finis
 void CGoresAI::CRun::Copy(CGameWorld &World, CGameWorld &Source) const
 {
 	World.CopyWorldClean(&Source);
+	World.m_pFastPractice = nullptr;
 	World.m_LocalClientId = m_ClientId;
 	World.m_WorldConfig.m_PredictEvents = false;
 	World.m_WorldConfig.m_PredictFreeze = 1;
@@ -2819,14 +2820,44 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 CGoresAI::CGoresAI() = default;
 CGoresAI::~CGoresAI() = default;
 
+static bool PracticePlaying(const CGameClient *pGame)
+{
+#if UCLIENT_HAS_BESTCLIENT
+	return pGame->m_FastPractice.Playing();
+#else
+	(void)pGame;
+	return false;
+#endif
+}
+
+static CGameWorld &PlayWorld(CGameClient *pGame)
+{
+#if UCLIENT_HAS_BESTCLIENT
+	if(pGame->m_FastPractice.Playing())
+		return pGame->m_FastPractice.PracticeWorld();
+#endif
+	return pGame->m_GameWorld;
+}
+
+static int PlayClientId(const CGameClient *pGame)
+{
+#if UCLIENT_HAS_BESTCLIENT
+	if(pGame->m_FastPractice.Playing())
+		return pGame->m_FastPractice.ControlledPracticeId();
+#endif
+	return pGame->m_Snap.m_LocalClientId;
+}
+
 bool CGoresAI::CanPlay() const
 {
 	const auto &Snap = GameClient()->m_Snap;
+	const bool Practice = PracticePlaying(GameClient());
 	return Client()->State() == IClient::STATE_ONLINE && !Snap.m_SpecInfo.m_Active &&
 		Snap.m_pGameInfoObj && !(Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED) &&
 #if UCLIENT_HAS_BESTCLIENT
-		!GameClient()->m_FastPractice.Enabled() &&
+		(Practice || !GameClient()->m_FastPractice.Enabled()) &&
 #endif
+		(Practice || Snap.m_pLocalCharacter) &&
 		!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive() && !GameClient()->m_DrawMode.IsActive();
 }
 
@@ -2900,12 +2931,13 @@ void CGoresAI::ConGoresAI(IConsole::IResult *pResult, void *pUserData)
 void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 {
 	auto *pGame = GameClient();
-	if(!CanPlay() || !pGame->m_Snap.m_pLocalCharacter)
+	CGameWorld &World = PlayWorld(pGame);
+	const int LocalId = PlayClientId(pGame);
+	if(!CanPlay() || LocalId < 0 || !World.GetCharacterById(LocalId))
 	{
-		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Join the game with menus, chat and practice closed");
+		Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "Join the game with menus and chat closed");
 		return;
 	}
-	const int LocalId = pGame->m_Snap.m_LocalClientId;
 	if(Replan && Active())
 	{
 		DragTarget = m_pRun->DragTarget();
@@ -2917,11 +2949,21 @@ void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 	else if(Mode == CRun::DRAG_NEAR || Mode == CRun::DRAG_ID)
 	{
 		m_DragNearest = Mode == CRun::DRAG_NEAR;
-		if(Mode == CRun::DRAG_NEAR)
+		if(PracticePlaying(pGame))
+		{
+#if UCLIENT_HAS_BESTCLIENT
+			const int Partner = pGame->m_FastPractice.PartnerPracticeId();
+			if(Mode == CRun::DRAG_NEAR)
+				DragTarget = Partner;
+			else if(DragTarget != Partner)
+				DragTarget = -1;
+#endif
+		}
+		else if(Mode == CRun::DRAG_NEAR)
 		{
 			float Best = 1e9f;
 			DragTarget = -1;
-			const vec2 LocalPos = vec2((float)pGame->m_Snap.m_pLocalCharacter->m_X, (float)pGame->m_Snap.m_pLocalCharacter->m_Y);
+			const vec2 LocalPos = World.GetCharacterById(LocalId)->Core()->m_Pos;
 			for(int i = 0; i < MAX_CLIENTS; ++i)
 			{
 				if(i == LocalId || !pGame->m_Snap.m_aCharacters[i].m_Active)
@@ -2935,7 +2977,7 @@ void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 				}
 			}
 		}
-		if(DragTarget < 0 || DragTarget >= MAX_CLIENTS || DragTarget == LocalId || !pGame->m_Snap.m_aCharacters[DragTarget].m_Active)
+		if(DragTarget < 0 || DragTarget >= MAX_CLIENTS || DragTarget == LocalId || !World.GetCharacterById(DragTarget))
 		{
 			Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", "No drag target");
 			return;
@@ -2951,7 +2993,7 @@ void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 	const int RunMode = (Mode == CRun::DRAG_NEAR || Mode == CRun::DRAG_ID) ? CRun::HYBRID : Mode;
 	const bool Started = Replan && Active() && !m_WaitingForSpawn && m_pRun->Started();
 	const int RoundStartTick = pGame->m_Snap.m_pGameInfoObj ? pGame->m_Snap.m_pGameInfoObj->m_RoundStartTick : 0;
-	auto pRun = std::make_unique<CRun>(pGame->m_GameWorld, LocalId, RunMode, Storage(), pGame->Map()->Sha256(), pGame->Map(), RoundStartTick, Replan, Started, DragTarget);
+	auto pRun = std::make_unique<CRun>(World, LocalId, RunMode, Storage(), pGame->Map()->Sha256(), pGame->Map(), RoundStartTick, Replan, Started, DragTarget);
 	if(!pRun->BuildRoute())
 	{
 		if(Active())
@@ -2964,6 +3006,7 @@ void CGoresAI::Start(int Mode, bool Replan, int DragTarget)
 	Controls.m_aLastData[0].m_Hook = 0;
 	Controls.ResetInput(0);
 	m_WaitingForSpawn = false;
+	m_PracticeRun = PracticePlaying(pGame);
 	m_pRun = std::move(pRun);
 	Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "gores_ai", Replan ? "Recalculating without cached inputs" :
 		Mode == CRun::SPEEDRUN ? "Speedrun: optimizing race time, then distance" :
@@ -2984,6 +3027,7 @@ void CGoresAI::Stop(const char *pReason)
 		Ms * m_pRun->m_TotalTime / std::max(1, m_pRun->m_Decisions), Ms * m_pRun->m_MaxTime);
 	m_pRun.reset();
 	m_WaitingForSpawn = false;
+	m_PracticeRun = false;
 	auto &Controls = GameClient()->m_Controls;
 	const int Flags = Controls.m_aInputData[0].m_PlayerFlags;
 	Controls.m_aLastData[0].m_Hook = 0;
@@ -3011,21 +3055,32 @@ void CGoresAI::OnMessage(int MsgType, void *pRawMsg)
 
 bool CGoresAI::SnapInput(CNetObj_PlayerInput &Input)
 {
-	if(!CanPlay() || GameClient()->m_Snap.m_LocalClientId != m_pRun->m_ClientId)
+	auto *pGame = GameClient();
+	const bool Practice = PracticePlaying(pGame);
+	CGameWorld &World = PlayWorld(pGame);
+	const int LocalId = PlayClientId(pGame);
+	if(!CanPlay() || m_PracticeRun != Practice || LocalId != m_pRun->m_ClientId)
 	{
 		Stop("Play interrupted");
 		return false;
 	}
-	if(!GameClient()->m_Snap.m_pLocalCharacter)
+	auto *pPlayChar = World.GetCharacterById(LocalId);
+	if(!pPlayChar)
 	{
 		// Release the previous run's controls and wait for the new character.
 		m_WaitingForSpawn = true;
 		const int Flags = Input.m_PlayerFlags;
 		Input = {};
 		Input.m_PlayerFlags = Flags;
-		Input.m_Fire = GameClient()->m_Controls.m_aLastData[0].m_Fire;
+		Input.m_Fire = pGame->m_Controls.m_aLastData[0].m_Fire;
 		Input.m_TargetY = -1;
 		return true;
+	}
+	if(Practice && m_pRun->m_Decisions > 0 && distance(pPlayChar->Core()->m_Pos, m_pRun->m_LastServerPos) > 128.0f)
+	{
+		Start(m_DragNearest ? CRun::DRAG_NEAR : m_DragTarget >= 0 ? CRun::DRAG_ID : m_pRun->m_Mode, false, m_DragTarget);
+		if(!Active())
+			return false;
 	}
 	if(m_WaitingForSpawn)
 	{
@@ -3033,22 +3088,47 @@ bool CGoresAI::SnapInput(CNetObj_PlayerInput &Input)
 		if(!Active())
 			return false;
 	}
+#if UCLIENT_HAS_BESTCLIENT
+	if(Practice)
+	{
+		CFastPractice::SLocalRaceState Race;
+		if(pGame->m_FastPractice.GetRaceState(LocalId, Race) && Race.m_Finished &&
+			(!m_pRun->Dragging() || (pGame->m_FastPractice.GetRaceState(m_pRun->DragTarget(), Race) && Race.m_Finished)))
+		{
+			Stop("Practice finish");
+			return false;
+		}
+	}
+#endif
 	const int Tick = Client()->PredGameTick(0);
 	if(Tick != m_pRun->m_LastTick)
 	{
 		const int64_t Begin = time_get_impl();
-		Input.m_Fire = GameClient()->m_Controls.m_aLastData[0].m_Fire;
+		Input.m_Fire = pGame->m_Controls.m_aLastData[0].m_Fire;
 		std::array<CNetObj_PlayerInput, SERVER_TICK_SPEED> aPending{};
 		const int First = m_pRun->m_Server.GameTick() + 1;
 		for(int i = First; i < Tick && i - First < SERVER_TICK_SPEED; ++i)
 		{
+#if UCLIENT_HAS_BESTCLIENT
+			if(Practice)
+			{
+				aPending[i - First] = pGame->m_FastPractice.StoredInput(i, g_Config.m_ClDummy);
+				continue;
+			}
+#endif
 			if(const int *pSent = Client()->GetInput(i))
 				mem_copy(&aPending[i - First], pSent, sizeof(CNetObj_PlayerInput));
 			else
 				aPending[i - First].m_TargetY = -1;
 		}
-		const auto &Character = GameClient()->m_Snap.m_aCharacters[m_pRun->m_ClientId];
-		const char *pError = m_pRun->Decide(Tick, Input, aPending.data(), Character.m_HasExtendedData ? &Character.m_ExtendedData : nullptr);
+		const CNetObj_DDNetCharacter *pSnapshot = nullptr;
+		if(!Practice)
+		{
+			const auto &Character = pGame->m_Snap.m_aCharacters[m_pRun->m_ClientId];
+			if(Character.m_HasExtendedData)
+				pSnapshot = &Character.m_ExtendedData;
+		}
+		const char *pError = m_pRun->Decide(Tick, Input, aPending.data(), pSnapshot);
 		const int64_t Elapsed = time_get_impl() - Begin;
 		m_pRun->m_TotalTime += Elapsed;
 		m_pRun->m_MaxTime = std::max(m_pRun->m_MaxTime, Elapsed);

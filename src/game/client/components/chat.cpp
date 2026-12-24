@@ -2068,11 +2068,11 @@ void CChat::OnPrepareLines(float y)
 		LineCursor.m_LineWidth = LineWidth;
 
 		// Message is from valid player
-		if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
+		if(LineNeedsTeePadding(Line))
 		{
 			LineCursor.m_X += RealMsgPaddingTee;
 
-			if(Line.m_Friend && g_Config.m_ClMessageFriend)
+			if(ShouldShowFriendMarker(Line))
 			{
 				TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClMessageFriendColor)).WithAlpha(1.0f));
 				TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &LineCursor, "♥ ");
@@ -2114,10 +2114,10 @@ void CChat::OnPrepareLines(float y)
 			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &LineCursor, aCount);
 		}
 
-		if(Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
+		if(LineNeedsNameColon(Line))
 		{
 			TextRender()->TextColor(NameColor);
-			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &LineCursor, ": ");
+			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &LineCursor, LineNameSeparator(Line));
 		}
 
 		ColorRGBA Color;
@@ -2173,6 +2173,10 @@ void CChat::OnPrepareLines(float y)
 			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, pText);
 			AppendCursor.m_vColorSplits.clear();
 		}
+
+		Line.m_ReplyButtonAnchorX = AppendCursor.m_X;
+		Line.m_ReplyButtonAnchorY = AppendCursor.m_Y;
+		Line.m_ReplyButtonAnchorValid = CanShowReplyButton(Line);
 
 		if(!g_Config.m_ClChatOld && (Line.m_aText[0] != '\0' || Line.m_aName[0] != '\0'))
 		{
@@ -2417,6 +2421,7 @@ void CChat::OnRender()
 	// bestclient
 	CChatScroll::SActionFrame ActionFrame = CChatScroll::BeginActions(*this);
 	m_TranslateMessageHoverLine = -1;
+	m_HoveredReplyLineIndex = -1;
 	float RenderY = y + m_BacklogScrollOffset;
 	bool AllowTopClip = true;
 	// bestclient
@@ -2517,6 +2522,50 @@ void CChat::OnRender()
 			TextRender()->RenderTextContainer(Line.m_TextContainerIndex, TextColor, TextOutlineColor, 0, (LineRenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset);
 		}
 		RenderUClientLineExtras(Line, x, LineRenderY, LineH, MeasureFontSize, Blend * ModuleAlpha);
+
+#if UCLIENT_HAS_BESTCLIENT
+		Line.m_ReplyButtonRectValid = false;
+		if(m_Mode != MODE_NONE && CanShowReplyButton(Line) && Line.m_ReplyButtonAnchorValid)
+		{
+			const vec2 MousePos = ChatMousePos();
+			const bool HoveredLine = MousePos.x >= x && MousePos.x <= x + LineW &&
+						 MousePos.y >= LineRenderY && MousePos.y <= LineRenderY + LineH;
+			if(HoveredLine)
+			{
+				const float TextOffsetY = (LineRenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset;
+				const float BtnSize = maximum(6.5f, MeasureFontSize * 0.34f);
+				const float BtnX = Line.m_ReplyButtonAnchorX + MeasureFontSize * 1.05f;
+				const float BtnY = Line.m_ReplyButtonAnchorY + TextOffsetY + maximum(0.0f, (MeasureFontSize - BtnSize) * 0.5f) - MeasureFontSize * 0.08f;
+				Line.m_ReplyButtonRect = {BtnX, BtnY, BtnSize, BtnSize};
+				Line.m_ReplyButtonRectValid = true;
+				m_HoveredReplyLineIndex = ArrayIndex;
+
+				const bool HoveredBtn = MousePos.x >= BtnX && MousePos.x <= BtnX + BtnSize &&
+							MousePos.y >= BtnY && MousePos.y <= BtnY + BtnSize;
+				const ColorRGBA BtnColor = HoveredBtn ? ColorRGBA(0.30f, 0.38f, 0.58f, 0.90f * Blend * ModuleAlpha) : ColorRGBA(0.14f, 0.14f, 0.14f, 0.72f * Blend * ModuleAlpha);
+				CUIRect BtnRect(BtnX, BtnY, BtnSize, BtnSize);
+				BtnRect.Draw(BtnColor, IGraphics::CORNER_ALL, maximum(2.0f, BtnSize * 0.24f));
+
+				CUIRect IconRect;
+				BtnRect.Margin(0.5f, &IconRect);
+				const float UiScale = Ui()->Screen()->h / Height;
+				Ui()->MapScreen();
+				CUIRect UiIconRect = {IconRect.x * UiScale, IconRect.y * UiScale, IconRect.w * UiScale, IconRect.h * UiScale};
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH |
+							     ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING |
+							     ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING |
+							     ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT |
+							     ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+				TextRender()->TextColor(0.92f, 0.92f, 0.92f, Blend * ModuleAlpha);
+				Ui()->DoLabel(&UiIconRect, FontIcon::REPLY, UiIconRect.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+				TextRender()->SetRenderFlags(0);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				Graphics()->MapScreenToSize(Width, Height);
+			}
+		}
+#endif
 	}
 
 	// bestclient
@@ -3067,6 +3116,47 @@ bool CChat::HandleUClientChatInput(const IInput::CEvent &Event)
 	if((Event.m_Flags & IInput::FLAG_PRESS) && Event.m_Key == KEY_MOUSE_1)
 	{
 		const vec2 MousePos = ChatMousePos();
+#if UCLIENT_HAS_BESTCLIENT
+		if(m_HoveredReplyLineIndex >= 0 && m_HoveredReplyLineIndex < MAX_LINES)
+		{
+			CLine &Line = m_aLines[m_HoveredReplyLineIndex];
+			if(Line.m_ReplyButtonRectValid)
+			{
+				const SRenderRect &Rect = Line.m_ReplyButtonRect;
+				if(MousePos.x >= Rect.m_X && MousePos.x <= Rect.m_X + Rect.m_W &&
+					MousePos.y >= Rect.m_Y && MousePos.y <= Rect.m_Y + Rect.m_H)
+				{
+					const char *pReplyName = Line.m_aName;
+					if(Line.m_UClient && g_Config.m_UcChat)
+					{
+						if(Line.m_aUClientRoomId[0])
+							GameClient()->m_UClientChatRooms.SelectSendRoom(Line.m_aUClientRoomId);
+						else
+						{
+							GameClient()->m_UClientChatRooms.SelectSendRoom("");
+							g_Config.m_UcChatSendSameServerOnly = Line.m_UClientScope == UClientPresence::CHAT_SCOPE_SAME_SERVER;
+							ConfigManager()->Save();
+						}
+					}
+					if(Line.m_UClient && g_Config.m_UcChat && !g_Config.m_UcChatSendRoom[0] &&
+						g_Config.m_UcChatSendSameServerOnly && !Line.m_UClientFromCurrentServer)
+					{
+						StashUcReplySendScopePrompt(Line.m_ClientId, pReplyName, m_HoveredReplyLineIndex, GetLineDisplayText(Line));
+						GameClient()->m_Menus.OfferDisableUcChatSendSameServerForReply();
+						return true;
+					}
+					SetPendingReply(Line.m_ClientId, pReplyName, m_HoveredReplyLineIndex, GetLineDisplayText(Line));
+					if(Line.m_UClient && g_Config.m_UcChat)
+						EnableMode(MODE_UCLIENT);
+					else if(Line.m_Team)
+						EnableMode(MODE_TEAM);
+					else
+						EnableMode(MODE_ALL);
+					return true;
+				}
+			}
+		}
+#endif
 		for(int i = 0; i < MAX_LINES; ++i)
 		{
 			CLine &Line = m_aLines[i];
@@ -3266,7 +3356,7 @@ bool CChat::LineNeedsNameColon(const CLine &Line)
 
 const char *CChat::LineNameSeparator(const CLine &Line)
 {
-	return Line.m_ServerAnnouncement ? " " : ": ";
+	return Line.m_ServerAnnouncement ? "" : ": ";
 }
 
 bool CChat::UClientScopeNoteText(const CLine &Line, char *pBuf, size_t BufSize)
@@ -3843,7 +3933,9 @@ void CChat::AddServerLeaveLine(const char *pLeaverName, const char *pServerAddre
 	}
 
 	// Plain announcement: no server name and nothing clickable.
-	AddUClientChatLine(pLeaverName, -1, Localize("left the server."), pServerAddress, UUID_ZEROED, false,
+	char aBody[MAX_CHAT_LENGTH];
+	str_format(aBody, sizeof(aBody), " %s", Localize("left the server."));
+	AddUClientChatLine(pLeaverName, -1, aBody, pServerAddress, UUID_ZEROED, false,
 		pSkinName, UseCustomColor, ColorBody, ColorFeet, -1, pRoomName, pRoomId);
 
 	CLine &Line = m_aLines[m_CurrentLine];
@@ -3896,10 +3988,10 @@ void CChat::AddServerJoinLine(const char *pJoinerName, const char *pServerAddres
 		str_copy(aServerName, pName, sizeof(aServerName));
 	}
 
-	// Body is "joined <ServerName>" / "moved to <ServerName>"; only the server-name suffix
-	// becomes the clickable link.
+	// Body is " joined <ServerName>" / " moved to <ServerName>"; the leading space
+	// separates the name from the announcement. Only the server-name suffix is clickable.
 	char aBody[MAX_CHAT_LENGTH];
-	str_format(aBody, sizeof(aBody), "%s%s", Moved ? Localize("moved to ") : Localize("joined "), aServerName);
+	str_format(aBody, sizeof(aBody), " %s%s", Moved ? Localize("moved to ") : Localize("joined "), aServerName);
 
 	// Reuse the remote-UClient line path (tee/name/friend-heart/UClient color). No message id so
 	// it never participates in read receipts. Not mine.
