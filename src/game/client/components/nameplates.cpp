@@ -876,7 +876,7 @@ protected:
 		}
 		m_ShiftOnInvis = !g_Config.m_BcClientIndicatorInNamePlateDynamic;
 		m_Size = vec2(Data.m_FontSizeBClientIndicator + DEFAULT_PADDING, Data.m_FontSizeBClientIndicator + DEFAULT_PADDING);
-		m_Visible = Data.m_IsUserBClientIndicator || Data.m_IsUserUClientIndicator || Data.m_ClientIndicatorImage >= 0;
+		m_Visible = Data.m_IsUserUClientIndicator || Data.m_ClientIndicatorImage >= 0;
 		if(Data.m_IsUserUClientIndicator)
 		{
 			m_Size *= 0.75f;
@@ -884,8 +884,6 @@ protected:
 		}
 		else if(Data.m_ClientIndicatorImage >= 0)
 			m_Texture = g_pData->m_aImages[Data.m_ClientIndicatorImage].m_Id;
-		else
-			m_Texture = g_pData->m_aImages[Data.m_IsUserDeveloperIndicator ? IMAGE_BCDEVICON : IMAGE_BCICON].m_Id;
 		m_Color = ColorRGBA(1.0f, 1.0f, 1.0f, Data.m_Color.a);
 	}
 
@@ -1450,14 +1448,16 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 	const bool IsUcPlayer = GameClient()->m_ClientIndicator.IsPlayerUClient(pPlayerInfo->m_ClientId);
 	const bool ShowUcIndicator = g_Config.m_UcClientIndicatorInNamePlate && IsUcPlayer &&
 		(!pPlayerInfo->m_Local || g_Config.m_UcClientIndicatorInNamePlateAboveSelf);
-	const bool ShowBcIndicator = g_Config.m_BcClientIndicatorInNamePlate && !IsUcPlayer &&
+	bool IsBestClient = false;
+	const int IndicatorImage = (!IsUcPlayer && g_Config.m_BcClientIndicatorInNamePlate) ?
+		GameClient()->m_ClientIndicator.PlayerIndicatorImage(pPlayerInfo->m_ClientId, &IsBestClient) : -1;
+	const bool ShowBcIndicator = IndicatorImage >= 0 &&
 		(!pPlayerInfo->m_Local || g_Config.m_BcClientIndicatorInNamePlateAboveSelf);
 	Data.m_ShowBClientIndicator = ShowUcIndicator || ShowBcIndicator;
 	Data.m_IsUserUClientIndicator = ShowUcIndicator;
 	Data.m_IsUserBClientIndicator = ShowBcIndicator;
 	Data.m_IsUserDeveloperIndicator = ShowBcIndicator && GameClient()->m_ClientIndicator.IsPlayerDeveloper(pPlayerInfo->m_ClientId);
-	bool IsBestClient = false;
-	Data.m_ClientIndicatorImage = ShowBcIndicator ? GameClient()->m_ClientIndicator.PlayerIndicatorImage(pPlayerInfo->m_ClientId, &IsBestClient) : -1;
+	Data.m_ClientIndicatorImage = ShowBcIndicator ? IndicatorImage : -1;
 	if(ShowUcIndicator)
 		Data.m_FontSizeBClientIndicator = 18.0f + 20.0f * g_Config.m_UcClientIndicatorInNamePlateSize / 100.0f;
 	Data.m_ShowVoiceTalking = g_Config.m_BcVoiceChatNameplateIcon != 0 &&
@@ -1643,21 +1643,27 @@ void CNamePlates::RenderNamePlatePreview(vec2 Position, int Dummy)
 	TeeRenderInfo.m_Size = 64.0f;
 
 	// bestclient
-	Data.m_ShowBClientIndicator = g_Config.m_BcClientIndicatorInNamePlate &&
-				      (Dummy != 0 || g_Config.m_BcClientIndicatorInNamePlateAboveSelf);
-	Data.m_FontSizeBClientIndicator = FontSizeBClientIndicator;
-	Data.m_IsUserUClientIndicator = false;
-	Data.m_IsUserBClientIndicator = Data.m_ShowBClientIndicator;
-	Data.m_IsUserDeveloperIndicator = false;
-	Data.m_ClientIndicatorImage = Data.m_ShowBClientIndicator ? IMAGE_BCICON : -1;
-	Data.m_ShowVoiceTalking = g_Config.m_BcVoiceChatNameplateIcon != 0;
-	Data.m_ShowBClientVersion = false;
-	Data.m_FontSizeBClientVersion = std::max(10.0f, FontSize * 0.75f);
-	Data.m_aBClientVersion[0] = '\0';
-	if(g_Config.m_IndicatorVersion && Data.m_ShowBClientIndicator)
+	if(!Data.m_IsUserUClientIndicator)
 	{
-		Data.m_ShowBClientVersion = true;
-		str_copy(Data.m_aBClientVersion, BESTCLIENT_VERSION, sizeof(Data.m_aBClientVersion));
+		Data.m_ShowBClientIndicator = g_Config.m_BcClientIndicatorInNamePlate &&
+					      (Dummy != 0 || g_Config.m_BcClientIndicatorInNamePlateAboveSelf);
+		Data.m_FontSizeBClientIndicator = FontSizeBClientIndicator;
+		Data.m_IsUserUClientIndicator = false;
+		Data.m_IsUserBClientIndicator = Data.m_ShowBClientIndicator;
+		Data.m_IsUserDeveloperIndicator = false;
+		Data.m_ClientIndicatorImage = Data.m_ShowBClientIndicator ? IMAGE_BCICON : -1;
+	}
+	Data.m_ShowVoiceTalking = g_Config.m_BcVoiceChatNameplateIcon != 0;
+	if(!Data.m_IsUserUClientIndicator)
+	{
+		Data.m_ShowBClientVersion = false;
+		Data.m_FontSizeBClientVersion = std::max(10.0f, FontSize * 0.75f);
+		Data.m_aBClientVersion[0] = '\0';
+		if(g_Config.m_IndicatorVersion && Data.m_ShowBClientIndicator)
+		{
+			Data.m_ShowBClientVersion = true;
+			str_copy(Data.m_aBClientVersion, BESTCLIENT_VERSION, sizeof(Data.m_aBClientVersion));
+		}
 	}
 	Data.m_ShowTeeCoords = false;
 	Data.m_TeeCoordX100 = 0;

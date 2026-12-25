@@ -1032,6 +1032,7 @@ void CGoresAI::CRun::Copy(CGameWorld &World, CGameWorld &Source) const
 	World.m_pFastPractice = nullptr;
 	World.m_LocalClientId = m_ClientId;
 	World.m_WorldConfig.m_PredictEvents = false;
+	World.m_WorldConfig.m_PredictTeleports = true;
 	World.m_WorldConfig.m_PredictFreeze = 1;
 	World.m_WorldConfig.m_PredictTiles = true;
 	World.m_WorldConfig.m_PredictDDRace = true;
@@ -1085,29 +1086,10 @@ bool CGoresAI::CRun::Step(CGameWorld &World, const CNetObj_PlayerInput &Action, 
 		return false;
 	if(pChar->m_FreezeTime > 0 && !m_AllowFreezePass)
 		return false;
-	// Client prediction does not apply DDRace teleporters. The spawn shaft on
-	// this map leaves only through an evil teleporter, so simulate that here.
-	bool Teleported = false;
-	const int MapIndex = m_pCollision->GetPureMapIndex(pChar->Core()->m_Pos);
-	const int TeleNumber = std::max(m_pCollision->IsTeleport(MapIndex), m_pCollision->IsEvilTeleport(MapIndex));
-	if(TeleNumber)
-	{
-		const auto &vExits = const_cast<CCollision *>(m_pCollision)->TeleOuts(TeleNumber - 1);
-		if(!vExits.empty())
-		{
-			CCharacterCore Core = pChar->GetCore();
-			Core.m_Pos = vExits.front();
-			if(m_pCollision->IsEvilTeleport(MapIndex))
-				Core.m_Vel = vec2(0, 0);
-			pChar->SetCore(Core);
-			pChar->ResetHook();
-			Teleported = true;
-		}
-	}
 	// Tick sets m_PrevPos after teleportation, before deferred movement.
 	// Never trace the artificial straight line between separate rooms.
 	const vec2 To = pChar->Core()->m_Pos;
-	if(Trace(Teleported ? To : pChar->m_PrevPos, To, Started, Finished, false))
+	if(Trace(pChar->m_PrevPos, To, Started, Finished, false))
 		return false;
 	if(HazardAt(To, World.GameTick()))
 		return false;
@@ -1116,23 +1098,9 @@ bool CGoresAI::CRun::Step(CGameWorld &World, const CNetObj_PlayerInput &Action, 
 		auto *pTarget = World.GetCharacterById(m_DragTarget);
 		if(!pTarget)
 			return false;
-		const int PartnerMap = m_pCollision->GetPureMapIndex(pTarget->Core()->m_Pos);
-		const int PartnerTele = std::max(m_pCollision->IsTeleport(PartnerMap), m_pCollision->IsEvilTeleport(PartnerMap));
-		bool PartnerTeleported = false;
-		if(PartnerTele)
-		{
-			const auto &vExits = const_cast<CCollision *>(m_pCollision)->TeleOuts(PartnerTele - 1);
-			if(!vExits.empty())
-			{
-				CCharacterCore Core = pTarget->GetCore();
-				Core.m_Pos = vExits.front();
-				if(m_pCollision->IsEvilTeleport(PartnerMap))
-					Core.m_Vel = vec2(0, 0);
-				pTarget->SetCore(Core);
-				pTarget->ResetHook();
-				PartnerTeleported = true;
-			}
-		}
+		const int PartnerMap = m_pCollision->GetPureMapIndex(PartnerFrom);
+		const bool PartnerTeleported = m_pCollision->IsTeleport(PartnerMap) || m_pCollision->IsEvilTeleport(PartnerMap) ||
+			m_pCollision->IsCheckTeleport(PartnerMap) || m_pCollision->IsCheckEvilTeleport(PartnerMap);
 		if(KeepPartner)
 		{
 			const int TargetIndex = m_pCollision->GetPureMapIndex(pTarget->Core()->m_Pos);
@@ -2693,6 +2661,7 @@ void CGoresAI::CRun::TestMap(IStorage *pStorage, const char *pPath, int Mode, in
 	World.m_WorldConfig.m_IsDDRace = true;
 	World.m_WorldConfig.m_PredictDDRace = true;
 	World.m_WorldConfig.m_PredictTiles = true;
+	World.m_WorldConfig.m_PredictTeleports = true;
 	World.m_WorldConfig.m_PredictFreeze = 1;
 	World.m_GameTick = SERVER_TICK_SPEED * 2;
 	CNetObj_Character Tee{};

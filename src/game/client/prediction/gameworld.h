@@ -89,7 +89,8 @@ public:
 		bool m_NoWeakHookAndBounce;
 		bool m_PredictEvents;
 		bool m_OldLaser;
-	} m_WorldConfig;
+		bool m_PredictTeleports;
+	} m_WorldConfig{};
 
 	bool m_IsValidCopy;
 	CGameWorld *m_pParent;
